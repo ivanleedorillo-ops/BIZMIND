@@ -1,0 +1,370 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\ImportStatus;
+use App\Enums\WorkflowRole;
+use App\Models\AiTask;
+use App\Models\AiWorkflow;
+use App\Models\AiWorkflowEvent;
+use App\Models\Business;
+use App\Models\StrategicPlan;
+use App\Services\Analytics\SalesAnalytics;
+use App\Services\DataImport\CsvFile;
+use App\Services\DataImport\ImportOptions;
+use App\Services\Providers\ProviderConfiguration;
+use App\Services\Workflows\HqActivity;
+use App\Services\Workflows\WorkflowBudget;
+use App\Services\Workflows\Workflows;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class WorkflowController extends Controller
+{
+    public function index(Business $business, ProviderConfiguration $providers): Response
+    {
+        return Inertia::render('businesses/workflows/index', $this->runsData($business, $providers));
+    }
+
+    private function runsData(Business $business, ProviderConfiguration $providers, ?array $office = null): array
+    {
+        Gate::authorize('view', $business);
+        $query = $office === null ? $business->workflows()->latest('id') : $this->officeWorkflows($business);
+        $runs = $query->simplePaginate(15)->withQueryString()
+            ->through(fn (AiWorkflow $workflow) => $this->summary($business, $workflow, $office !== null));
+
+        return [
+            'embedded' => $office !== null,
+            'business' => $this->business($business),
+            'runs' => $runs,
+            'startUrl' => Gate::allows('runAnalysis', $business) && ($office === null || $office['sources'] !== [])
+                ? route('businesses.workflows.store', ['business' => $business, 'office' => $office === null ? null : 1]) : null,
+            'sources' => $office['sources'] ?? [],
+            'selectedSource' => $office['source'] ?? null,
+            'importUrl' => $office === null ? null : OfficeLinks::panel($business, 'data'),
+            'modes' => $office === null ? $providers->modes($business) : ['default' => 'mock', 'live' => false],
+        ];
+    }
+
+    public function store(Request $request, Business $business, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $validated = $request->validate([
+            'mode' => ['nullable', 'in:mock,openai'],
+            'source' => ['nullable', 'regex:'.ImportOptions::IDENTIFIER],
+            'input_import' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $office = $request->boolean('office');
+        $workflow = $workflows->start($business, $request->user(), $office ? 'mock' : ($validated['mode'] ?? null), source: $validated['source'] ?? null, inputImportId: isset($validated['input_import']) ? (int) $validated['input_import'] : null);
+        if ($office && $workflow->status === 'completed') {
+            Inertia::flash('toast', ['type' => 'success', 'message' => 'Opened the completed run for this dataset. Use Replay activity to watch the agents.']);
+        }
+
+        return $office
+            ? redirect(OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]))
+            : to_route('businesses.workflows.show', [$business, $workflow]);
+    }
+
+    public function cancel(Request $request, Business $business, AiWorkflow $workflow, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $workflows->cancel($business, $workflow, $request->user());
+
+        return $request->boolean('office')
+            ? redirect(OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]))
+            : to_route('businesses.workflows.show', [$business, $workflow]);
+    }
+
+    public function show(Business $business, AiWorkflow $workflow, WorkflowBudget $budget, HqActivity $hq): Response
+    {
+        Gate::authorize('view', $business);
+        $report = $business->reports()->where('ai_workflow_id', $workflow->id)->first();
+
+        return Inertia::render('businesses/workflows/show', [
+            'business' => $this->business($business),
+            'workflow' => $this->summary($business, $workflow),
+            'tasks' => $workflow->tasks()->orderBy('id')->get()->map(fn (AiTask $task) => [
+                'id' => $task->id, 'role' => $task->role_code->label(), 'revision' => $task->revision_number,
+                'status' => $task->status, 'attempts' => $task->attempts, 'code' => $task->failure_code,
+            ]),
+            'events' => $workflow->events()->orderBy('sequence_no')->get()->map($this->event(...)),
+            'usage' => $budget->totals($workflow),
+            'cancelUrl' => $workflow->isActive() && Gate::allows('runAnalysis', $business)
+                ? route('businesses.workflows.cancel', [$business, $workflow]) : null,
+            'reportUrl' => $report === null ? null : route('businesses.reports.show', [$business, $report]),
+            'hqUrl' => $hq->enabled() ? route('businesses.workflows.hq', [$business, $workflow]) : null,
+        ]);
+    }
+
+    public function headquarters(Business $business, AiWorkflow $workflow, HqActivity $hq): Response
+    {
+        Gate::authorize('view', $business);
+        abort_unless($hq->enabled(), 404);
+
+        return $this->officePage($business, $workflow, $hq);
+    }
+
+    public function office(
+        Request $request,
+        Business $business,
+        HqActivity $hq,
+        SalesAnalytics $sales,
+        ProviderConfiguration $providers,
+        SalesImportController $imports,
+        SaleController $records,
+        SalesAnalyticsController $analytics,
+        ForecastController $forecasts,
+        CatalogController $catalog,
+    ): Response {
+        Gate::authorize('view', $business);
+        abort_unless($hq->enabled(), 404);
+        $panels = ['data', 'runs', 'analytics', 'forecast', 'plan', 'sales', 'catalog'];
+        $filters = $request->validate([
+            'panel' => ['nullable', 'in:'.implode(',', $panels)],
+            'run' => ['nullable', 'integer', 'min:1'],
+            'import' => ['nullable', 'integer', 'min:1'],
+            'sale' => ['nullable', 'integer', 'min:1'],
+            'snapshot' => ['nullable', 'integer', 'min:1'],
+            'forecast' => ['nullable', 'integer', 'min:1'],
+            'report' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $panel = $filters['panel'] ?? 'data';
+        $run = $filters['run'] ?? null;
+        $workflow = $run === null ? $this->officeWorkflows($business)->first() : $this->officeWorkflows($business)->findOrFail($run);
+        $sources = $sales->sources($business);
+        $latestSource = $sales->committedImports($business)
+            ->orderByRaw('CASE WHEN source_system = ? THEN 1 ELSE 0 END', ['synthetic-weekly'])
+            ->latest('committed_revision')->latest('id')->value('source_system');
+        $defaultSource = $workflow?->source_system ?? $latestSource;
+        $requestedSource = $request->query('source', $defaultSource);
+        $selectedSource = in_array($requestedSource, $sources, true) ? $requestedSource : null;
+        $report = $panel === 'plan' ? (isset($filters['report'])
+            ? $business->reports()->findOrFail($filters['report'])
+            : $business->reports()->where('ai_workflow_id', $workflow?->id)->first()) : null;
+
+        $content = match ($panel) {
+            'data' => isset($filters['import'])
+                ? $imports->showData($business, $business->imports()->findOrFail($filters['import']), true)
+                : $imports->indexData($business, true),
+            'sales' => isset($filters['sale'])
+                ? $records->showData($business, $business->sales()->findOrFail($filters['sale']), true)
+                : $records->indexData($request, $business, $sales, true),
+            'runs' => $this->runsData($business, $providers, ['sources' => $sources, 'source' => $selectedSource]),
+            'analytics' => isset($filters['snapshot'])
+                ? $analytics->showData($business, $business->analyticsResults()->findOrFail($filters['snapshot']), true)
+                : $analytics->indexData($request, $business, true, $defaultSource),
+            'forecast' => isset($filters['forecast'])
+                ? $forecasts->showData($business, $business->forecasts()->findOrFail($filters['forecast']), true)
+                : $forecasts->indexData($request, $business, true, $defaultSource),
+            'catalog' => $catalog->indexData($business, true),
+            'plan' => $report === null ? null : $this->reportData($business, $report, true),
+        };
+        $links = [];
+        foreach ($panels as $destination) {
+            $context = [];
+            if ($run !== null) {
+                $context['run'] = $run;
+            }
+            if ($selectedSource !== null && in_array($destination, ['runs', 'analytics', 'forecast'], true)) {
+                $context['source'] = $selectedSource;
+            }
+            $links[$destination] = OfficeLinks::panel($business, $destination, $context);
+        }
+        $canUpload = Gate::allows('writeSalesData', $business);
+        $canRun = Gate::allows('runAnalysis', $business);
+        $hasSales = $sources !== [] && $sales->committedSales($business, $selectedSource)->exists();
+        $recentImport = $canUpload
+            ? $business->imports()->where('uploaded_by', $request->user()->id)->latest('id')->first(['id', 'status'])
+            : null;
+        $draft = $recentImport !== null && $recentImport->status !== ImportStatus::Committed ? $recentImport->id : null;
+        $workspace = [
+            'guide' => [
+                'hasSales' => $hasSales,
+                'canRun' => $canRun,
+                'latestRevision' => $business->data_revision,
+                'draftUrl' => $draft === null ? null : OfficeLinks::panel($business, 'data', ['import' => $draft]),
+            ],
+            'panel' => $panel,
+            'content' => $content,
+            'links' => $links,
+            'officeUrl' => route('businesses.headquarters', $business),
+            'uploadMaxKilobytes' => CsvFile::maxUploadKilobytes(),
+            'uploadUrl' => $canUpload
+                ? route('businesses.imports.store', ['business' => $business, 'office' => 1]) : null,
+            'cancelUrl' => $workflow?->isActive() && $canRun
+                ? route('businesses.workflows.cancel', ['business' => $business, 'workflow' => $workflow, 'office' => 1]) : null,
+            'latestRunUrl' => $run === null ? null : OfficeLinks::panel($business, 'runs'),
+        ];
+
+        return $this->officePage($business, $workflow, $hq, follow: $run === null, workspace: $workspace);
+    }
+
+    public function officeCurrent(Business $business, HqActivity $hq): JsonResponse
+    {
+        Gate::authorize('view', $business);
+        abort_unless($hq->enabled(), 404);
+
+        return response()->json(['workflow_id' => $this->officeWorkflows($business)->value('id')])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    /** @return HasMany<AiWorkflow, Business> */
+    private function officeWorkflows(Business $business): HasMany
+    {
+        return $business->workflows()->where('purpose', 'analysis')->latest('id');
+    }
+
+    private function officePage(Business $business, ?AiWorkflow $workflow, HqActivity $hq, bool $follow = false, ?array $workspace = null): Response
+    {
+        return Inertia::render('businesses/workflows/headquarters', [
+            'business' => $this->business($business),
+            'workflow' => $workflow === null ? null : $this->summary($business, $workflow),
+            'snapshot' => $workflow === null ? null : $hq->snapshot($business, $workflow),
+            'events' => $workflow?->events()->orderBy('sequence_no')->get()->map($this->event(...)) ?? [],
+            'eventsUrl' => $workflow === null ? null : route('businesses.workflows.events', [$business, $workflow], absolute: false),
+            'socket' => $workflow === null ? null : $hq->socket(),
+            'followUrl' => $follow ? route('businesses.headquarters.current', $business, absolute: false) : null,
+            'workspace' => $workspace,
+        ]);
+    }
+
+    public function events(Request $request, Business $business, AiWorkflow $workflow, HqActivity $hq): JsonResponse
+    {
+        Gate::authorize('view', $business);
+        $includeHq = $request->boolean('hq');
+        abort_if($includeHq && ! $hq->enabled(), 404);
+        $filter = $request->validate(['after' => 'sometimes|integer|min:0|max:4294967295']);
+        $after = (int) ($filter['after'] ?? 0);
+        $events = $workflow->events()->where('sequence_no', '>', $after)->orderBy('sequence_no')->limit(101)->get();
+        $page = $events->take(100);
+
+        $payload = [
+            'events' => $page->map($this->event(...)),
+            'next_after' => $page->last()->sequence_no ?? $after,
+            'has_more' => $events->count() > 100,
+            'status' => $workflow->status,
+        ];
+        if ($includeHq) {
+            $payload['hq'] = $hq->snapshot($business, $workflow->refresh());
+        }
+
+        return response()->json($payload)->header('Cache-Control', 'no-store, private');
+    }
+
+    public function report(Business $business, StrategicPlan $report): Response
+    {
+        return Inertia::render('businesses/workflows/report', $this->reportData($business, $report));
+    }
+
+    private function reportData(Business $business, StrategicPlan $report, bool $office = false): array
+    {
+        Gate::authorize('view', $business);
+        $workflow = $business->workflows()->findOrFail($report->ai_workflow_id);
+        $analytics = $business->analyticsResults()->findOrFail($workflow->analytics_result_id);
+        $forecast = $business->forecasts()->findOrFail($workflow->forecast_id);
+        $metrics = $analytics->metrics_and_provenance;
+        $summary = $metrics['summary'];
+        $projection = $forecast->forecast_and_evaluation;
+        $scores = array_column($projection['models'], null, 'model');
+        $score = $projection['model'] === null ? [] : ($scores[$projection['model']] ?? []);
+
+        return [
+            'embedded' => $office,
+            'business' => $this->business($business),
+            'workflow' => $this->summary($business, $workflow, $office),
+            'report' => $report->content,
+            'publishedAt' => $report->created_at?->toISOString(),
+            'latestRevision' => $business->data_revision,
+            'refreshUrl' => Gate::allows('runAnalysis', $business)
+                ? ($office ? OfficeLinks::panel($business, 'runs', ['source' => $workflow->source_system]).'#hq-workspace'
+                    : route('businesses.workflows.index', $business))
+                : null,
+            'reportsUrl' => $office ? OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]) : route('businesses.reports.index', $business),
+            'analyticsUrl' => $office ? OfficeLinks::panel($business, 'analytics', ['snapshot' => $analytics->id, 'run' => $workflow->id]).'#hq-workspace' : route('businesses.analytics.show', [$business, $analytics]),
+            'forecastUrl' => $office ? OfficeLinks::panel($business, 'forecast', ['forecast' => $forecast->id, 'run' => $workflow->id]).'#hq-workspace' : route('businesses.forecasts.show', [$business, $forecast]),
+            'context' => [
+                'currency' => $analytics->currency_code, 'timezone' => $analytics->business_timezone,
+                'from' => $analytics->date_from, 'to' => $analytics->date_to,
+                'sales' => [
+                    'revenue' => $summary['revenue'], 'transactions' => $summary['transactions'],
+                    'average' => $summary['average_transaction_value'], 'grossProfit' => $summary['gross_profit'],
+                    'grossMargin' => $summary['gross_margin'], 'growth' => $metrics['growth'],
+                ],
+                'products' => array_slice($metrics['products']['entries'], 0, 5),
+                'sources' => array_map(fn (array $source) => [
+                    'name' => $source['name'], 'system' => $source['source'], 'revision' => $source['revision'],
+                    'url' => $office ? OfficeLinks::panel($business, 'data', ['import' => $source['id']])
+                        : route('businesses.imports.show', [$business, $source['id']]),
+                ], $metrics['sources']),
+                'forecast' => [
+                    'cutoff' => $forecast->cutoff_date, 'model' => $projection['model_label'],
+                    'eligibleWeeks' => $projection['eligible_weeks'], 'requiredWeeks' => $projection['required_weeks'],
+                    'projection' => $projection['projection'], 'mae' => $score['mae'] ?? null, 'rmse' => $score['rmse'] ?? null,
+                ],
+            ],
+        ];
+    }
+
+    public function reports(Request $request, Business $business): Response
+    {
+        Gate::authorize('view', $business);
+        $filter = $request->validate(['mode' => ['nullable', 'in:mock,openai']]);
+        $mode = $filter['mode'] ?? null;
+        $reports = $business->reports()
+            ->with('workflow:id,data_revision,provider,model')
+            ->when($mode !== null, fn ($query) => $query->whereHas('workflow', fn ($workflow) => $workflow->where('provider', $mode)))
+            ->latest('created_at')->latest('id')
+            ->paginate(15, ['id', 'ai_workflow_id', 'created_at'])->withQueryString()
+            ->through(fn (StrategicPlan $report) => [
+                'id' => $report->id, 'published_at' => $report->created_at?->toISOString(),
+                'revision' => $report->workflow->data_revision, 'mode' => $report->workflow->provider,
+                'model' => $report->workflow->model,
+                'url' => route('businesses.reports.show', [$business, $report]),
+                'workflow_url' => route('businesses.workflows.show', [$business, $report->ai_workflow_id]),
+            ]);
+
+        return Inertia::render('businesses/workflows/reports', [
+            'business' => $this->business($business), 'reports' => $reports, 'mode' => $mode,
+            'reportsUrl' => route('businesses.reports.index', $business),
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function summary(Business $business, AiWorkflow $workflow, bool $office = false): array
+    {
+        return [
+            'id' => $workflow->id, 'status' => $workflow->status, 'active' => $workflow->isActive(),
+            'revision' => $workflow->data_revision, 'review_round' => $workflow->review_round,
+            'mode' => $workflow->provider, 'model' => $workflow->model, 'purpose' => $workflow->purpose,
+            'failure' => $workflow->failure_code,
+            'started_at' => $workflow->created_at?->toISOString(),
+            'source' => $workflow->source_system,
+            'url' => $office ? OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]) : route('businesses.workflows.show', [$business, $workflow]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function event(AiWorkflowEvent $event): array
+    {
+        return [
+            'sequence' => $event->sequence_no, 'type' => $event->type, 'status' => $event->status,
+            'role' => $event->role_code === null ? null : WorkflowRole::from($event->role_code)->label(),
+            'role_code' => $event->role_code, 'task_id' => $event->ai_task_id,
+            'code' => $event->code, 'at' => $event->created_at->toISOString(),
+        ];
+    }
+
+    /** @return array{name: string, url: string, workflowsUrl: string} */
+    private function business(Business $business): array
+    {
+        return [
+            'name' => $business->name, 'url' => route('businesses.show', $business),
+            'workflowsUrl' => route('businesses.workflows.index', $business),
+        ];
+    }
+}

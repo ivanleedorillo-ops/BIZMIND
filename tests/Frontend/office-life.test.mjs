@@ -1,0 +1,844 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+
+// The browser's bundler resolves the office's extensionless TypeScript imports.
+registerHooks({
+    resolve(specifier, context, next) {
+        const officeModule = context.parentURL?.includes(
+            '/features/headquarters/',
+        );
+        if (
+            officeModule &&
+            specifier.startsWith('./') &&
+            !specifier.endsWith('.ts')
+        ) {
+            return next(`${specifier}.ts`, context);
+        }
+        return next(specifier, context);
+    },
+});
+
+const { OfficeLife } =
+    await import('../../resources/js/features/headquarters/office-life.ts');
+const { taskLabel } =
+    await import('../../resources/js/features/headquarters/activity.ts');
+const { choosePose } =
+    await import('../../resources/js/features/headquarters/office-animation.ts');
+const { officeAction } =
+    await import('../../resources/js/features/headquarters/office-actions.ts');
+const { buildConversation, readingDuration, defaultDialogue } =
+    await import('../../resources/js/features/headquarters/office-dialogue.ts');
+const { placeBubbles } =
+    await import('../../resources/js/features/headquarters/bubble-layout.ts');
+const { workflowNotes } =
+    await import('../../resources/js/features/headquarters/office-work-notes.ts');
+const { poses } =
+    await import('../../resources/js/features/headquarters/office-characters.ts');
+const { validateOffice } =
+    await import('../../resources/js/features/headquarters/office-validation.ts');
+const { attachments } =
+    await import('../../resources/js/features/headquarters/office-environment.ts');
+const { activities } =
+    await import('../../resources/js/features/headquarters/office-personalities.ts');
+const { dataStudio } =
+    await import('../../resources/js/features/headquarters/office-data-layout.ts');
+const {
+    activitySpots,
+    sharedBreaks,
+    sharedSpots,
+    findPath,
+    sameTile,
+    stations,
+    tileKey,
+    connections,
+    entryTile,
+    meetingSeats,
+    gardenBed,
+    gardenBench,
+    openings,
+    walls,
+    wallAlpha,
+    wallBetween,
+    placementProblems,
+    placements,
+    seatAt,
+} = await import('../../resources/js/features/headquarters/office-map.ts');
+
+const idle = {
+    agents: { A01: 'idle', A02: 'idle', A03: 'idle', A04: 'idle', A05: 'idle' },
+    enabled: true,
+    replay: false,
+    meeting: false,
+    celebration: null,
+};
+
+function setup(seed = 613) {
+    let state = seed;
+    const office = new OfficeLife(() => {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        return state / 0x100000000;
+    });
+    office.apply(idle, true);
+    return office;
+}
+
+function elapse(office, seconds) {
+    for (let tick = 0; tick < seconds * 10; tick++) office.step(100);
+}
+
+void test('work seats, meeting points, room furniture and social spots are reachable', () => {
+    const goals = [
+        ...stations.flatMap(({ seat, meeting }) => [seat, meeting]),
+        ...Object.values(activitySpots).flatMap((spots) =>
+            spots.map(({ tile }) => tile),
+        ),
+        ...Object.values({ ...sharedSpots, ...sharedBreaks })
+            .flat(2)
+            .map(({ tile }) => tile),
+    ];
+    for (const station of stations)
+        for (const goal of goals) {
+            if (!sameTile(station.seat, goal))
+                assert(
+                    findPath(station.seat, goal).length > 0,
+                    `${station.role} to ${tileKey(goal)}`,
+                );
+        }
+    const blocked = new Set([tileKey([2, 3])]);
+    assert(
+        findPath([2, 2], [2, 4], blocked).every(
+            (tile) => !blocked.has(tileKey(tile)),
+        ),
+    );
+});
+
+void test('room boundaries can only be crossed at registered doors and open thresholds', () => {
+    const doors = connections
+        .filter(({ type }) => type === 'door')
+        .flatMap(({ edges }) => edges);
+    for (const [a, b] of doors) {
+        assert(wallBetween(a, b)?.door);
+        assert.deepEqual(findPath(a, b), [b]);
+        assert.deepEqual(findPath(b, a), [a]);
+    }
+    for (const [a, b] of openings) {
+        assert.equal(wallBetween(a, b), undefined);
+        assert.deepEqual(findPath(a, b), [b]);
+        assert.deepEqual(findPath(b, a), [a]);
+    }
+    for (const wall of walls.filter(({ door }) => !door)) {
+        assert(
+            !findPath(wall.a, wall.b).some(
+                (tile, index, path) =>
+                    wallBetween(path[index - 1] ?? wall.a, tile) === wall,
+            ),
+        );
+        assert.equal(wallAlpha(wall, 'cutaway'), wall.rear ? 1 : 0);
+        assert.equal(wallAlpha(wall, 'full'), 1);
+    }
+    const office = setup();
+    const opened = new Set();
+    for (let tick = 0; tick < 1200; tick++) {
+        office.step(100);
+        for (const frame of office.frames(true)) {
+            if (!frame.next) continue;
+            const wall = wallBetween(frame.tile, frame.next);
+            if (!wall) continue;
+            assert(wall.door);
+            assert.equal(office.doorOpenness(wall.key), 1);
+            opened.add(wall.key);
+        }
+    }
+    assert(opened.size >= 6, 'idle routes exercised doors across the office');
+    assert(
+        walls.some(
+            ({ key }) => opened.has(key) && office.doorOpenness(key) === 0,
+        ),
+    );
+});
+
+void test('opposing business agents clear a single doorway without releasing their desks', () => {
+    const office = setup();
+    const strategy = office.agents.find(
+        ({ station }) => station.role === 'A04',
+    );
+    const executive = office.agents.find(
+        ({ station }) => station.role === 'A05',
+    );
+    strategy.tile = [13, 5];
+    executive.tile = [13, 6];
+    office.apply({
+        ...idle,
+        enabled: false,
+        agents: { ...idle.agents, A04: 'working', A05: 'working' },
+    });
+    const crossed = new Set();
+    for (let tick = 0; tick < 180; tick++) {
+        office.step(100);
+        const occupied = new Set();
+        for (const frame of office.frames(true)) {
+            for (const tile of [frame.tile, frame.next].filter(Boolean)) {
+                const key = tileKey(tile);
+                assert(!occupied.has(key), `two agents at ${key}`);
+                occupied.add(key);
+            }
+            if (
+                frame.next &&
+                wallBetween(frame.tile, frame.next)?.key === '13,5:13,6'
+            ) {
+                assert.equal(office.doorOpenness('13,5:13,6'), 1);
+                crossed.add(frame.role);
+            }
+        }
+    }
+    assert.deepEqual(crossed, new Set(['A04', 'A05']));
+    assert.deepEqual(strategy.tile, strategy.station.seat);
+    assert.deepEqual(executive.tile, executive.station.seat);
+    assert.equal(office.doorOpenness('13,5:13,6'), 0);
+});
+
+void test('reworked plan validates placements, connects the west entrance and reserves predominantly solid interior walls', () => {
+    assert.deepEqual(placementProblems(), []);
+    assert(findPath(entryTile, [13, 7]).length > 0);
+    const interior = walls.filter((wall) => !wall.exterior);
+    const solid = interior.filter(
+        (wall) => !wall.door && ['oak', 'plaster'].includes(wall.kind),
+    );
+    assert(solid.length / interior.length >= 0.7);
+    const behindConference = interior.find(
+        (wall) => wall.kind === 'glass' && wall.a[0] === 7 && wall.a[1] === 5,
+    );
+    assert.equal(wallAlpha(behindConference, 'auto', 'conference'), 1);
+    assert.equal(wallAlpha(behindConference, 'auto', 'lounge'), 0);
+});
+
+void test('approved architectural plan connects the whole building with supported props', () => {
+    const report = validateOffice();
+    assert.deepEqual(report.issues, []);
+    assert.equal(report.roomsReached, 11);
+    assert.equal(report.reachableTiles, 306);
+    assert.equal(connections.filter(({ type }) => type === 'door').length, 8);
+    assert.equal(connections.filter(({ type }) => type === 'open').length, 5);
+    assert.equal(wallBetween([8, 3], [9, 3]).door, false);
+    assert.equal(wallBetween([5, 13], [6, 13]).door, false);
+    assert.equal(wallBetween([11, 11], [11, 12]).door, false);
+    assert.deepEqual(seatAt([3, 8]).face, [2, 8]);
+});
+
+void test('conference chairs face their nearest table edge and the garden bench faces the planting', () => {
+    assert.deepEqual(seatAt([9, 7]).face, [8, 7]);
+    assert.deepEqual(seatAt([9, 8]).face, [8, 8]);
+    assert.equal(meetingSeats.length, 5);
+    for (const chair of meetingSeats) {
+        assert.equal(
+            Math.abs(chair.face[0] - chair.tile[0]) +
+                Math.abs(chair.face[1] - chair.tile[1]),
+            1,
+        );
+        assert(
+            chair.face[0] >= 7 &&
+                chair.face[0] <= 8 &&
+                chair.face[1] >= 7 &&
+                chair.face[1] <= 8,
+        );
+    }
+    assert(gardenBed.tile[0] + gardenBed.span <= gardenBench[0]);
+    for (const r of [14, 15]) {
+        const bench = seatAt([10, r]);
+        assert.equal(bench.kind, 'bench');
+        assert.deepEqual(bench.face, [9, r]);
+        assert(bench.position[0] > gardenBench[0]);
+    }
+});
+
+void test('environmental validation identifies nested pots, floating props and overhang', () => {
+    const root = attachments.find(({ id }) => id === 'garden:plant-1');
+    const cup = attachments.find(({ id }) => id === 'coffee:brew-cup-0');
+    const sign = attachments.find(({ id }) => id === 'reception:wordmark');
+    const report = validateOffice([
+        { ...root, kind: 'pottedPlant' },
+        { ...cup, position: [18.48, 0.584, 31] },
+        { ...sign, bounds: [2.22, 8.88, 2.81, 8.88] },
+    ]);
+    assert.deepEqual(
+        report.issues.map(({ code, object, room }) => [code, object, room]),
+        [
+            ['unsupported-attachment', root.id, 'garden'],
+            ['attachment-height', cup.id, 'kitchen'],
+            ['attachment-overhang', sign.id, 'reception'],
+        ],
+    );
+});
+
+void test('the Data Engineering sample aligns Mira with the monitors and keeps storage approaches clear', () => {
+    const { workstation, shelf, cabinet, server } = dataStudio;
+    const chair = seatAt(workstation.approach);
+    assert.deepEqual(chair.face, workstation.tile);
+    assert.deepEqual(chair.position, workstation.seat);
+    const desk = placements.find(({ id }) => id === 'desk:A01');
+    assert.deepEqual(desk.collision, [
+        [1, 1],
+        [1, 2],
+    ]);
+    assert.deepEqual(desk.facing, chair.tile);
+    assert(desk.attachments.primary[0] < desk.attachments.keyboard[0]);
+    for (const furniture of [workstation, shelf, cabinet, server]) {
+        const path = findPath([2, 4], furniture.approach);
+        assert(path.length > 0);
+        assert(!path.some((tile) => sameTile(tile, furniture.tile)));
+    }
+});
+
+void test('placement validation identifies a fractional wall penetration by object and wall', () => {
+    const shelf = placements.find(({ id }) => id === 'object:shelf-0,3');
+    const invalid = { ...shelf, bounds: [-0.03, 3.08, 0.715, 3.931] };
+    assert(
+        placementProblems([invalid]).some(
+            (message) =>
+                message.includes(shelf.id) &&
+                message.includes('intersects wall') &&
+                message.endsWith('0,3'),
+        ),
+    );
+});
+
+void test('the idle scheduler uses every supported activity and reserves movement without collisions', () => {
+    const seen = new Set();
+    const seenShared = new Set();
+    let allHands = false;
+    let groupChat = false;
+    for (const seed of [613, 2811, 442, 62, 314]) {
+        const office = setup(seed);
+        if (seed === 613) office.suggest('A05', 'chat');
+        if (seed === 2811) office.suggest('A03', 'water');
+        if (seed === 442) office.suggest('A04', 'board');
+        if (seed === 314) office.suggest('A01', 'coffee');
+        if (seed === 62) {
+            for (const [need, value] of Object.entries({
+                energy: 100,
+                hunger: 0,
+                happiness: 100,
+                focus: 100,
+                entertainment: 0,
+                social: 52,
+            }))
+                office.setNeed('A01', need, value);
+        }
+        for (let tick = 0; tick < 6500; tick++) {
+            if (tick === 300) office.apply({ ...idle, celebration: 91 });
+            office.step(100);
+            const occupied = new Set();
+            const actors = [...office.frames(true)];
+            const celebrating = actors.filter(
+                (actor) =>
+                    actor.phase === 'activity' &&
+                    actor.activity === 'celebrate',
+            );
+            if (celebrating.length === 5) {
+                assert(
+                    celebrating.every(
+                        (actor) => actor.location === 'conference',
+                    ),
+                );
+                allHands = true;
+            }
+            for (const actor of actors) {
+                for (const tile of [actor.tile, actor.next])
+                    if (tile) {
+                        const key = tileKey(tile);
+                        assert(!occupied.has(key), `two agents at ${key}`);
+                        occupied.add(key);
+                    }
+                if (actor.phase === 'activity') {
+                    seen.add(actor.activity);
+                    if (actor.companions.length) seenShared.add(actor.activity);
+                    if (
+                        actor.companions.length === 2 &&
+                        actor.activity === 'chat'
+                    )
+                        groupChat = true;
+                }
+            }
+        }
+    }
+    assert.deepEqual(seen, new Set(Object.keys(activities)));
+    for (const name of ['chess', 'pool', 'coffee', 'eat', 'read', 'rest']) {
+        assert(seenShared.has(name), `shared ${name}`);
+    }
+    assert(groupChat);
+    assert(allHands);
+});
+
+void test('a suggested item exchange finds a partner during ordinary hallway traffic', () => {
+    for (const seed of [90, 613, 6061]) {
+        const office = setup(seed);
+        elapse(office, 14);
+        assert(office.suggest('A01', 'exchange'));
+        let spoken = false;
+        for (let tick = 0; tick < 550; tick++) {
+            office.step(100);
+            const frame = office.snapshot().A01;
+            if (
+                frame.activity === 'exchange' &&
+                frame.companions.length &&
+                frame.phase === 'activity'
+            ) {
+                spoken = true;
+                break;
+            }
+        }
+        assert(spoken, `suggested exchange in seed ${seed}`);
+    }
+});
+
+void test('business assignments interrupt conversation and reserve the assigned workstation', () => {
+    const office = setup();
+    office.suggest('A05', 'chat');
+    for (let tick = 0; tick < 450; tick++) {
+        office.step(100);
+        if (
+            Object.values(office.snapshot()).some(
+                (actor) => actor.activity === 'chat' && actor.speech,
+            )
+        )
+            break;
+    }
+    const chatters = Object.entries(office.snapshot()).filter(
+        ([, actor]) => actor.activity === 'chat',
+    );
+    assert(chatters.length >= 2);
+    const first = chatters.find(([, actor]) => actor.speech)?.[0];
+    assert(first);
+    const turn = office.snapshot()[first].bubble;
+    elapse(office, (turn.duration - turn.elapsed) / 1000 + 0.2);
+    const second = Object.entries(office.snapshot()).find(
+        ([, actor]) => actor.activity === 'chat' && actor.speech,
+    )?.[0];
+    assert(
+        second && second !== first,
+        'the coworker answers on the second turn',
+    );
+    const [role, ...others] = chatters.map(([code]) => code);
+    const station = stations.find((entry) => entry.role === role);
+    office.apply({ ...idle, agents: { ...idle.agents, [role]: 'queued' } });
+    assert.equal(office.snapshot()[role].phase, 'business');
+    assert.equal(office.snapshot()[role].speech, null);
+    for (const other of others)
+        assert.equal(office.snapshot()[other].activity, null);
+    office.apply({ ...idle, agents: { ...idle.agents, [role]: 'working' } });
+    elapse(office, 9);
+    const worker = [...office.frames(true)].find(
+        (actor) => actor.role === role,
+    );
+    assert.equal(worker.state, 'working');
+    assert(sameTile(worker.tile, station.seat));
+});
+
+void test('manual needs, pause and replay stay independent of work state', () => {
+    const office = setup();
+    office.setNeed('A01', 'energy', -20);
+    office.setNeed('A01', 'hunger', 120);
+    assert.equal(office.snapshot().A01.needs.energy, 0);
+    assert.equal(office.snapshot().A01.needs.hunger, 100);
+    elapse(office, 1.6);
+
+    office.apply({ ...idle, enabled: false });
+    const paused = office.snapshot();
+    const positions = [...office.frames(true)].map(({ column, row }) => [
+        column,
+        row,
+    ]);
+    elapse(office, 3);
+    assert.deepEqual(office.snapshot(), paused);
+    assert.deepEqual(
+        [...office.frames(true)].map(({ column, row }) => [column, row]),
+        positions,
+    );
+
+    office.apply({
+        ...idle,
+        enabled: false,
+        agents: { ...idle.agents, A01: 'working' },
+    });
+    assert.equal(office.snapshot().A01.phase, 'business');
+    office.apply({ ...idle, replay: true, meeting: true });
+    elapse(office, 4);
+    assert(
+        Object.values(office.snapshot()).every(
+            (actor) => actor.activity === null,
+        ),
+    );
+    const review = [...office.frames(true)].filter(
+        ({ state }) => state === 'meeting',
+    );
+    assert.deepEqual(
+        review.map(({ role }) => role),
+        ['A02', 'A03', 'A04'],
+    );
+    elapse(office, 7.3);
+    for (const actor of office.frames(true)) {
+        if (actor.state !== 'meeting') continue;
+        const { meeting } = stations.find(({ role }) => actor.role === role);
+        assert(sameTile(actor.tile, meeting));
+    }
+});
+
+void test('animation poses follow assignments, movement and office activities', () => {
+    const base = {
+        role: 'A01',
+        state: 'idle',
+        activity: null,
+        walking: false,
+        speech: null,
+        time: 0,
+        animate: true,
+    };
+    assert.equal(choosePose({ ...base, state: 'working' }), 'type');
+    assert.equal(
+        choosePose({ ...base, role: 'A04', state: 'meeting' }),
+        'present',
+    );
+    assert.equal(
+        choosePose({ ...base, role: 'A02', state: 'meeting' }),
+        'listen',
+    );
+    assert.equal(
+        choosePose({ ...base, activity: 'chess', walking: true }),
+        'walk-a',
+    );
+    assert.equal(
+        choosePose({ ...base, activity: 'chat', speech: 'Hello' }),
+        'talk',
+    );
+    for (const activity of Object.keys(activities))
+        for (const time of [0, 480, 960, 1440])
+            assert(poses.includes(choosePose({ ...base, activity, time })));
+    assert.match(taskLabel('A02', 'waiting', 'rate_limited'), /API rate limit/);
+    assert.match(
+        taskLabel('A02', 'error', 'provider_quota'),
+        /quota exhausted/,
+    );
+});
+
+void test('all five agents settle at their actual desks and stand before traversing the floor', () => {
+    const office = setup();
+    office.apply({
+        ...idle,
+        agents: Object.fromEntries(
+            stations.map(({ role }) => [role, 'working']),
+        ),
+    });
+    office.step(100);
+    for (const frame of office.frames(true)) {
+        assert(frame.posture > 0 && frame.posture < 1);
+        assert.equal(frame.next, null);
+        assert.equal(
+            officeAction({
+                ...frame,
+                moving: false,
+                settled: true,
+                animate: true,
+                time: 100,
+                reactions: true,
+            }).stage,
+            'align',
+        );
+    }
+    elapse(office, 0.7);
+    for (const frame of office.frames(true)) {
+        assert.equal(frame.posture, 1);
+        assert.equal(frame.seat.kind, 'office');
+        assert.equal(
+            officeAction({
+                ...frame,
+                moving: false,
+                settled: true,
+                animate: true,
+                time: 700,
+                reactions: true,
+            }).equipment,
+            true,
+        );
+    }
+    office.apply({ ...idle, meeting: true });
+    office.step(100);
+    for (const frame of [...office.frames(true)].filter(({ role }) =>
+        ['A02', 'A03', 'A04'].includes(role),
+    )) {
+        assert(frame.posture > 0 && frame.posture < 1);
+        assert.equal(frame.next, null);
+    }
+    elapse(office, 10);
+    const review = [...office.frames(true)].filter(
+        ({ state }) => state === 'meeting',
+    );
+    assert(
+        review.every(
+            ({ seat, posture }) => seat?.kind === 'meeting' && posture === 1,
+        ),
+    );
+});
+
+void test('the coffee sequence prepares at the appliance, sips, carries one cup and relinquishes it for work', () => {
+    const office = setup();
+    office.apply({ ...idle, dialogue: { ...defaultDialogue, social: 'off' } });
+    assert(office.suggest('A01', 'coffee'));
+    const observed = new Set();
+    for (let tick = 0; tick < 200; tick++) {
+        office.step(100);
+        const frame = [...office.frames(true)].find(
+            ({ role }) => role === 'A01',
+        );
+        const action = officeAction({
+            ...frame,
+            moving: !!frame.next,
+            settled: !!frame.seat,
+            animate: true,
+            time: tick * 100,
+            reactions: true,
+        });
+        if (
+            frame.activity === 'coffee' &&
+            action.stage === 'start' &&
+            action.equipment &&
+            !action.prop
+        )
+            observed.add('brew');
+        if (
+            frame.activity === 'coffee' &&
+            action.pose === 'sip' &&
+            action.prop === 'cup'
+        )
+            observed.add('sip');
+        if (
+            frame.supplies.cup &&
+            action.stage === 'navigate' &&
+            action.prop === 'cup'
+        ) {
+            observed.add('carry');
+            office.apply({
+                ...idle,
+                agents: { ...idle.agents, A01: 'working' },
+            });
+            assert.equal(office.snapshot().A01.supplies.cup, false);
+            break;
+        }
+    }
+    assert.deepEqual(observed, new Set(['brew', 'sip', 'carry']));
+});
+
+void test('book retrieval carries a book to a reserved reading chair and returns it to the shelf', () => {
+    const office = setup();
+    office.apply({ ...idle, dialogue: { ...defaultDialogue, social: 'off' } });
+    assert(office.suggest('A01', 'read'));
+    const stages = new Set();
+    for (let tick = 0; tick < 320; tick++) {
+        office.step(100);
+        const frame = [...office.frames(true)].find(
+            ({ role }) => role === 'A01',
+        );
+        if (frame.bookStage === 'collect' && frame.phase === 'activity')
+            stages.add('shelf');
+        if (frame.bookStage === 'read' && frame.next && frame.supplies.book)
+            stages.add('carry');
+        if (
+            frame.bookStage === 'read' &&
+            frame.seat?.kind === 'lounge' &&
+            frame.posture === 1
+        )
+            stages.add('seated');
+        if (frame.bookStage === 'return' && frame.phase === 'activity')
+            stages.add('return');
+        if (stages.size === 4) break;
+    }
+    assert.deepEqual(stages, new Set(['shelf', 'carry', 'seated', 'return']));
+});
+
+void test('a worker reaches each assigned desk when office life pauses mid-traffic', () => {
+    for (const station of stations) {
+        const office = setup(5519);
+        elapse(office, 27);
+        office.apply({
+            ...idle,
+            enabled: false,
+            agents: { ...idle.agents, [station.role]: 'working' },
+        });
+        elapse(office, 16);
+        const agent = [...office.frames(true)].find(
+            ({ role }) => role === station.role,
+        );
+        assert(
+            sameTile(agent.tile, station.seat),
+            `${station.role} reached the workstation`,
+        );
+    }
+});
+
+void test('dialogue uses connected context, variable reading times and a topic cooldown', () => {
+    const office = setup();
+    const base = {
+        activity: 'coffee',
+        participants: ['A01', 'A04', 'A03'],
+        room: 'kitchen',
+        clock: 2000,
+        affinity: 6,
+        recentTopics: new Set(),
+        recentActivities: [],
+        needs: office.snapshot().A01.needs,
+        random: () => 0.4,
+    };
+    const script = buildConversation(base);
+    assert(script.beats.length >= 6);
+    assert.deepEqual(
+        script.beats.slice(0, 4).map(({ speaker }) => speaker),
+        [0, 1, 0, 1],
+    );
+    assert(script.beats.some(({ speaker }) => speaker === 2));
+    assert(script.beats.some(({ prop }) => prop === 'cup'));
+    assert(
+        script.beats.every(
+            (beat, index) =>
+                index === 0 ||
+                beat.from ===
+                    script.beats[index - 1].from +
+                        script.beats[index - 1].duration,
+        ),
+    );
+    assert(
+        readingDuration('Good morning!') <
+            readingDuration(script.beats[2].text),
+    );
+    assert.notEqual(
+        buildConversation({ ...base, recentTopics: new Set([script.id]) }).id,
+        script.id,
+    );
+});
+
+void test('multiple groups, coordinated props and priority interruption operate independently', () => {
+    const office = setup(17);
+    assert(office.suggest('A01', 'exchange'));
+    assert(office.suggest('A03', 'chat'));
+    let sawConcurrent = false;
+    let gotTransfer = null;
+    for (let tick = 0; tick < 420; tick++) {
+        office.step(100);
+        if (
+            [...office.frames(true)].filter(
+                ({ social, bubble }) => social && bubble,
+            ).length > 1
+        )
+            sawConcurrent = true;
+        const prop = [...office.transfers()].find(
+            ({ progress }) => progress > 0.25 && progress < 0.75,
+        );
+        if (prop) {
+            gotTransfer = prop;
+            break;
+        }
+    }
+    assert(sawConcurrent);
+    assert(gotTransfer);
+    const { giver, receiver } = gotTransfer;
+    assert.equal(office.snapshot()[giver].social.gesture, 'give');
+    assert.equal(office.snapshot()[receiver].social.gesture, 'receive');
+    office.apply({ ...idle, agents: { ...idle.agents, [giver]: 'working' } });
+    assert.equal(office.snapshot()[giver].bubble, null);
+    assert.equal(office.snapshot()[receiver].companions.length, 0);
+    assert(!office.suggest(giver, 'read'));
+    assert(
+        ![...office.transfers()].some(
+            (transfer) => transfer.id === gotTransfer.id,
+        ),
+    );
+    office.apply({
+        ...idle,
+        dialogue: { ...defaultDialogue, social: 'off', dialogue: 'off' },
+    });
+    assert(!office.suggest('A01', 'chat'));
+    elapse(office, 3);
+    assert(
+        Object.values(office.snapshot()).every(
+            (agent) => agent.bubble === null && agent.companions.length === 0,
+        ),
+    );
+});
+
+void test('bubble layout keeps speaking labels within viewport and clear of each other and avatars', () => {
+    const shared = { width: 126, height: 44 };
+    const head = [
+        { x: 28, y: 178 },
+        { x: 88, y: 178 },
+        { x: 170, y: 139 },
+    ];
+    const characters = head.map(({ x, y }) => ({
+        x: x - 12,
+        y,
+        width: 24,
+        height: 33,
+    }));
+    const boxes = head.map((anchor, index) => ({
+        ...shared,
+        id: String(index),
+        head: anchor,
+        priority: index,
+    }));
+    const result = placeBubbles(boxes, { width: 280, height: 280 }, characters);
+    assert.equal(result.length, 2);
+    assert.equal(result[0].id, '2');
+    for (const [index, bubble] of result.entries()) {
+        assert(bubble.x >= 5 && bubble.x + bubble.width <= 275);
+        assert(bubble.y >= 5 && bubble.y + bubble.height <= 275);
+        assert(bubble.tail >= 10 && bubble.tail <= bubble.width - 10);
+        for (const other of [...characters, ...result.slice(index + 1)])
+            assert(
+                bubble.x + bubble.width <= other.x ||
+                    other.x + other.width <= bubble.x ||
+                    bubble.y + bubble.height <= other.y ||
+                    other.y + other.height <= bubble.y,
+            );
+    }
+    assert.equal(
+        placeBubbles(boxes, { width: 280, height: 230 }, characters).length,
+        1,
+    );
+    assert.equal(
+        placeBubbles(
+            [{ ...shared, id: 'off', head: { x: -3, y: 12 }, priority: 10 }],
+            { width: 280, height: 230 },
+            [],
+        ).length,
+        0,
+    );
+});
+
+void test('business speech uses recorded results and errors without inventing reviews or counts', () => {
+    const notes = workflowNotes(
+        { ...idle.agents, A04: 'meeting', A02: 'waiting' },
+        [
+            { sequence: 1, role_code: 'A04', type: 'meeting_started' },
+            {
+                sequence: 2,
+                role_code: 'A02',
+                type: 'task_failed',
+                code: 'rate_limited',
+            },
+        ],
+        null,
+        false,
+    );
+    assert.equal(notes.A04.kind, 'review');
+    assert.equal(notes.A02.kind, 'technical');
+    assert.match(notes.A02.text, /rate limit/);
+    assert.deepEqual(
+        workflowNotes({ ...idle.agents, A04: 'meeting' }, [], null, false),
+        {},
+    );
+    const replay = workflowNotes(
+        { ...idle.agents, A04: 'complete' },
+        [{ sequence: 4, role_code: 'A04', type: 'task_completed' }],
+        { disposition: { accepted: ['one'] } },
+        true,
+    );
+    assert.equal(replay.A04.text, 'Task completed.');
+});

@@ -1,0 +1,78 @@
+export type WorkflowSummary = {
+    id: number;
+    source?: string | null;
+    status: string;
+    active: boolean;
+    revision: number;
+    review_round: number;
+    failure: string | null;
+    mode: 'mock' | 'openai';
+    model: string;
+    purpose: 'analysis' | 'diagnostic';
+    started_at: string;
+    url: string;
+};
+
+export type WorkflowBusiness = {
+    name: string;
+    url: string;
+    workflowsUrl: string;
+};
+
+const labels: Record<string, string> = {
+    workflow_started: 'Run queued',
+    task_assigned: 'Task queued',
+    task_started: 'Task started',
+    task_completed: 'Task completed',
+    task_failed: 'Task attempt failed',
+    analysis_started: 'Analysis started',
+    meeting_started: 'Review meeting started',
+    report_created: 'Report saved',
+    report_sent: 'Analyst reports sent for review',
+    revision_requested: 'Revision requested',
+    workflow_completed: 'Strategic plan published',
+    workflow_failed: 'Analysis failed',
+    workflow_cancelled: 'Analysis cancelled',
+};
+
+const errors: Record<string, string> = {
+    budget_limit: 'The simulated usage budget was reached.',
+    processing_error: 'Data preparation could not finish.',
+    invalid_output: 'The response failed structured output or evidence checks.',
+    worker_interrupted: 'The queue worker stopped before finishing the task.',
+    rate_limited: 'The provider reported a rate limit.',
+    timeout: 'The provider reported a timeout.',
+    usage_unknown: 'The provider attempt ended with unknown usage.',
+    provider_refused: 'The provider declined to complete the task.',
+    provider_error: 'The provider could not complete the task.',
+    provider_auth: 'OpenAI rejected the credential or its permissions.',
+    provider_model: 'The configured model is unavailable to this credential.',
+    provider_quota: 'OpenAI reported insufficient quota.',
+    provider_disabled:
+        'Live access was disabled or the pinned credential was revoked.',
+    provider_rejected: 'OpenAI rejected the request configuration.',
+    input_limit: 'The estimated input exceeded the reserved token limit.',
+    usage_out_of_bounds: 'Reported usage exceeded the reserved token limits.',
+    incomplete_output: 'OpenAI returned an incomplete result.',
+};
+
+export function workflowTitle(workflow: WorkflowSummary): string {
+    if (workflow.purpose === 'diagnostic')
+        return `OpenAI diagnostic #${workflow.id}`;
+    return `${workflow.mode === 'mock' ? 'Mock' : 'OpenAI'} analysis #${workflow.id}`;
+}
+
+export function eventLabel(type: string): string {
+    return labels[type] ?? type;
+}
+
+export function workflowError(code: string): string {
+    return errors[code] ?? 'The analysis could not proceed.';
+}
+
+export function workflowTime(value: string): string {
+    return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    }).format(new Date(value));
+}

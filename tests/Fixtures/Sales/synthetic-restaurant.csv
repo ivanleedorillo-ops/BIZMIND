@@ -1,0 +1,4 @@
+sale_id,line_id,sale_date,sku,quantity,unit_price,line_discount,unit_cost,currency,product_name,category
+RES-001,1,2026-11-02,BOWL,1,10.00,0,4.20,SGD,"Rice bowl, tofu",Meals
+RES-001,2,2026-11-02,ICED-TEA,2,2.70,0.40,1.05,SGD,Iced tea,Drinks
+RES-002,1,2026-11-03,ICED-TEA,1,2.70,,1.05,SGD,Iced tea,Drinks

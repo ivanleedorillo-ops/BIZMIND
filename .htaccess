@@ -1,0 +1,3 @@
+# XAMPP's default HTTP and HTTPS hosts use the parent htdocs directory.
+# Serve the local app through Laravel's loopback server.
+Require all denied

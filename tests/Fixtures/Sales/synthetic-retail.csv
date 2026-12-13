@@ -1,0 +1,4 @@
+sale_id,line_id,sale_date,sku,quantity,unit_price,line_discount,unit_cost,currency,product_name,category
+RET-001,1,2026-11-01,RICE,2,12.50,1.00,8.10,SGD,Long-grain rice,Pantry
+RET-001,2,2026-11-01,TEA,0.750,4.25,,,SGD,Jasmine tea,Drinks
+RET-002,1,2026-11-03,RICE,1,12.50,0,8.10,SGD,Long-grain rice,Pantry

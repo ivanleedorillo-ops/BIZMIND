@@ -1,0 +1,622 @@
+import { Link, useForm } from '@inertiajs/react';
+import { Bookmark, ChartNoAxesCombined } from 'lucide-react';
+import { useMemo, useRef } from 'react';
+import type { FormEvent } from 'react';
+import DataPage from '@/components/businesses/data-page';
+import ForecastChart from '@/components/businesses/forecast-chart';
+import InputError from '@/components/input-error';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { exactDecimal, money } from '@/lib/sales-display';
+
+type Week = { from: string; to: string };
+type ForecastBasis = 'auto' | 'confirmed' | 'recorded';
+
+type Forecast = {
+    basis: Exclude<ForecastBasis, 'auto'>;
+    id: number;
+    status: 'ready' | 'insufficient_history';
+    revision: number;
+    latest_revision: number;
+    currency: string;
+    timezone: string;
+    cutoff: string;
+    horizon: number;
+    source: string | null;
+    data: {
+        reason:
+            | 'no_sources'
+            | 'cutoff_unconfirmed'
+            | 'short_history'
+            | 'recorded_history_short'
+            | null;
+        eligible_weeks: number;
+        required_weeks: number;
+        training_weeks: number;
+        model: string | null;
+        model_label: string | null;
+        range_blocks: number;
+        history: (Week & { confirmed_days: number; revenue: string | null })[];
+        projection: (Week & {
+            value: string;
+            lower: string | null;
+            upper: string | null;
+        })[];
+        holdout: (Week & { actual: string; predicted: string })[];
+        models: {
+            model: string;
+            label: string;
+            mae: string;
+            rmse: string;
+            mape: string | null;
+        }[];
+    };
+};
+
+type Props = {
+    embedded?: boolean;
+    suggestedCutoffs: Partial<Record<string, string>>;
+    business: { name: string; url: string };
+    forecast: Forecast;
+    availableSources: string[];
+    latestCutoff: string;
+    forecastsUrl: string;
+    savedForecastUrl: string;
+    basis: ForecastBasis;
+    recordedUrl: string | null;
+    analyticsUrl: string;
+    importsUrl: string;
+    coverage: {
+        firstSale: string | null;
+        lastSale: string | null;
+        confirmedThrough: string | null;
+        suggestedSunday: string | null;
+    } | null;
+};
+
+const panel = 'space-y-4 pixel-panel p-4 md:p-5';
+const reasons = {
+    no_sources:
+        'Import sales with confirmed coverage to start building a weekly history.',
+    cutoff_unconfirmed:
+        'The week ending on the selected Sunday has unconfirmed coverage. Review the source coverage or choose an earlier Sunday.',
+    recorded_history_short:
+        'The source needs 16 consecutive complete calendar weeks with recorded sales for this estimate.',
+    short_history:
+        'A gap or the start of your coverage limits the consecutive history available through this Sunday.',
+};
+
+function ForecastFilters({
+    forecast,
+    availableSources,
+    latestCutoff,
+    forecastsUrl,
+    embedded,
+    suggestedCutoffs,
+    basis,
+}: Pick<
+    Props,
+    | 'embedded'
+    | 'basis'
+    | 'suggestedCutoffs'
+    | 'forecast'
+    | 'availableSources'
+    | 'latestCutoff'
+    | 'forecastsUrl'
+>) {
+    const editedDate = useRef(false);
+    const form = useForm({
+        through: forecast.cutoff,
+        source: forecast.source ?? '',
+        basis,
+    });
+    const sources = Array.from(
+        new Set([
+            ...availableSources,
+            ...(forecast.source ? [forecast.source] : []),
+        ]),
+    );
+
+    function apply(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.transform(({ through, ...filters }) => ({
+            ...filters,
+            ...(editedDate.current || filters.basis === 'confirmed'
+                ? { through }
+                : {}),
+            ...(embedded ? { panel: 'forecast' } : {}),
+        }));
+        form.get(forecastsUrl, {
+            preserveState: 'errors',
+            preserveScroll: embedded,
+        });
+    }
+
+    return (
+        <form
+            aria-label="Forecast filters"
+            onSubmit={apply}
+            className="pixel-panel grid gap-4 p-4 md:grid-cols-[1fr_1fr_1fr_auto] md:p-5"
+        >
+            <div className="space-y-2">
+                <Label htmlFor="forecast-through">Through Sunday</Label>
+                <Input
+                    id="forecast-through"
+                    type="date"
+                    min="1000-01-01"
+                    max={latestCutoff}
+                    required
+                    value={form.data.through}
+                    onChange={(event) => {
+                        editedDate.current = true;
+                        form.setData('through', event.target.value);
+                    }}
+                />
+                <InputError message={form.errors.through} />
+                <p className="text-xs text-muted-foreground">
+                    Automatic finds the latest usable week. Change the date to
+                    set an earlier limit.
+                </p>
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="forecast-source">Sales source</Label>
+                <select
+                    id="forecast-source"
+                    value={form.data.source}
+                    onChange={(event) => {
+                        const source = event.target.value;
+                        form.setData({
+                            ...form.data,
+                            source,
+                            through: editedDate.current
+                                ? form.data.through
+                                : (suggestedCutoffs[source] ?? latestCutoff),
+                        });
+                    }}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                >
+                    <option value="">All sources</option>
+                    {sources.map((source) => (
+                        <option key={source} value={source}>
+                            {source}
+                        </option>
+                    ))}
+                </select>
+                <InputError message={form.errors.source} />
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="forecast-basis">History to use</Label>
+                <select
+                    id="forecast-basis"
+                    value={form.data.basis}
+                    onChange={(event) =>
+                        form.setData(
+                            'basis',
+                            event.target.value as ForecastBasis,
+                        )
+                    }
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                >
+                    <option value="auto">Automatic</option>
+                    <option value="confirmed">Confirmed coverage</option>
+                    <option value="recorded">Recorded sales</option>
+                </select>
+                <InputError message={form.errors.basis} />
+            </div>
+            <Button
+                type="submit"
+                className="self-start md:mt-6"
+                disabled={form.processing}
+            >
+                Run forecast
+            </Button>
+        </form>
+    );
+}
+
+function Projection({ forecast }: { forecast: Forecast }) {
+    const { data, currency } = forecast;
+    const recorded = forecast.basis === 'recorded';
+    const hasRange = data.projection.some((week) => week.lower !== null);
+    const points = useMemo(
+        () => [
+            ...data.history.slice(-24).map((week) => ({
+                week: week.to,
+                actual: week.revenue,
+                forecast: null,
+                lower: null,
+                upper: null,
+            })),
+            ...data.projection.map((week) => ({
+                week: week.to,
+                actual: null,
+                forecast: week.value,
+                lower: week.lower,
+                upper: week.upper,
+            })),
+        ],
+        [data.history, data.projection],
+    );
+
+    return (
+        <section aria-labelledby="forecast-projection" className={panel}>
+            <div>
+                <h2 id="forecast-projection" className="text-lg font-semibold">
+                    Four-week projection
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                    {data.model_label} · {data.eligible_weeks} consecutive{' '}
+                    {recorded ? 'weeks with recorded sales' : 'confirmed weeks'}
+                </p>
+            </div>
+            <ForecastChart
+                points={points}
+                currency={currency}
+                hasRange={hasRange}
+                recorded={recorded}
+            />
+            <div
+                aria-label="Chart legend"
+                className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground"
+            >
+                <span className="flex items-center gap-1.5">
+                    <span
+                        aria-hidden="true"
+                        className="w-4 border-t-2 border-[#39917a]"
+                    />
+                    {recorded ? 'Recorded revenue' : 'Actual revenue'}
+                </span>
+                <span className="flex items-center gap-1.5">
+                    <span
+                        aria-hidden="true"
+                        className="w-4 border-t-2 border-dashed border-[#597cdd]"
+                    />
+                    Forecast
+                </span>
+                {hasRange && (
+                    <span className="flex items-center gap-1.5">
+                        <span
+                            aria-hidden="true"
+                            className="h-2.5 w-4 rounded-sm bg-[#597cdd30]"
+                        />
+                        Historical error range
+                    </span>
+                )}
+            </div>
+            <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                    <caption className="sr-only">
+                        Projected weekly net revenue
+                    </caption>
+                    <thead className="bg-muted/60">
+                        <tr>
+                            <th scope="col">Week</th>
+                            <th scope="col" className="text-right">
+                                Forecast
+                            </th>
+                            {hasRange && (
+                                <th scope="col" className="text-right">
+                                    Historical error range
+                                </th>
+                            )}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {data.projection.map((week) => (
+                            <tr key={week.from} className="border-b">
+                                <th scope="row" className="font-medium">
+                                    {week.from} – {week.to}
+                                </th>
+                                <td className="text-right whitespace-nowrap tabular-nums">
+                                    {money(week.value, currency)}
+                                </td>
+                                {hasRange && (
+                                    <td className="text-right whitespace-nowrap tabular-nums">
+                                        {money(week.lower, currency)} –{' '}
+                                        {money(week.upper, currency)}
+                                    </td>
+                                )}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {hasRange
+                    ? `Ranges use observed errors from ${data.range_blocks} earlier four-week tests. Future revenue can fall outside these ranges.`
+                    : 'Historical error ranges are unavailable until at least eight earlier four-week tests can be calculated.'}
+            </p>
+        </section>
+    );
+}
+
+function Accuracy({ forecast }: { forecast: Forecast }) {
+    const { currency, data } = forecast;
+    return (
+        <section aria-labelledby="forecast-accuracy" className={panel}>
+            <div>
+                <h2 id="forecast-accuracy" className="text-lg font-semibold">
+                    Forecast accuracy
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                    Each model was fit on {data.training_weeks} earlier weeks
+                    and evaluated on the last four weeks of{' '}
+                    {forecast.basis === 'recorded'
+                        ? 'recorded sales'
+                        : 'confirmed sales'}{' '}
+                    together. The model with the lowest mean absolute error was
+                    then refit on all {data.eligible_weeks} weeks.
+                </p>
+            </div>
+            <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                    <caption className="sr-only">
+                        Model comparison on the four-week holdout
+                    </caption>
+                    <thead className="bg-muted/60">
+                        <tr>
+                            <th scope="col">Model</th>
+                            <th scope="col" className="text-right">
+                                <abbr title="Mean absolute error">MAE</abbr>
+                            </th>
+                            <th scope="col" className="text-right">
+                                <abbr title="Root mean squared error">
+                                    RMSE
+                                </abbr>
+                            </th>
+                            <th scope="col" className="text-right">
+                                <abbr title="Mean absolute percentage error">
+                                    MAPE
+                                </abbr>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {data.models.map((model) => (
+                            <tr key={model.model} className="border-b">
+                                <th scope="row" className="font-medium">
+                                    {model.label}
+                                    {model.model === data.model && (
+                                        <span className="ml-2 inline-block rounded border px-1.5 text-xs font-normal">
+                                            Selected
+                                        </span>
+                                    )}
+                                </th>
+                                <td className="text-right whitespace-nowrap tabular-nums">
+                                    {money(model.mae, currency)}
+                                </td>
+                                <td className="text-right whitespace-nowrap tabular-nums">
+                                    {money(model.rmse, currency)}
+                                </td>
+                                <td className="text-right tabular-nums">
+                                    {model.mape === null
+                                        ? 'Unavailable'
+                                        : `${exactDecimal(model.mape)}%`}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            {data.models.some((model) => model.mape === null) && (
+                <p className="text-xs text-muted-foreground">
+                    MAPE is unavailable when a test week has zero revenue.
+                </p>
+            )}
+            <details className="rounded-lg border p-3">
+                <summary className="cursor-pointer text-sm font-medium">
+                    Actual vs. predicted test weeks
+                </summary>
+                <div className="mt-2 overflow-x-auto">
+                    <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                        <caption className="sr-only">
+                            Selected model holdout predictions
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Week ending</th>
+                                <th scope="col" className="text-right">
+                                    Actual
+                                </th>
+                                <th scope="col" className="text-right">
+                                    Predicted
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {data.holdout.map((week) => (
+                                <tr key={week.to} className="border-t">
+                                    <th scope="row" className="font-medium">
+                                        {week.to}
+                                    </th>
+                                    <td className="text-right whitespace-nowrap tabular-nums">
+                                        {money(week.actual, currency)}
+                                    </td>
+                                    <td className="text-right whitespace-nowrap tabular-nums">
+                                        {money(week.predicted, currency)}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        </section>
+    );
+}
+
+export default function RevenueForecastPage(props: Props) {
+    const { business, forecast, savedForecastUrl, analyticsUrl, importsUrl } =
+        props;
+    const { data } = forecast;
+    const recorded = forecast.basis === 'recorded';
+
+    return (
+        <DataPage
+            embedded={props.embedded}
+            title="Revenue forecast"
+            back={{ href: business.url, label: business.name }}
+            actions={
+                <div className="flex flex-wrap gap-2">
+                    <Button asChild variant="outline">
+                        <Link href={analyticsUrl}>
+                            <ChartNoAxesCombined aria-hidden="true" /> Source
+                            analytics
+                        </Link>
+                    </Button>
+                    <Button asChild variant="outline">
+                        <Link href={savedForecastUrl}>
+                            <Bookmark aria-hidden="true" /> Saved forecast
+                        </Link>
+                    </Button>
+                </div>
+            }
+        >
+            <ForecastFilters key={forecast.id} {...props} />
+            <p className="text-sm text-muted-foreground">
+                {forecast.source ?? 'All sources'} · Sales through{' '}
+                {forecast.cutoff} ({forecast.timezone}) · Dataset revision{' '}
+                {forecast.revision}
+                {forecast.revision !== forecast.latest_revision &&
+                    ` · Latest revision ${forecast.latest_revision}`}
+            </p>
+            {recorded && (
+                <aside
+                    className="rounded-md border border-amber-600/50 bg-amber-500/10 p-4 text-sm"
+                    aria-label="Forecast basis"
+                >
+                    <p className="font-semibold">Recorded-sales estimate</p>
+                    <p className="mt-1 text-muted-foreground">
+                        This estimate uses the transactions in this export.
+                        Missing transactions can change the totals and
+                        projections. Weeks without recorded sales are left
+                        unavailable.
+                    </p>
+                </aside>
+            )}
+            {forecast.status === 'ready' ? (
+                <>
+                    <Projection forecast={forecast} />
+                    <Accuracy forecast={forecast} />
+                </>
+            ) : (
+                <section
+                    aria-labelledby="forecast-insufficient"
+                    className={panel}
+                >
+                    <h2
+                        id="forecast-insufficient"
+                        className="text-lg font-semibold"
+                    >
+                        Insufficient history
+                    </h2>
+                    <p className="text-sm">
+                        {data.eligible_weeks} of {data.required_weeks} required
+                        consecutive{' '}
+                        {recorded
+                            ? 'weeks with recorded sales.'
+                            : 'confirmed weeks.'}
+                    </p>
+                    {props.coverage?.lastSale && (
+                        <dl className="grid gap-2 rounded-sm border bg-muted/35 p-3 text-sm sm:grid-cols-2">
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Recorded sales dates
+                                </dt>
+                                <dd className="font-medium">
+                                    {props.coverage.firstSale} to{' '}
+                                    {props.coverage.lastSale}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Confirmed coverage through
+                                </dt>
+                                <dd className="font-medium">
+                                    {props.coverage.confirmedThrough ??
+                                        'No dates confirmed'}
+                                </dd>
+                            </div>
+                        </dl>
+                    )}
+                    {!recorded &&
+                    props.coverage?.lastSale &&
+                    !props.coverage.confirmedThrough ? (
+                        <p className="text-sm text-muted-foreground">
+                            For a confirmed forecast, verify the export's
+                            complete date range. You can also estimate from the
+                            sales already recorded for this source.
+                        </p>
+                    ) : (
+                        data.reason && (
+                            <p className="text-sm text-muted-foreground">
+                                {reasons[data.reason]}
+                                {props.coverage?.suggestedSunday &&
+                                    props.coverage.suggestedSunday !==
+                                        forecast.cutoff &&
+                                    ' Try the suggested Sunday, ' +
+                                        props.coverage.suggestedSunday +
+                                        '.'}
+                            </p>
+                        )
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                        {!recorded &&
+                            props.coverage?.lastSale &&
+                            props.recordedUrl && (
+                                <Button asChild size="sm">
+                                    <Link href={props.recordedUrl}>
+                                        Estimate from recorded sales
+                                    </Link>
+                                </Button>
+                            )}
+                        <Button asChild variant="outline" size="sm">
+                            <Link href={importsUrl}>View CSV imports</Link>
+                        </Button>
+                    </div>
+                </section>
+            )}
+            <details className={panel}>
+                <summary className="cursor-pointer text-sm font-medium">
+                    {recorded
+                        ? 'Weekly recorded sales and coverage'
+                        : 'Weekly coverage and actuals'}
+                </summary>
+                <div className="mt-3 max-h-96 overflow-auto">
+                    <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                        <caption className="sr-only">
+                            Revenue and confirmed coverage by week
+                        </caption>
+                        <thead className="sticky top-0 bg-muted">
+                            <tr>
+                                <th scope="col">Week ending</th>
+                                <th scope="col" className="text-right">
+                                    Confirmed days
+                                </th>
+                                <th scope="col" className="text-right">
+                                    Net revenue
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {data.history.toReversed().map((week) => (
+                                <tr key={week.to} className="border-b">
+                                    <th scope="row" className="font-medium">
+                                        {week.to}
+                                    </th>
+                                    <td className="text-right tabular-nums">
+                                        {week.confirmed_days} of 7
+                                    </td>
+                                    <td className="text-right whitespace-nowrap tabular-nums">
+                                        {money(week.revenue, forecast.currency)}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        </DataPage>
+    );
+}

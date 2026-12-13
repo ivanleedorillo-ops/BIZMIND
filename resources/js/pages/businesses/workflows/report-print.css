@@ -1,0 +1,65 @@
+@media print {
+    body:has([data-strategic-report]) {
+        background: white;
+        color: black;
+    }
+
+    body:has([data-strategic-report]) [data-slot='sidebar-wrapper'] {
+        display: block;
+        min-height: 0;
+        background: white;
+    }
+
+    body:has([data-strategic-report])
+        [data-slot='sidebar-wrapper']
+        > :not(main),
+    body:has([data-strategic-report]) [data-slot='sidebar-inset'] > header,
+    [data-strategic-report] > div > a,
+    [data-strategic-report] [data-print-hidden] {
+        display: none !important;
+    }
+
+    body:has([data-strategic-report]) [data-slot='sidebar-inset'],
+    [data-strategic-report] > div {
+        display: block;
+        width: auto;
+        max-width: none;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        overflow: visible;
+        border: 0;
+        background: white;
+        box-shadow: none;
+    }
+
+    [data-strategic-report] {
+        --foreground: black;
+        --muted-foreground: #333;
+        --card: white;
+        --muted: #f2f2f2;
+        --border: #ccc;
+        color: black;
+    }
+
+    [data-strategic-report] section {
+        margin-block: 0.85rem;
+        padding: 0.65rem;
+        border-color: #ccc;
+    }
+
+    [data-strategic-report] h1,
+    [data-strategic-report] h2,
+    [data-strategic-report] h3 {
+        break-after: avoid-page;
+    }
+
+    [data-strategic-report] tr,
+    [data-strategic-report] [data-print-action] {
+        break-inside: avoid-page;
+    }
+
+    [data-strategic-report] [data-print-scroll] {
+        overflow: visible;
+    }
+}

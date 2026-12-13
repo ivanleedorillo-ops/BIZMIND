@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>BIZMIND · Headquarters art review</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #f5f0e6;
+                color: #253734;
+                font: 15px system-ui;
+            }
+            main {
+                max-width: 1140px;
+                margin: auto;
+                padding: 32px 24px;
+            }
+            h1,
+            h2,
+            h3 {
+                margin: 0;
+            }
+            h1,
+            h2 {
+                font-family: Georgia, serif;
+                font-weight: 500;
+            }
+            h1 {
+                font-size: 38px;
+            }
+            h2 {
+                font-size: 26px;
+                margin: 25px 0 14px;
+            }
+            h3 {
+                font-size: 14px;
+            }
+            p {
+                line-height: 1.5;
+            }
+            section {
+                display: grid;
+                grid-template-columns: repeat(
+                    auto-fit,
+                    minmax(min(300px, 100%), 1fr)
+                );
+                gap: 12px;
+            }
+            article {
+                border: 1px solid #cdc6b8;
+                border-radius: 9px;
+                background: #fcf9f2;
+                padding: 14px;
+                min-width: 0;
+            }
+            .swatch {
+                min-height: 178px;
+                flex-wrap: wrap;
+                align-content: center;
+                padding: 6px;
+                display: flex;
+                align-items: center;
+                justify-content: space-evenly;
+                gap: 7px;
+                background: #e8e3d7;
+                border-radius: 4px;
+                margin-bottom: 11px;
+            }
+            img {
+                image-rendering: pixelated;
+                flex: none;
+            }
+            small {
+                display: block;
+                color: #53685e;
+                margin-top: 4px;
+            }
+            #engine {
+                position: absolute;
+                left: -10000px;
+            }
+            #plan {
+                max-width: 100%;
+                height: auto;
+            }
+        </style>
+    </head>
+    <body>
+        <main>
+            <h1>Headquarters art review</h1>
+            <p>
+                Data Engineering benchmark and furnished office · native pixels
+                and 2× detail
+            </p>
+            <h2>Data Engineering</h2>
+            <section id="sample"></section>
+            <h2>Complete floor plan</h2>
+            <p>
+                Ochre marks hinged doors. Dashed teal marks open entrances. Teal
+                circles mark reserved seating. Fine lines trace routes from
+                reception to the workstations. Dark footprints mark Data
+                Engineering furnishings. Lighter footprints mark furnishings in
+                the rest of the office.
+            </p>
+            <canvas id="plan" width="920" height="620"></canvas>
+            <h2>Furniture and equipment</h2>
+            <section id="inventory"></section>
+            <h2>Placement report</h2>
+            <p id="report"></p>
+            <div id="engine"></div>
+        </main>
+        <script type="module" src="./review.ts"></script>
+    </body>
+</html>

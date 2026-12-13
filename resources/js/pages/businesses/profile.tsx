@@ -1,0 +1,254 @@
+import { Head, Link, useForm } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
+import type { FormEvent } from 'react';
+import InputError from '@/components/input-error';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+type Profile = {
+    name: string;
+    business_type_id: number;
+    currency_code: string;
+    timezone: string;
+};
+
+type Props = {
+    business: Profile | null;
+    businessTypes: { id: number; name: string }[];
+    currencies: string[];
+    timezones: string[];
+    submitUrl: string;
+    backUrl: string;
+    archiveUrl?: string;
+    deletionUrl?: string;
+};
+
+const selectClass =
+    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
+export default function BusinessProfile({
+    business,
+    businessTypes,
+    currencies,
+    timezones,
+    submitUrl,
+    backUrl,
+    archiveUrl,
+    deletionUrl,
+}: Props) {
+    const form = useForm({
+        name: business?.name ?? '',
+        business_type_id: business ? String(business.business_type_id) : '',
+        currency_code: business?.currency_code ?? '',
+        timezone: business?.timezone ?? '',
+    });
+    const title = business ? 'Edit business profile' : 'Create a business';
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        form.submit(business ? 'patch' : 'post', submitUrl);
+    }
+
+    return (
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-5 py-8 md:px-8 md:py-12">
+            <Head title={title} />
+            <Link
+                href={backUrl}
+                className="flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+            >
+                <ArrowLeft aria-hidden="true" className="size-4" /> Back
+            </Link>
+            <h1 className="pixel-heading">{title}</h1>
+            <form
+                onSubmit={submit}
+                className="pixel-panel grid gap-5 p-5 sm:grid-cols-2 md:p-7"
+            >
+                <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="business-name">Business name</Label>
+                    <Input
+                        id="business-name"
+                        autoComplete="organization"
+                        required
+                        maxLength={120}
+                        value={form.data.name}
+                        aria-invalid={!!form.errors.name}
+                        aria-describedby="business-name-error"
+                        onChange={(event) =>
+                            form.setData('name', event.target.value)
+                        }
+                    />
+                    <div id="business-name-error">
+                        <InputError message={form.errors.name} />
+                    </div>
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="business-type">Business type</Label>
+                    <select
+                        id="business-type"
+                        className={selectClass}
+                        required
+                        value={form.data.business_type_id}
+                        aria-invalid={!!form.errors.business_type_id}
+                        aria-describedby="business-type-error"
+                        onChange={(event) =>
+                            form.setData('business_type_id', event.target.value)
+                        }
+                    >
+                        <option value="">Choose a type</option>
+                        {businessTypes.map((type) => (
+                            <option key={type.id} value={type.id}>
+                                {type.name}
+                            </option>
+                        ))}
+                    </select>
+                    <div id="business-type-error">
+                        <InputError message={form.errors.business_type_id} />
+                    </div>
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="currency">Base currency</Label>
+                    <select
+                        id="currency"
+                        className={selectClass}
+                        required
+                        value={form.data.currency_code}
+                        aria-invalid={!!form.errors.currency_code}
+                        aria-describedby="currency-error"
+                        onChange={(event) =>
+                            form.setData('currency_code', event.target.value)
+                        }
+                    >
+                        <option value="">Choose a currency</option>
+                        {currencies.map((currency) => (
+                            <option key={currency} value={currency}>
+                                {currency}
+                            </option>
+                        ))}
+                    </select>
+                    <div id="currency-error">
+                        <InputError message={form.errors.currency_code} />
+                    </div>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="timezone">Timezone</Label>
+                    <select
+                        id="timezone"
+                        className={selectClass}
+                        required
+                        value={form.data.timezone}
+                        aria-invalid={!!form.errors.timezone}
+                        aria-describedby="timezone-error"
+                        onChange={(event) =>
+                            form.setData('timezone', event.target.value)
+                        }
+                    >
+                        <option value="">Choose a timezone</option>
+                        {timezones.map((timezone) => (
+                            <option key={timezone} value={timezone}>
+                                {timezone.replaceAll('_', ' ')}
+                            </option>
+                        ))}
+                    </select>
+                    <div id="timezone-error">
+                        <InputError message={form.errors.timezone} />
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <Button disabled={form.processing} type="submit">
+                        {business ? 'Save changes' : 'Create business'}
+                    </Button>
+                    <Button asChild variant="outline">
+                        <Link href={backUrl}>Cancel</Link>
+                    </Button>
+                </div>
+            </form>
+            {business && archiveUrl && deletionUrl && (
+                <LifecycleActions
+                    name={business.name}
+                    archiveUrl={archiveUrl}
+                    deletionUrl={deletionUrl}
+                />
+            )}
+        </div>
+    );
+}
+
+function LifecycleActions({
+    name,
+    archiveUrl,
+    deletionUrl,
+}: {
+    name: string;
+    archiveUrl: string;
+    deletionUrl: string;
+}) {
+    const archive = useForm<Record<string, never>>({});
+
+    return (
+        <section
+            className="pixel-panel space-y-3 p-5 md:p-7"
+            aria-labelledby="business-lifecycle"
+        >
+            <h2 id="business-lifecycle" className="text-lg font-semibold">
+                Archive or delete
+            </h2>
+            <p className="text-sm text-muted-foreground">
+                Archiving closes the workspace and keeps its data available for
+                restoration.
+            </p>
+            <div className="flex flex-wrap gap-2">
+                <Dialog
+                    onOpenChange={(open) => {
+                        if (open) archive.clearErrors();
+                    }}
+                >
+                    <DialogTrigger asChild>
+                        <Button variant="outline">Archive business</Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                        <DialogTitle>Archive {name}?</DialogTitle>
+                        <DialogDescription>
+                            The workspace will be unavailable to members until
+                            an owner restores it from Archived businesses.
+                        </DialogDescription>
+                        <InputError
+                            message={
+                                archive.errors.analysis ??
+                                archive.errors.business
+                            }
+                        />
+                        <DialogFooter>
+                            <DialogClose asChild>
+                                <Button
+                                    variant="outline"
+                                    disabled={archive.processing}
+                                >
+                                    Keep active
+                                </Button>
+                            </DialogClose>
+                            <Button
+                                onClick={() => archive.post(archiveUrl)}
+                                disabled={archive.processing}
+                            >
+                                Archive business
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+                <Button asChild variant="destructive">
+                    <Link href={deletionUrl}>Delete permanently</Link>
+                </Button>
+            </div>
+        </section>
+    );
+}

@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * @property array<string, mixed>|null $evidence
+ * @property array<string, mixed>|null $disposition
+ * @property array<string, mixed>|null $provider_settings
+ */
+class AiWorkflow extends Model
+{
+    public const ACTIVE = ['queued', 'running', 'waiting', 'reviewing'];
+
+    protected $fillable = [
+        'requested_by', 'analytics_result_id', 'forecast_id', 'data_revision', 'currency_code', 'business_timezone',
+        'forecast_cutoff', 'fingerprint', 'workflow_version', 'provider', 'model', 'budget_microusd', 'status',
+        'review_round', 'evidence', 'disposition', 'failure_code', 'finished_at',
+        'ai_provider_id', 'ai_credential_id', 'provider_settings', 'purpose', 'source_system', 'input_import_id',
+    ];
+
+    protected function casts(): array
+    {
+        return ['evidence' => 'array', 'disposition' => 'array', 'provider_settings' => 'array', 'finished_at' => 'immutable_datetime'];
+    }
+
+    public function isActive(): bool
+    {
+        return in_array($this->status, self::ACTIVE, true);
+    }
+
+    /** @return HasMany<AiTask, $this> */
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(AiTask::class)->where('business_id', $this->business_id);
+    }
+
+    /** @return HasMany<AiWorkflowEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(AiWorkflowEvent::class)->where('business_id', $this->business_id);
+    }
+}

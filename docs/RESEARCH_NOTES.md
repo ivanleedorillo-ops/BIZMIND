@@ -1,0 +1,42 @@
+# Capstone research design notes
+
+## Problem and objectives
+
+Small businesses may have sales records without consistent data preparation, forecasting or a documented method for turning measurements into strategic actions. BIZMIND investigates whether an evidence-constrained analyst workflow helps owners produce traceable plans from their existing sales data.
+
+The general objective is to design, implement and evaluate a multitenant business intelligence and strategic decision-support platform with an event-driven isometric AI workforce. Specific objectives are to validate and trace imports, verify historical and predictive measures, evaluate evidence-grounded recommendations, measure the contribution and cost of agent collaboration, and assess task completion, reliability and usability across retail, restaurant and e-commerce cases.
+
+## Conceptual framework and limits
+
+Inputs are approved sales data, business metadata and analysis settings. Processing consists of validation, normalization, historical calculations, conditional forecasting, evidence-constrained analysis and review. Outputs are dashboards, provenance-linked reports, recommendations and observable workflow activity. The business owner interprets and decides what to implement. Business outcomes and long-term revenue effects require a different study design.
+
+The initial evaluation covers three business categories, available fields and bounded datasets. Sparse data, no verified stock levels, unknown costs or limited model access reduce the range of defensible conclusions. Document the dataset population, time coverage, curation, licenses and missing data. Synthetic fixtures demonstrate reproducibility and fault handling. Use authorized business data to evaluate applicability only if access and consent are obtained.
+
+## Paired single-agent and five-agent study
+
+1. Freeze datasets, deterministic metrics, forecast artifacts, evidence identifiers, tasks, rubric and procedure before inspecting results. Use a common provider, model version and evidence bundle when possible. Compare a single model that produces the plan from shared evidence with the proposed orchestration. Match the requested final output structure.
+2. Use a practical comparison with each architecture's configured budget and, if resources permit, a budget-matched comparison. Record token limits, actual usage, task time, revisions, provider settings and any model nondeterminism. Repeat runs to estimate variability, keeping datasets and task order controlled.
+3. Remove workflow labels from outputs and randomize reviewer order. Use at least two reviewers if feasible. Score factual support, relevance, specificity, actionability, consistency and handling of limitations. Record inter-rater agreement and include unresolved reviewer differences. Define success thresholds, sample plan and reviewer training with the adviser before data collection.
+4. Publish paired score differences, failure counts, runtime and cost for the same test cases. Include uncertainty and missing or excluded results with reasons. Interpret effect size and tradeoffs in relation to sample and model limits. Negative and inconclusive results remain reportable.
+
+For prediction, apply chronological holdout and rolling-origin cross-validation. Compare with naive on matching horizons, track unsuitable datasets and avoid percentage metrics when denominators invalidate them. [Forecast accuracy](https://otexts.com/fpp3/accuracy.html) · [Time-series cross-validation](https://otexts.com/fpp3/tscv.html)
+
+For product quality, use selected ISO/IEC 25010:2023 characteristics to organize functional suitability, performance, interaction, reliability, security and maintainability evidence. Define project-specific acceptance measures. [ISO/IEC 25010:2023 product quality model](https://www.iso.org/standard/78176.html)
+
+For user acceptance, propose an owner-approved consent and recruitment procedure. Ask participants to complete a defined import, dashboard, analysis and report interpretation scenario. Capture completion, time, errors and feedback under anonymized IDs. Agree on storage and deletion. No participant, survey or evaluation results exist in this planning phase.
+
+## Research deliverable map
+
+The [architecture](ARCHITECTURE.md) covers system and main activity flow. The [schema](DATABASE_SCHEMA.md) contains the ERDs, the [agent specification](AGENT_SPECIFICATIONS.md) describes collaboration and the [defense diagrams](DEFENSE_DIAGRAMS.md) show implemented use cases, boundaries, activity and sequence. The [test strategy](TESTING.md) records the verification methods and measured results.
+
+## Prototype evaluation and limitations
+
+| Question                                                       | Evidence available for defense                                                                                                                                                                                                                       | Remaining evidence                                                                                                                                                  |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Do CSV imports and metrics preserve the expected values?       | Hand-calculated synthetic retail, restaurant and e-commerce totals matched the published reports. Validation checks cover duplicate sales, incomplete mappings and missing costs.                                                                    | Evaluate separately approved business exports, report data cleaning effort, and compare independent ground-truth totals.                                            |
+| Does the forecast represent uncertainty in available evidence? | Each short fixture reported insufficient history. The 52-week synthetic series showed a four-week holdout and scored the naive baseline at 12.50 SGD MAE and 13.30 SGD RMSE.                                                                         | Measure generalization on multiple real datasets with rolling origins. The current four-week holdout also informs model selection.                                  |
+| Are report conclusions traceable and the workflow recoverable? | The report stores revision-pinned evidence. Automated tests and Chrome covered output validation, replay, duplicate runs, reconnect and tenant access. An isolated recovery rehearsal restored a saved report and committed a previously staged CSV. | Score relevance, actionability and factual support in a blind single-agent versus five-agent comparison. Verify approved live-provider quality and cost separately. |
+| Can an owner complete the workflow and understand the office?  | One informal owner walkthrough covered sample import, mock analysis and replay. It clarified the missing-SKU checkbox and why a fast mock run may be complete before Headquarters opens.                                                             | Recruit consenting participants and record completion, time, errors and feedback according to the proposed UAT protocol.                                            |
+| What performance was observed?                                 | The 1,000-row MariaDB commit used 1,030 queries after batching, down from 2,016. An idle Headquarters refresh uses eight queries, down from eleven.                                                                                                  | Benchmark concurrent tenants and the selected deployment environment under defined workloads.                                                                       |
+
+The prototype uses single-currency sales CSVs and deterministic weekly revenue baselines. The office visualizes recorded workflow states. The defense demonstrates the mock provider with synthetic data. The approved roadmap places automatic scheduling, application-generated PDF export, more provider adapters and richer analytics after MVP validation. [Phase 09 results](TESTING.md#phase-09-verification) · [Demo procedure](DEMO_GUIDE.md)

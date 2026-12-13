@@ -1,0 +1,4 @@
+sale_id,line_id,sale_date,sku,quantity,unit_price,line_discount,unit_cost,currency,product_name,category
+WEB-001,1,2026-11-02,CANVAS,1,32.0000,3.00,16.20,SGD,Canvas tote,Bags
+WEB-001,2,2026-11-02,STRAP,1,0,0,,SGD,Bonus strap,Accessories
+WEB-002,1,2026-11-04,CANVAS,3,32.0000,,16.20,SGD,Canvas tote,Bags
