@@ -17,7 +17,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentUrl } = useCurrentUrl();
 
     return (
-        <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-10">
+        <div className="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-6 md:py-8">
             <p className="pixel-heading mb-5">Account settings</p>
             <div className="grid gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
                 <nav

@@ -21,7 +21,7 @@ registerHooks({
 
 const { OfficeLife } =
     await import('../../resources/js/features/headquarters/office-life.ts');
-const { taskLabel } =
+const { taskLabel, waitingDependency } =
     await import('../../resources/js/features/headquarters/activity.ts');
 const { choosePose } =
     await import('../../resources/js/features/headquarters/office-animation.ts');
@@ -166,8 +166,8 @@ void test('opposing business agents clear a single doorway without releasing the
     const executive = office.agents.find(
         ({ station }) => station.role === 'A05',
     );
-    strategy.tile = [13, 5];
-    executive.tile = [13, 6];
+    strategy.tile = [15, 5];
+    executive.tile = [15, 4];
     office.apply({
         ...idle,
         enabled: false,
@@ -185,9 +185,9 @@ void test('opposing business agents clear a single doorway without releasing the
             }
             if (
                 frame.next &&
-                wallBetween(frame.tile, frame.next)?.key === '13,5:13,6'
+                wallBetween(frame.tile, frame.next)?.key === '15,4:15,5'
             ) {
-                assert.equal(office.doorOpenness('13,5:13,6'), 1);
+                assert.equal(office.doorOpenness('15,4:15,5'), 1);
                 crossed.add(frame.role);
             }
         }
@@ -195,19 +195,19 @@ void test('opposing business agents clear a single doorway without releasing the
     assert.deepEqual(crossed, new Set(['A04', 'A05']));
     assert.deepEqual(strategy.tile, strategy.station.seat);
     assert.deepEqual(executive.tile, executive.station.seat);
-    assert.equal(office.doorOpenness('13,5:13,6'), 0);
+    assert.equal(office.doorOpenness('15,4:15,5'), 0);
 });
 
 void test('reworked plan validates placements, connects the west entrance and reserves predominantly solid interior walls', () => {
     assert.deepEqual(placementProblems(), []);
-    assert(findPath(entryTile, [13, 7]).length > 0);
+    assert(findPath(entryTile, [15, 1]).length > 0);
     const interior = walls.filter((wall) => !wall.exterior);
     const solid = interior.filter(
         (wall) => !wall.door && ['oak', 'plaster'].includes(wall.kind),
     );
     assert(solid.length / interior.length >= 0.7);
     const behindConference = interior.find(
-        (wall) => wall.kind === 'glass' && wall.a[0] === 7 && wall.a[1] === 5,
+        (wall) => wall.kind === 'glass' && wall.a[0] === 8 && wall.a[1] === 5,
     );
     assert.equal(wallAlpha(behindConference, 'auto', 'conference'), 1);
     assert.equal(wallAlpha(behindConference, 'auto', 'lounge'), 0);
@@ -217,18 +217,18 @@ void test('approved architectural plan connects the whole building with supporte
     const report = validateOffice();
     assert.deepEqual(report.issues, []);
     assert.equal(report.roomsReached, 11);
-    assert.equal(report.reachableTiles, 306);
+    assert.equal(report.reachableTiles, 302);
     assert.equal(connections.filter(({ type }) => type === 'door').length, 8);
-    assert.equal(connections.filter(({ type }) => type === 'open').length, 5);
+    assert.equal(connections.filter(({ type }) => type === 'open').length, 6);
     assert.equal(wallBetween([8, 3], [9, 3]).door, false);
-    assert.equal(wallBetween([5, 13], [6, 13]).door, false);
+    assert.equal(wallBetween([6, 13], [7, 13]).door, false);
     assert.equal(wallBetween([11, 11], [11, 12]).door, false);
     assert.deepEqual(seatAt([3, 8]).face, [2, 8]);
 });
 
 void test('conference chairs face their nearest table edge and the garden bench faces the planting', () => {
-    assert.deepEqual(seatAt([9, 7]).face, [8, 7]);
-    assert.deepEqual(seatAt([9, 8]).face, [8, 8]);
+    assert.deepEqual(seatAt([10, 7]).face, [9, 7]);
+    assert.deepEqual(seatAt([10, 8]).face, [9, 8]);
     assert.equal(meetingSeats.length, 5);
     for (const chair of meetingSeats) {
         assert.equal(
@@ -237,17 +237,17 @@ void test('conference chairs face their nearest table edge and the garden bench 
             1,
         );
         assert(
-            chair.face[0] >= 7 &&
-                chair.face[0] <= 8 &&
+            chair.face[0] >= 8 &&
+                chair.face[0] <= 9 &&
                 chair.face[1] >= 7 &&
                 chair.face[1] <= 8,
         );
     }
     assert(gardenBed.tile[0] + gardenBed.span <= gardenBench[0]);
     for (const r of [14, 15]) {
-        const bench = seatAt([10, r]);
+        const bench = seatAt([4, r]);
         assert.equal(bench.kind, 'bench');
-        assert.deepEqual(bench.face, [9, r]);
+        assert.deepEqual(bench.face, [3, r]);
         assert(bench.position[0] > gardenBench[0]);
     }
 });
@@ -258,7 +258,7 @@ void test('environmental validation identifies nested pots, floating props and o
     const sign = attachments.find(({ id }) => id === 'reception:wordmark');
     const report = validateOffice([
         { ...root, kind: 'pottedPlant' },
-        { ...cup, position: [18.48, 0.584, 31] },
+        { ...cup, position: [cup.position[0], cup.position[1], 31] },
         { ...sign, bounds: [2.22, 8.88, 2.81, 8.88] },
     ]);
     assert.deepEqual(
@@ -841,4 +841,136 @@ void test('business speech uses recorded results and errors without inventing re
         true,
     );
     assert.equal(replay.A04.text, 'Task completed.');
+});
+
+void test('recreation room separates activity zones, removes console-side chairs and keeps chess seating', () => {
+    // Console play spots have no chairs and remain walkable standing positions
+    for (const spot of activitySpots.console) {
+        assert.equal(
+            seatAt(spot.tile),
+            undefined,
+            `no chair at console spot ${tileKey(spot.tile)}`,
+        );
+        assert(
+            findPath([16, 12], spot.tile).length > 0,
+            `console spot ${tileKey(spot.tile)} reachable from D08`,
+        );
+    }
+
+    // Both chess seats remain valid opposite chairs facing the chess table at [20, 15]
+    const chessPair = sharedSpots.chess[0];
+    assert.equal(chessPair.length, 2);
+    for (const spot of chessPair) {
+        const seat = seatAt(spot.tile);
+        assert(seat, `chess chair exists at ${tileKey(spot.tile)}`);
+        assert.equal(seat.kind, 'game');
+        assert.deepEqual(seat.face, [20, 15]);
+        assert(
+            findPath([16, 12], spot.tile).length > 0,
+            `chess seat ${tileKey(spot.tile)} reachable`,
+        );
+    }
+    assert.equal(chessPair[0].tile[0] + chessPair[1].tile[0], 40);
+    assert.equal(chessPair[0].tile[1], 15);
+    assert.equal(chessPair[1].tile[1], 15);
+
+    // Main horizontal circulation lane (row 14) and entrance spine (col 16) are unobstructed
+    for (let col = 13; col <= 21; col++) {
+        assert(
+            findPath([16, 12], [col, 14]).length > 0,
+            `walking lane [${col},14] reachable`,
+        );
+    }
+
+    // Console gameplay uses standing posture and standing action pose
+    const office = setup(613);
+    office.apply({ ...idle, dialogue: { ...defaultDialogue, social: 'off' } });
+    assert(office.suggest('A01', 'console'));
+    let playedConsole = false;
+    for (let tick = 0; tick < 260; tick++) {
+        office.step(100);
+        const frame = [...office.frames(true)].find(
+            ({ role }) => role === 'A01',
+        );
+        if (frame.phase === 'activity' && frame.activity === 'console') {
+            assert.equal(frame.seat, null, 'console player stays standing');
+            assert.equal(
+                frame.posture,
+                0,
+                'console player has standing posture',
+            );
+            const action = officeAction({
+                ...frame,
+                moving: false,
+                settled: false,
+                animate: true,
+                time: tick * 100,
+                reactions: true,
+            });
+            assert(
+                !action.pose.startsWith('sit'),
+                `console pose ${action.pose} is standing`,
+            );
+            playedConsole = true;
+            break;
+        }
+    }
+    assert(playedConsole, 'agent walked to console and played standing');
+});
+
+void test('interruptible business transitions cancel mid-walk travel and expose truthful waiting dependencies', () => {
+    const office = setup(613);
+    const sales = office.agents.find(({ station }) => station.role === 'A02');
+    // Place Jon in the recreation room, then start a working assignment
+    sales.tile = [16, 14];
+    sales.goal = [16, 14];
+    office.apply({ ...idle, agents: { ...idle.agents, A02: 'working' } });
+    elapse(office, 0.5);
+    assert(!sameTile(sales.tile, sales.station.seat), 'still walking to desk');
+    assert.deepEqual(sales.goal, sales.station.seat);
+
+    // Task completes while Jon is still walking: travel must be cancelled immediately without locking to desk
+    office.apply({ ...idle, agents: { ...idle.agents, A02: 'complete' } });
+    assert.equal(office.snapshot().A02.phase, 'available');
+    assert(
+        !sameTile(sales.goal, sales.station.seat),
+        'cancelled stale workstation goal mid-walk',
+    );
+
+    // Truthful downstream dependency waiting labels while A01 runs
+    const activeSnap = {
+        status: 'running',
+        provider: 'openai',
+        channel: null,
+        tasks: [
+            {
+                id: 1,
+                role_code: 'A01',
+                status: 'running',
+                revision: 0,
+                attempts: 1,
+                code: null,
+            },
+        ],
+        usage: {
+            attempts: 0,
+            simulated_microusd: 0,
+            estimated_microusd: 0,
+            reserved_or_unknown: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+        },
+        review_round: 0,
+        disposition: null,
+        documents: { analytics: null, forecast: null, report: null },
+    };
+    assert.equal(waitingDependency('A01', activeSnap), null);
+    assert.match(waitingDependency('A02', activeSnap), /Mira/);
+    assert.match(waitingDependency('A03', activeSnap), /Mira/);
+    assert.match(waitingDependency('A05', activeSnap), /Data/);
+    assert.match(
+        taskLabel('A02', 'working', null, 'openai'),
+        /waiting for AI/i,
+    );
+    assert.match(taskLabel('A01', 'working', null, 'openai'), /Profiling CSV/);
 });

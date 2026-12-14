@@ -24,7 +24,7 @@ export default function DataPage({
             className={
                 embedded
                     ? 'data-ledger flex min-w-0 flex-col gap-4'
-                    : 'data-ledger mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-8 md:px-8 md:py-12'
+                    : 'data-ledger mx-auto flex w-full max-w-[1520px] flex-col gap-5 px-4 py-6 md:px-6 md:py-8'
             }
         >
             {!embedded && <Head title={title} />}
@@ -37,8 +37,8 @@ export default function DataPage({
                     {back.label}
                 </Link>
             )}
-            <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
-                <div className="min-w-0">
+            <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-4">
+                <div className="min-w-0 space-y-1.5">
                     <Heading
                         className={
                             embedded
@@ -49,12 +49,12 @@ export default function DataPage({
                         {title}
                     </Heading>
                     {description && (
-                        <p className="mt-2 text-sm text-muted-foreground">
+                        <p className="text-sm text-muted-foreground">
                             {description}
                         </p>
                     )}
                 </div>
-                {actions}
+                {actions && <div className="shrink-0">{actions}</div>}
             </header>
             {children}
         </div>

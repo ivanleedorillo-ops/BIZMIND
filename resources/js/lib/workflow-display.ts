@@ -10,6 +10,9 @@ export type WorkflowSummary = {
     model: string;
     purpose: 'analysis' | 'diagnostic';
     started_at: string;
+    finished_at?: string | null;
+    started_at_ms?: number | null;
+    finished_at_ms?: number | null;
     url: string;
 };
 
@@ -75,4 +78,24 @@ export function workflowTime(value: string): string {
         dateStyle: 'medium',
         timeStyle: 'short',
     }).format(new Date(value));
+}
+
+export function workflowPreciseTime(value: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    const s = String(date.getSeconds()).padStart(2, '0');
+    const ms = String(date.getMilliseconds()).padStart(3, '0');
+    return `${h}:${m}:${s}.${ms}`;
+}
+
+export function formatDurationMs(ms: number | null | undefined): string {
+    if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0)
+        return '—';
+    if (ms < 1000) return `${Math.round(ms)} ms`;
+    if (ms < 60_000) return `${(ms / 1000).toFixed(2)} s`;
+    const mins = Math.floor(ms / 60_000);
+    const secs = Math.floor((ms % 60_000) / 1000);
+    return `${mins} min ${secs} s`;
 }

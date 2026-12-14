@@ -32,10 +32,19 @@ final class ProviderConfiguration
         return $limits;
     }
 
+    public function restrictedToSynthetic(): bool
+    {
+        return (int) config('ai-providers.synthetic_business_id') > 0;
+    }
+
     public function allowedBusiness(int $businessId): bool
     {
-        return config('ai-providers.live_enabled') === true
-            && $businessId === config('ai-providers.synthetic_business_id');
+        if (config('ai-providers.live_enabled') !== true) {
+            return false;
+        }
+
+        return ! $this->restrictedToSynthetic()
+            || $businessId === (int) config('ai-providers.synthetic_business_id');
     }
 
     public function syntheticData(Business $business): bool
@@ -63,9 +72,50 @@ final class ProviderConfiguration
             return ['default' => 'mock', 'live' => false];
         }
         $provider = $this->openAi();
-        $live = $this->configured($provider) && $this->syntheticData($business);
+        $live = $this->configured($provider)
+            && (! $this->restrictedToSynthetic() || $this->syntheticData($business));
 
         return ['default' => $live && $provider->mode_a_default ? 'openai' : 'mock', 'live' => $live];
+    }
+
+    /** @return array{live: bool, default: string, configured: bool, live_enabled: bool, has_credential: bool, restricted_to_synthetic: bool, model: string, model_label: string, reason: ?string} */
+    public function status(Business $business): array
+    {
+        $provider = $this->openAi();
+        $liveEnabled = config('ai-providers.live_enabled') === true;
+        $restricted = $this->restrictedToSynthetic();
+        $hasCredential = $provider->credentials()->whereNull('revoked_at')->whereNotNull('secret')->exists();
+        $configured = $this->configured($provider);
+        $modes = $this->modes($business);
+
+        $reason = null;
+        if (! $liveEnabled) {
+            $reason = 'Live OpenAI inference is disabled in environment config (BIZMIND_OPENAI_LIVE_ENABLED=false).';
+        } elseif (! $this->allowedBusiness($business->id)) {
+            $reason = 'Live OpenAI inference is restricted to the configured synthetic business ID.';
+        } elseif (! $provider->enabled) {
+            $reason = 'OpenAI is disabled in Admin → AI configuration.';
+        } elseif (! $hasCredential) {
+            $reason = 'No active OpenAI API key is stored in Admin → AI configuration.';
+        } elseif (! isset(OpenAiModels::MODELS[$provider->model])) {
+            $reason = 'The configured OpenAI model is not in the approved model registry.';
+        } elseif (min($this->limits($provider)) <= 0) {
+            $reason = 'Positive OpenAI spending limits must be set in AI configuration and environment ceilings.';
+        } elseif ($restricted && ! $this->syntheticData($business)) {
+            $reason = 'Live OpenAI is restricted to packaged synthetic CSV fixtures while BIZMIND_OPENAI_SYNTHETIC_BUSINESS_ID is set.';
+        }
+
+        return [
+            'live' => $modes['live'],
+            'default' => $modes['default'],
+            'configured' => $configured,
+            'live_enabled' => $liveEnabled,
+            'has_credential' => $hasCredential,
+            'restricted_to_synthetic' => $restricted,
+            'model' => $provider->model,
+            'model_label' => OpenAiModels::MODELS[$provider->model]['label'] ?? $provider->model,
+            'reason' => $reason,
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -86,8 +136,8 @@ final class ProviderConfiguration
         if (! $this->configured($provider) || $credential === null) {
             throw ValidationException::withMessages(['workflow' => 'Enable OpenAI, store a credential and set positive approved budget limits first.']);
         }
-        if (! $diagnostic && ! $this->syntheticData($business)) {
-            throw ValidationException::withMessages(['workflow' => 'Live analysis requires only the packaged synthetic sales fixtures.']);
+        if (! $diagnostic && $this->restrictedToSynthetic() && ! $this->syntheticData($business)) {
+            throw ValidationException::withMessages(['workflow' => 'Live analysis requires only the packaged synthetic sales fixtures while BIZMIND_OPENAI_SYNTHETIC_BUSINESS_ID is set.']);
         }
         $model = OpenAiModels::MODELS[$provider->model];
 

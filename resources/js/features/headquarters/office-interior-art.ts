@@ -3,7 +3,7 @@ import {
     drawLibraryBookcase,
     drawStudioMonitor,
 } from './office-data-art';
-import { drawDisplay } from './office-displays';
+import { drawDisplay, drawOperationsConsole } from './office-displays';
 import { workstationAt } from './office-data-layout';
 import {
     box,
@@ -39,35 +39,65 @@ function details(
     z: number,
     kind: 'sales' | 'marketing' | 'strategy' | 'executive',
 ) {
+    // Small ceramic desk mug tucked neatly on the upper-left edge
+    const mug = project(c + 0.25, r + 0.24, z + 1);
+    g.fillStyle(0x3a322d, 0.35).fillEllipse(mug.x, mug.y + 1, 6, 3);
+    g.fillStyle(
+        kind === 'executive'
+            ? 0x2f3b47
+            : kind === 'marketing'
+              ? 0xb68fa6
+              : kind === 'sales'
+                ? 0x769986
+                : 0xd9c7a6,
+    ).fillRect(mug.x - 2, mug.y - 4, 4, 5);
+    g.fillStyle(0xefe6d1).fillEllipse(mug.x, mug.y - 4, 4, 2);
+
     if (kind === 'sales') {
-        box(g, c + 0.52, r + 0.73, 0.28, 0.13, z, 3, graphite);
-        box(g, c + 0.55, r + 0.75, 0.22, 0.092, z + 3, 2, paper);
-        tile(g, c + 0.57, r + 0.78, 0.15, 0.017, z + 5, 0x867765);
+        // Calculator with keypad + forecast ledger sheet
+        box(g, c + 0.5, r + 0.72, 0.26, 0.14, z, 2.5, graphite);
+        tile(g, c + 0.53, r + 0.745, 0.1, 0.085, z + 2.6, 0x9ec6b4);
+        tile(g, c + 0.65, r + 0.745, 0.08, 0.085, z + 2.6, 0xc9c2b2);
+        box(g, c + 0.78, r + 0.72, 0.14, 0.14, z, 1.5, paper);
+        tile(g, c + 0.8, r + 0.76, 0.09, 0.02, z + 1.6, 0x5c8c78);
     } else if (kind === 'marketing') {
+        // Campaign swatch cards + palette strip
         for (const [i, color] of [
             0xe1a387, 0x98baa3, 0xb99bb3, 0xd9bd7b,
         ].entries())
             tile(
                 g,
                 c + 0.52 + i * 0.079,
-                r + 0.77,
+                r + 0.76,
                 0.066,
-                0.098,
+                0.105,
                 z + 0.1,
                 color,
             );
     } else {
-        box(g, c + 0.53, r + 0.74, 0.29, 0.137, z, 2, paper);
+        // Stacked report binder / executive portfolio with brass accent clasp
+        box(g, c + 0.51, r + 0.72, 0.31, 0.15, z, 2.5, paper);
         tile(
             g,
-            c + 0.55,
-            r + 0.762,
-            0.242,
-            0.096,
-            z + 2.1,
-            kind === 'executive' ? 0x405e5d : 0x8d6b8a,
+            c + 0.535,
+            r + 0.745,
+            0.26,
+            0.1,
+            z + 2.6,
+            kind === 'executive' ? 0x2c454a : 0x7a5975,
         );
-        tile(g, c + 0.62, r + 0.785, 0.091, 0.018, z + 2.2, 0xd1b884);
+        tile(
+            g,
+            c + 0.61,
+            r + 0.775,
+            0.1,
+            0.022,
+            z + 2.7,
+            kind === 'executive' ? 0xd9b86c : 0xdcc497,
+        );
+        if (kind === 'executive') {
+            box(g, c + 0.84, r + 0.74, 0.08, 0.1, z, 3, brass);
+        }
     }
 }
 
@@ -693,7 +723,7 @@ export function drawFixture(
             drawKitchen(g, kind, c, r, span);
             break;
         case 'chair':
-            drawChair(g, [c, r], c === 0 ? [1, 7] : [18, 7], 'lounge');
+            drawChair(g, [c, r], c === 0 ? [1, 7] : [18, 4], 'lounge');
             break;
         case 'sideTable':
         case 'table':
@@ -705,6 +735,9 @@ export function drawFixture(
         case 'cabinet':
         case 'server':
             storage(g, c, r, kind);
+            break;
+        case 'opsMonitor':
+            drawOperationsConsole(g, [c, r], span);
             break;
         case 'screen':
         case 'board':

@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Building2, ChevronRight, Settings2 } from 'lucide-react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
@@ -12,8 +13,9 @@ export function AppSidebarHeader({
 }) {
     const { currentUrl } = useCurrentUrl();
     const { business } = usePage<{
-        business?: { name?: string | null } | null;
+        business?: { name?: string | null; url?: string | null } | null;
     }>().props;
+    const businessId = currentUrl.match(/^\/businesses\/(\d+)(?:\/|$)/)?.[1];
     const businesses =
         currentUrl === '/businesses' || currentUrl.startsWith('/businesses/');
     const section = currentUrl.startsWith('/admin/')
@@ -35,7 +37,7 @@ export function AppSidebarHeader({
                 >
                     <Link
                         href="/businesses"
-                        className="flex shrink-0 items-center gap-2 font-medium text-muted-foreground hover:text-foreground"
+                        className="flex shrink-0 items-center gap-2 font-medium text-muted-foreground transition-colors hover:text-foreground"
                     >
                         <Building2 aria-hidden="true" className="size-4" />
                         Businesses
@@ -46,12 +48,26 @@ export function AppSidebarHeader({
                                 aria-hidden="true"
                                 className="size-3.5 shrink-0 text-muted-foreground"
                             />
-                            <span
-                                className="truncate font-semibold"
-                                title={business.name}
-                            >
-                                {business.name}
-                            </span>
+                            {businessId &&
+                            currentUrl !== `/businesses/${businessId}` ? (
+                                <Link
+                                    href={
+                                        business.url ??
+                                        `/businesses/${businessId}`
+                                    }
+                                    className="truncate font-semibold transition-colors hover:text-primary"
+                                    title={business.name}
+                                >
+                                    {business.name}
+                                </Link>
+                            ) : (
+                                <span
+                                    className="truncate font-semibold"
+                                    title={business.name}
+                                >
+                                    {business.name}
+                                </span>
+                            )}
                         </>
                     )}
                 </nav>
@@ -64,6 +80,9 @@ export function AppSidebarHeader({
                     {section}
                 </span>
             )}
+            <div className="ml-auto flex items-center gap-2">
+                <ThemeToggle />
+            </div>
         </header>
     );
 }

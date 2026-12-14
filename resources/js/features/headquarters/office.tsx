@@ -1,5 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Expand, LocateFixed, Minus, Plus, Scan, Shrink } from 'lucide-react';
+import type { ReactNode } from 'react';
+import {
+    Expand,
+    LocateFixed,
+    Minus,
+    Plus,
+    Scan,
+    Shrink,
+    SlidersHorizontal,
+    Volume2,
+    VolumeX,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
 import type { RoleCode, Selection } from './activity';
 import { OfficeAudio } from './office-audio';
 import type { AudioLevels } from './office-audio';
@@ -27,15 +39,22 @@ export default function Office({
     onLife,
     needEdit,
     suggestion,
+    fillViewport = false,
+    toolbarExtra,
+    statusNote,
 }: {
     state: Omit<OfficeState, 'reducedMotion'>;
     onSelect: (selection: Selection) => void;
     onLife: (snapshot: OfficeLifeSnapshot) => void;
     needEdit: NeedEdit | null;
     suggestion: OfficeSuggestion | null;
+    fillViewport?: boolean;
+    toolbarExtra?: ReactNode;
+    statusNote?: ReactNode;
 }) {
     const host = useRef<HTMLDivElement>(null);
     const panel = useRef<HTMLDivElement>(null);
+    const effectsRef = useRef<HTMLDivElement>(null);
     const renderer = useRef<Renderer>(null);
     const audio = useRef<OfficeAudio>(null);
     const latest = useRef<Omit<OfficeState, 'reducedMotion'>>(state);
@@ -50,6 +69,9 @@ export default function Office({
     const [effects, setEffects] = useState(true);
     const [dayCycle, setDayCycle] = useState(false);
     const [dialogue, setDialogue] = useState(defaultDialogue);
+    const [openMenu, setOpenMenu] = useState<'effects' | 'dialogue' | null>(
+        null,
+    );
     const [fullscreen, setFullscreen] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [audioError, setAudioError] = useState(false);
@@ -66,6 +88,27 @@ export default function Office({
     useEffect(() => {
         publish.current = onLife;
     }, [onLife]);
+
+    useEffect(() => {
+        if (openMenu !== 'effects') return;
+        const onPointerDown = (event: PointerEvent) => {
+            if (
+                effectsRef.current &&
+                !effectsRef.current.contains(event.target as Node)
+            ) {
+                setOpenMenu(null);
+            }
+        };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setOpenMenu(null);
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [openMenu]);
 
     useEffect(() => {
         if (needEdit)
@@ -254,48 +297,67 @@ export default function Office({
     return (
         <div
             ref={panel}
-            className={`fullscreen:justify-center flex min-w-0 flex-col overflow-hidden border border-[#3c5752] bg-[#132627] ${expanded ? 'fixed inset-0 z-50' : 'relative rounded-xl'}`}
+            className={cn(
+                'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-[#2f4b44] bg-[#222b37] text-[#d9e9df]',
+                expanded ? 'fixed inset-0 z-50' : 'relative rounded-md',
+                fillViewport && !expanded && 'lg:h-full',
+            )}
             role={expanded ? 'dialog' : 'group'}
             aria-modal={expanded || undefined}
             aria-label="Interactive isometric office"
         >
-            <div className="z-10 flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-[#3c5752] bg-[#173132] px-2 py-1.5 text-xs text-[#d9e9df]">
-                <CameraButton
-                    label="Zoom out"
-                    disabled={screen !== 'ready'}
-                    onClick={() => camera('out')}
-                >
-                    <Minus className="size-4" />
-                </CameraButton>
-                <CameraButton
-                    label="Zoom in"
-                    disabled={screen !== 'ready'}
-                    onClick={() => camera('in')}
-                >
-                    <Plus className="size-4" />
-                </CameraButton>
-                <CameraButton
-                    label="Fit office"
-                    disabled={screen !== 'ready'}
-                    onClick={() => camera('fit')}
-                >
-                    <Scan className="size-4" />
-                    <span>Fit</span>
-                </CameraButton>
-                <CameraButton
-                    label="Follow selected agent"
-                    disabled={!agentSelected || screen !== 'ready'}
-                    pressed={follow && agentSelected}
-                    onClick={() => setFollow(!follow)}
-                >
-                    <LocateFixed className="size-4" />
-                    <span>Follow</span>
-                </CameraButton>
-                <label className="ml-1 flex items-center gap-1">
-                    <span>Walls</span>
+            <div className="z-10 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-b border-[#2b4540] bg-[#162d2e] px-2 py-1 text-xs text-[#d9e9df]">
+                <div className="flex items-center gap-0.5">
+                    <CameraButton
+                        label="Zoom out"
+                        disabled={screen !== 'ready'}
+                        onClick={() => camera('out')}
+                    >
+                        <Minus className="size-3.5" />
+                    </CameraButton>
+                    <CameraButton
+                        label="Zoom in"
+                        disabled={screen !== 'ready'}
+                        onClick={() => camera('in')}
+                    >
+                        <Plus className="size-3.5" />
+                    </CameraButton>
+                    <CameraButton
+                        label="Fit office"
+                        disabled={screen !== 'ready'}
+                        onClick={() => camera('fit')}
+                    >
+                        <Scan className="size-3.5" />
+                        <span className="hidden sm:inline">Fit</span>
+                    </CameraButton>
+                    <CameraButton
+                        label={
+                            agentSelected
+                                ? 'Follow selected agent'
+                                : 'Select an agent to follow'
+                        }
+                        disabled={!agentSelected || screen !== 'ready'}
+                        pressed={follow && agentSelected}
+                        onClick={() => setFollow(!follow)}
+                    >
+                        <LocateFixed className="size-3.5" />
+                        <span className="hidden sm:inline">Follow</span>
+                    </CameraButton>
+                </div>
+
+                <span
+                    aria-hidden="true"
+                    className="mx-0.5 hidden h-4 w-px bg-[#2f4b44] sm:block"
+                />
+
+                <label className="flex items-center gap-1">
+                    <span className="hidden text-[#9ec0b1] xl:inline">
+                        Walls
+                    </span>
                     <select
+                        aria-label="Wall visibility"
                         value={wallMode}
-                        className="rounded border border-[#536e68] bg-[#183330] px-1 py-1"
+                        className="rounded border border-[#46635d] bg-[#183330] px-1.5 py-0.5 text-xs"
                         onChange={(event) =>
                             setWallMode(event.target.value as WallMode)
                         }
@@ -305,101 +367,174 @@ export default function Office({
                         <option value="cutaway">Cutaway</option>
                     </select>
                 </label>
-                <details className="relative ml-auto">
-                    <summary className="cursor-pointer rounded px-1.5 py-1">
-                        Effects
-                    </summary>
-                    <div className="absolute right-0 mt-1 w-max space-y-2 rounded-md border border-[#567870] bg-[#183330] p-3 shadow-lg">
-                        <label className="flex gap-2">
-                            <input
-                                type="checkbox"
-                                checked={effects}
-                                onChange={(event) =>
-                                    setEffects(event.target.checked)
-                                }
+
+                {toolbarExtra && (
+                    <>
+                        <span
+                            aria-hidden="true"
+                            className="mx-0.5 hidden h-4 w-px bg-[#2f4b44] sm:block"
+                        />
+                        <div className="flex flex-wrap items-center gap-1">
+                            {toolbarExtra}
+                        </div>
+                    </>
+                )}
+
+                <div className="ml-auto flex items-center gap-0.5">
+                    {statusNote && (
+                        <span className="mr-1.5 hidden text-[11px] text-[#9ec0b1] 2xl:inline">
+                            {statusNote}
+                        </span>
+                    )}
+                    <CameraButton
+                        label={
+                            levels.enabled
+                                ? 'Mute office sound'
+                                : 'Play office sound'
+                        }
+                        pressed={levels.enabled}
+                        onClick={() => void toggleAudio()}
+                    >
+                        {levels.enabled ? (
+                            <Volume2 className="size-3.5 text-emerald-300" />
+                        ) : (
+                            <VolumeX className="size-3.5" />
+                        )}
+                    </CameraButton>
+                    <div ref={effectsRef} className="relative">
+                        <button
+                            type="button"
+                            aria-expanded={openMenu === 'effects'}
+                            onClick={() =>
+                                setOpenMenu(
+                                    openMenu === 'effects' ? null : 'effects',
+                                )
+                            }
+                            className="flex cursor-pointer items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-[#2b4b46] aria-expanded:border-[#84af98] aria-expanded:bg-[#2b4b46]"
+                        >
+                            <SlidersHorizontal
+                                aria-hidden="true"
+                                className="size-3.5"
                             />
-                            Environmental effects
-                        </label>
-                        <label className="flex gap-2">
-                            <input
-                                type="checkbox"
-                                checked={dayCycle}
-                                disabled={!effects}
-                                onChange={(event) =>
-                                    setDayCycle(event.target.checked)
-                                }
-                            />
-                            Day and night cycle
-                        </label>
-                        <label className="flex gap-2 border-t border-[#567870] pt-2">
-                            <input
-                                type="checkbox"
-                                checked={levels.enabled}
-                                onChange={() => void toggleAudio()}
-                            />
-                            Play office sound
-                        </label>
-                        {(
-                            [
-                                ['master', 'Master volume'],
-                                ['effects', 'Effects volume'],
-                                ['ambience', 'Ambient volume'],
-                            ] as const
-                        ).map(([channel, label]) => (
-                            <label
-                                className="flex items-center justify-between gap-3"
-                                key={channel}
-                            >
-                                {label}
-                                <input
-                                    type="range"
-                                    min={0}
-                                    max={1}
-                                    step={0.05}
-                                    value={levels[channel]}
-                                    className="w-20 accent-emerald-400"
-                                    onChange={(event) =>
-                                        setLevels({
-                                            ...levels,
-                                            [channel]:
-                                                event.target.valueAsNumber,
-                                        })
-                                    }
-                                />
-                            </label>
-                        ))}
-                        {audioError && (
-                            <p role="status">
-                                Sound is unavailable in this browser.
-                            </p>
+                            <span className="hidden md:inline">Effects</span>
+                        </button>
+                        {openMenu === 'effects' && (
+                            <div className="absolute right-0 z-20 mt-1 w-max space-y-2 rounded-md border border-[#567870] bg-[#183330] p-3 shadow-xl">
+                                <label className="flex cursor-pointer gap-2">
+                                    <input
+                                        type="checkbox"
+                                        className="accent-emerald-400"
+                                        checked={effects}
+                                        onChange={(event) =>
+                                            setEffects(event.target.checked)
+                                        }
+                                    />
+                                    Environmental effects
+                                </label>
+                                <label className="flex cursor-pointer gap-2">
+                                    <input
+                                        type="checkbox"
+                                        className="accent-emerald-400"
+                                        checked={dayCycle}
+                                        disabled={!effects}
+                                        onChange={(event) =>
+                                            setDayCycle(event.target.checked)
+                                        }
+                                    />
+                                    Day and night cycle
+                                </label>
+                                <label className="flex cursor-pointer gap-2 border-t border-[#567870] pt-2">
+                                    <input
+                                        type="checkbox"
+                                        className="accent-emerald-400"
+                                        checked={levels.enabled}
+                                        onChange={() => void toggleAudio()}
+                                    />
+                                    Play office sound
+                                </label>
+                                {(
+                                    [
+                                        ['master', 'Master volume'],
+                                        ['effects', 'Effects volume'],
+                                        ['ambience', 'Ambient volume'],
+                                    ] as const
+                                ).map(([channel, label]) => (
+                                    <label
+                                        className="flex items-center justify-between gap-3"
+                                        key={channel}
+                                    >
+                                        {label}
+                                        <input
+                                            type="range"
+                                            min={0}
+                                            max={1}
+                                            step={0.05}
+                                            value={levels[channel]}
+                                            className="w-20 accent-emerald-400"
+                                            onChange={(event) =>
+                                                setLevels({
+                                                    ...levels,
+                                                    [channel]:
+                                                        event.target
+                                                            .valueAsNumber,
+                                                })
+                                            }
+                                        />
+                                    </label>
+                                ))}
+                                {audioError && (
+                                    <p role="status" className="text-amber-200">
+                                        Sound is unavailable in this browser.
+                                    </p>
+                                )}
+                            </div>
                         )}
                     </div>
-                </details>
-                <OfficeDialogueSettings value={dialogue} change={setDialogue} />
-                {import.meta.env.DEV && (
-                    <CameraButton
-                        label="Show office layout diagnostics"
-                        pressed={debug}
-                        onClick={() => setDebug(!debug)}
-                    >
-                        Layout
-                    </CameraButton>
-                )}
-                <CameraButton
-                    label={immersive ? 'Exit fullscreen' : 'Enter fullscreen'}
-                    onClick={() => void toggleFullscreen()}
-                >
-                    {immersive ? (
-                        <Shrink className="size-4" />
-                    ) : (
-                        <Expand className="size-4" />
+                    <OfficeDialogueSettings
+                        value={dialogue}
+                        change={setDialogue}
+                        open={openMenu === 'dialogue'}
+                        onToggle={() =>
+                            setOpenMenu(
+                                openMenu === 'dialogue' ? null : 'dialogue',
+                            )
+                        }
+                        onClose={() => setOpenMenu(null)}
+                    />
+                    {import.meta.env.DEV && (
+                        <CameraButton
+                            label="Show office layout diagnostics"
+                            pressed={debug}
+                            onClick={() => setDebug(!debug)}
+                        >
+                            Layout
+                        </CameraButton>
                     )}
-                </CameraButton>
+                    <CameraButton
+                        label={
+                            immersive ? 'Exit fullscreen' : 'Enter fullscreen'
+                        }
+                        onClick={() => void toggleFullscreen()}
+                    >
+                        {immersive ? (
+                            <Shrink className="size-3.5" />
+                        ) : (
+                            <Expand className="size-3.5" />
+                        )}
+                    </CameraButton>
+                </div>
             </div>
             <div
-                className={immersive ? 'relative min-h-0 flex-1' : 'relative'}
-                style={
+                className={cn(
+                    'relative min-h-0 w-full',
                     immersive
+                        ? 'flex-1'
+                        : fillViewport
+                          ? 'aspect-[1336/740] min-h-[260px] lg:aspect-auto lg:min-h-0 lg:flex-1'
+                          : '',
+                )}
+                style={
+                    immersive || fillViewport
                         ? undefined
                         : { aspectRatio: `${viewWidth} / ${viewHeight}` }
                 }
@@ -445,7 +580,7 @@ function CameraButton({
             aria-pressed={pressed}
             disabled={disabled}
             onClick={onClick}
-            className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-[#2b4b46] focus-visible:outline-2 disabled:opacity-50 aria-pressed:border-[#84af98] aria-pressed:bg-[#2b4b46]"
+            className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-[#2b4b46] focus-visible:outline-2 disabled:opacity-45 aria-pressed:border-[#84af98] aria-pressed:bg-[#2b4b46]"
         >
             {children}
         </button>

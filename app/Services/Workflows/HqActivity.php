@@ -8,6 +8,7 @@ use App\Models\AiWorkflow;
 use App\Models\Business;
 use App\Models\BusinessMember;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -70,13 +71,31 @@ final class HqActivity
     /** @return array<string, mixed> */
     public function snapshot(Business $business, AiWorkflow $workflow): array
     {
+        $requestIds = DB::table('api_usage_logs')
+            ->where('business_id', $workflow->business_id)
+            ->where('ai_workflow_id', $workflow->id)
+            ->whereNotNull('provider_request_id')
+            ->orderByDesc('id')
+            ->get(['ai_task_id', 'provider_request_id'])
+            ->unique('ai_task_id')
+            ->pluck('provider_request_id', 'ai_task_id');
+
         $tasks = $workflow->tasks()->orderBy('id')->get()->map(fn (AiTask $task) => [
             'id' => $task->id, 'role_code' => $task->role_code->value, 'revision' => $task->revision_number,
             'status' => $task->status, 'attempts' => $task->attempts, 'code' => $task->failure_code,
+            'started_at_ms' => $task->started_at_ms, 'completed_at_ms' => $task->completed_at_ms,
+            'request_id' => $requestIds->get($task->id),
         ])->all();
 
         return [
+            'workflow_id' => $workflow->id,
             'status' => $workflow->status,
+            'provider' => $workflow->provider,
+            'model' => $workflow->model,
+            'queue_driver' => (string) config('queue.default'),
+            'started_at_ms' => $workflow->started_at_ms ?? $workflow->created_at?->getTimestampMs(),
+            'finished_at_ms' => $workflow->finished_at_ms ?? $workflow->finished_at?->getTimestampMs(),
+            'server_time_ms' => (int) round(microtime(true) * 1000),
             'input_file' => $workflow->evidence['input_file'] ?? null,
             'channel' => $this->realtime() ? $this->channel($business->id, $workflow->id) : null,
             'tasks' => $tasks,

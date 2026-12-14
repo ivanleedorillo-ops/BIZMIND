@@ -17,13 +17,20 @@ class AiWorkflow extends Model
     protected $fillable = [
         'requested_by', 'analytics_result_id', 'forecast_id', 'data_revision', 'currency_code', 'business_timezone',
         'forecast_cutoff', 'fingerprint', 'workflow_version', 'provider', 'model', 'budget_microusd', 'status',
-        'review_round', 'evidence', 'disposition', 'failure_code', 'finished_at',
+        'review_round', 'evidence', 'disposition', 'failure_code', 'finished_at', 'started_at_ms', 'finished_at_ms',
         'ai_provider_id', 'ai_credential_id', 'provider_settings', 'purpose', 'source_system', 'input_import_id',
     ];
 
     protected function casts(): array
     {
-        return ['evidence' => 'array', 'disposition' => 'array', 'provider_settings' => 'array', 'finished_at' => 'immutable_datetime'];
+        return [
+            'evidence' => 'array',
+            'disposition' => 'array',
+            'provider_settings' => 'array',
+            'finished_at' => 'immutable_datetime',
+            'started_at_ms' => 'integer',
+            'finished_at_ms' => 'integer',
+        ];
     }
 
     public function isActive(): bool

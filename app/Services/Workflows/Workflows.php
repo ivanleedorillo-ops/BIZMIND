@@ -104,6 +104,7 @@ final class Workflows
                 'currency_code' => $business->currency_code, 'business_timezone' => $business->timezone,
                 'forecast_cutoff' => $cutoff, 'workflow_version' => $version, 'fingerprint' => $fingerprint,
                 'status' => 'queued', 'review_round' => 0, 'purpose' => $purpose, 'source_system' => $source, 'input_import_id' => $inputImportId,
+                'started_at_ms' => $this->nowMs(),
                 ...$pin,
             ]);
             $this->event($workflow, 'workflow_started');
@@ -225,6 +226,7 @@ final class Workflows
             }
             $task->update([
                 'status' => 'running', 'attempts' => $attempt, 'failure_code' => null,
+                'started_at_ms' => $task->started_at_ms ?? $this->nowMs(),
                 'lease_token' => (string) Str::uuid(), 'lease_until' => now()->addSeconds(self::LEASE_SECONDS),
             ]);
             $workflow->update(['status' => $workflow->review_round > 0 || $task->role_code === WorkflowRole::Review ? 'reviewing' : 'running']);
@@ -245,6 +247,7 @@ final class Workflows
     {
         $task->update([
             'status' => 'completed', 'lease_token' => null, 'lease_until' => null,
+            'completed_at_ms' => $this->nowMs(),
             'output' => $task->role_code === WorkflowRole::Data ? $data['evidence']['quality'] : $data,
         ]);
         $this->event($workflow, 'task_completed', $task);
@@ -345,7 +348,12 @@ final class Workflows
 
     private function terminate(AiWorkflow $workflow, string $status, ?string $code = null): void
     {
-        $workflow->update(['status' => $status, 'failure_code' => $code, 'finished_at' => now()]);
+        $workflow->update([
+            'status' => $status,
+            'failure_code' => $code,
+            'finished_at' => now(),
+            'finished_at_ms' => $this->nowMs(),
+        ]);
         $workflow->tasks()->whereIn('status', self::READY)->update(['status' => 'cancelled']);
         $this->event($workflow, 'workflow_'.$status, code: $code);
     }
@@ -356,11 +364,20 @@ final class Workflows
             'business_id' => $workflow->business_id, 'ai_task_id' => $task?->id,
             'sequence_no' => (int) $workflow->events()->max('sequence_no') + 1,
             'type' => $type, 'status' => $task->status ?? $workflow->status, 'role_code' => $task?->role_code->value,
-            'code' => $code,
+            'code' => $code, 'occurred_at_ms' => $this->nowMs(),
         ]);
-        if ($this->hq->realtime() && in_array($type, ['workflow_started', 'task_started', 'task_completed', 'task_failed', 'workflow_cancelled'], true)) {
+        if ($this->hq->realtime() && in_array($type, [
+            'workflow_started', 'task_assigned', 'task_started', 'meeting_started',
+            'task_completed', 'task_failed', 'revision_requested',
+            'workflow_completed', 'workflow_failed', 'workflow_cancelled',
+        ], true)) {
             DB::afterCommit(fn () => $this->hq->notify($workflow->business_id, $workflow->id));
         }
+    }
+
+    private function nowMs(): int
+    {
+        return (int) round(microtime(true) * 1000);
     }
 
     private function dispatch(AiTask $task): void

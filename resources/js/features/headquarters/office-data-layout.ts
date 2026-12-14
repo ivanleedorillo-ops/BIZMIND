@@ -72,10 +72,7 @@ export function workstationAt([c, r]: Tile) {
 }
 
 export function bookcaseAt([c, r]: Tile) {
-    const axis =
-        c === 0 || (c >= 10 && r < 10) || (c === 13 && r === 16)
-            ? 'column'
-            : 'row';
+    const axis = r === 12 && (c === 11 || c === 17) ? 'row' : 'column';
     const side = axis === 'column';
     const depth = side ? c : r;
     const along = (side ? r : c) + 0.1;

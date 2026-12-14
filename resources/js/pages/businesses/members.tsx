@@ -1,12 +1,22 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Shield } from 'lucide-react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import BusinessInvitations from '@/components/businesses/business-invitations';
 import type { Invitation } from '@/components/businesses/business-invitations';
 import BusinessPagination from '@/components/businesses/business-pagination';
 import type { Paginated } from '@/components/businesses/business-pagination';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogTitle,
+} from '@/components/ui/dialog';
 
 type Member = {
     id: number;
@@ -25,8 +35,27 @@ type Props = {
     roles: string[];
 };
 
+const roleCapabilities = [
+    {
+        role: 'owner',
+        summary:
+            'Manage members, confirm coverage, start analysis, archive or delete business.',
+    },
+    {
+        role: 'staff',
+        summary:
+            'Upload & commit sales CSVs and manage products and categories.',
+    },
+    {
+        role: 'viewer',
+        summary:
+            'Read-only access to analytics, forecasts, Headquarters, and published reports.',
+    },
+];
+
 function MemberRow({ member, roles }: { member: Member; roles: string[] }) {
     const form = useForm({ role: member.role });
+    const [confirmOpen, setConfirmOpen] = useState(false);
 
     function save(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -34,19 +63,27 @@ function MemberRow({ member, roles }: { member: Member; roles: string[] }) {
     }
 
     function remove() {
-        if (window.confirm(`Remove ${member.name} from this business?`)) {
-            form.delete(member.update_url, { preserveScroll: true });
-        }
+        form.delete(member.update_url, {
+            preserveScroll: true,
+            onSuccess: () => setConfirmOpen(false),
+        });
     }
 
     return (
-        <li className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+        <li className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
             <div className="min-w-0">
-                <span className="font-medium break-words">
-                    {member.name}
-                    {member.is_self && ' (you)'}
-                </span>
-                <p className="text-sm break-all text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium break-words">
+                        {member.name}
+                    </span>
+                    {member.is_self && (
+                        <span className="rounded-sm border bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                            You
+                        </span>
+                    )}
+                    <StatusBadge label={member.role} status={member.role} />
+                </div>
+                <p className="mt-0.5 text-sm break-all text-muted-foreground">
                     {member.email}
                 </p>
             </div>
@@ -60,7 +97,7 @@ function MemberRow({ member, roles }: { member: Member; roles: string[] }) {
                         onChange={(event) =>
                             form.setData('role', event.target.value)
                         }
-                        className="h-8 rounded-md border border-input bg-background px-2 text-sm capitalize focus-visible:outline-2"
+                        className="pixel-select w-auto min-w-28 capitalize"
                     >
                         {roles.map((role) => (
                             <option key={role} value={role}>
@@ -83,7 +120,7 @@ function MemberRow({ member, roles }: { member: Member; roles: string[] }) {
                         size="sm"
                         variant="ghost"
                         disabled={form.processing}
-                        onClick={remove}
+                        onClick={() => setConfirmOpen(true)}
                     >
                         Remove
                     </Button>
@@ -92,6 +129,36 @@ function MemberRow({ member, roles }: { member: Member; roles: string[] }) {
                     <InputError message={form.errors.role} />
                 </div>
             </form>
+            <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+                <DialogContent>
+                    <DialogTitle>Remove {member.name}?</DialogTitle>
+                    <DialogDescription>
+                        {member.name} ({member.email}) will immediately lose
+                        access to {member.is_self ? 'this' : 'the'} business
+                        workspace and AI Headquarters.
+                    </DialogDescription>
+                    <InputError message={form.errors.role} />
+                    <DialogFooter>
+                        <DialogClose asChild>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={form.processing}
+                            >
+                                Cancel
+                            </Button>
+                        </DialogClose>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={form.processing}
+                            onClick={remove}
+                        >
+                            Remove member
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </li>
     );
 }
@@ -109,18 +176,35 @@ export default function BusinessMembers({
             <Head title="Business members" />
             <Link
                 href={businessUrl}
-                className="flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+                className="flex w-fit items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
                 <ArrowLeft aria-hidden="true" className="size-4" />{' '}
                 {business.name}
             </Link>
-            <div>
+            <header className="border-b pb-4">
                 <h1 className="pixel-heading">Members</h1>
                 <p className="mt-2 text-sm text-muted-foreground">
                     Manage access for current members. Each business needs at
                     least one owner.
                 </p>
-            </div>
+            </header>
+            <section
+                aria-label="Role permissions"
+                className="pixel-panel grid gap-3 p-4 sm:grid-cols-3"
+            >
+                {roleCapabilities.map(({ role, summary }) => (
+                    <div key={role} className="space-y-1 text-xs">
+                        <div className="flex items-center gap-1.5">
+                            <Shield
+                                aria-hidden="true"
+                                className="size-3.5 text-muted-foreground"
+                            />
+                            <StatusBadge label={role} status={role} />
+                        </div>
+                        <p className="text-muted-foreground">{summary}</p>
+                    </div>
+                ))}
+            </section>
             <ul className="pixel-panel divide-y">
                 {members.data.map((member) => (
                     <MemberRow

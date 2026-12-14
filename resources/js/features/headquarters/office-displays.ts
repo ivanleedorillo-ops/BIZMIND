@@ -1,17 +1,25 @@
+import type { RoleCode, State } from './activity';
 import { box, front, line, panel, polygon, trim } from './office-geometry';
 import type { Graphics, Palette } from './office-geometry';
 import type { Tile } from './office-map';
 
-type Display = 'screen' | 'board' | 'tv' | 'console';
+type Display = 'screen' | 'board' | 'tv' | 'console' | 'opsMonitor';
 const wood: Palette = [0xc6a077, 0x795744, 0xa57d56];
 const frame: Palette = [0x48616b, 0x263a46, 0x354d58];
 const brass: Palette = [0xd0ae78, 0x9a764d, 0xb89360];
 
 export function displayLayout([c, r]: Tile, kind: Display) {
-    const side = kind !== 'board' || c === 4;
+    const side =
+        (kind !== 'board' && kind !== 'opsMonitor' && kind !== 'console') ||
+        (kind === 'board' && c === 5);
     const edge = (side ? c : r) + 0.672;
     const along = side ? r : c;
-    const base = kind === 'board' ? 23 : kind === 'screen' ? 25 : 20;
+    const base =
+        kind === 'board'
+            ? 23
+            : kind === 'screen' || kind === 'opsMonitor'
+              ? 22
+              : 20;
     return {
         axis: side ? ('column' as const) : ('row' as const),
         surface: front(side ? 'column' : 'row', edge, along),
@@ -23,7 +31,11 @@ export function displayLayout([c, r]: Tile, kind: Display) {
     };
 }
 
-export function drawDisplay(g: Graphics, tile: Tile, kind: Display) {
+export function drawDisplay(
+    g: Graphics,
+    tile: Tile,
+    kind: Exclude<Display, 'opsMonitor'>,
+) {
     const [c, r] = tile;
     const { side, axis, base, top } = displayLayout(tile, kind);
     const part = (
@@ -170,4 +182,101 @@ export function drawTelevision(
     trim(g, s, top - 6, 0xcbd3c3, cloud + 0.028, cloud + 0.189);
     trim(g, s, z + 4, 0x83ada5, 0.28 + phase * 0.18, 0.49 + phase * 0.18);
     trim(g, s, z + 1, elapsed > 0 ? 0xb6dfae : 0x7a9d94, 0.792, 0.846);
+}
+
+const monitorTone: Record<State, number> = {
+    idle: 0x5c7378,
+    queued: 0xe6b96c,
+    working: 0x7ae2b8,
+    meeting: 0xb896eb,
+    waiting: 0xe49d64,
+    complete: 0x6ec991,
+    error: 0xe27777,
+    cancelled: 0x7e8a90,
+};
+
+const monitorHeight: Record<State, number> = {
+    idle: 3,
+    queued: 6,
+    working: 11,
+    meeting: 10,
+    waiting: 7,
+    complete: 12,
+    error: 8,
+    cancelled: 4,
+};
+
+export function drawOperationsConsole(g: Graphics, tile: Tile, span = 2) {
+    const [c, r] = tile;
+    // Low architectural credenza holding dual live workflow telemetry displays
+    box(g, c + 0.08, r + 0.14, span - 0.16, 0.66, 0, 15, frame);
+    box(g, c + 0.05, r + 0.11, span - 0.1, 0.72, 15, 2.5, wood);
+    const frontFace = front('row', r + 0.8, c);
+    for (let bay = 0; bay < span * 2; bay++) {
+        const u = 0.12 + bay * 0.46;
+        panel(g, frontFace, u, u + 0.36, 3, 13, 0x243640);
+        trim(g, frontFace, 10, 0x688c8b, u + 0.06, u + 0.28);
+        trim(g, frontFace, 6, 0x456065, u + 0.06, u + 0.24);
+    }
+    // Dual stand pedestals and monitor housing spanning both tiles
+    for (const u of [0.42, span - 0.5]) {
+        box(g, c + u, r + 0.36, 0.12, 0.16, 17.5, 5, frame);
+    }
+    box(g, c + 0.08, r + 0.48, span - 0.16, 0.14, 22, 22, frame);
+    trim(g, front('row', r + 0.625, c), 43, 0x708b90, 0.1, span - 0.1);
+}
+
+export function drawOperationsTelemetry(
+    g: Graphics,
+    tile: Tile,
+    agents?: Record<RoleCode, State>,
+    span = 2,
+) {
+    const [c, r] = tile;
+    const s = front('row', r + 0.625, c);
+    g.clear();
+    // Main bezel screen interior
+    panel(g, s, 0.12, span - 0.12, 24, 42, 0x162b33);
+    // Header status strip
+    panel(g, s, 0.15, span - 0.15, 38.2, 41.2, 0x264b54);
+    trim(g, s, 39.8, 0xcff0df, 0.19, 0.84);
+    const roles: RoleCode[] = ['A01', 'A02', 'A03', 'A04', 'A05'];
+    const anyActive = roles.some((role) => {
+        const st = agents?.[role] ?? 'idle';
+        return st === 'working' || st === 'meeting' || st === 'queued';
+    });
+    const anyError = roles.some((role) => agents?.[role] === 'error');
+    const allComplete =
+        agents !== undefined &&
+        roles.every((role) => agents[role] === 'complete');
+    const headerLamp = anyError
+        ? 0xf08282
+        : anyActive
+          ? 0x86f2c7
+          : allComplete
+            ? 0x7cdca0
+            : 0x85a9ad;
+    panel(g, s, span - 0.28, span - 0.17, 39.0, 40.7, headerLamp);
+
+    // 5 truthful agent telemetry bars (A01 Mira -> A05 Dev)
+    const slotWidth = (span - 0.4) / 5;
+    for (const [index, role] of roles.entries()) {
+        const st: State = agents?.[role] ?? 'idle';
+        const left = 0.2 + index * slotWidth;
+        const barW = slotWidth - 0.07;
+        // Backing track
+        panel(g, s, left, left + barW, 25.5, 37.4, 0x22404a);
+        // Live bar height & state color
+        panel(
+            g,
+            s,
+            left + 0.025,
+            left + barW - 0.025,
+            26,
+            26 + monitorHeight[st] * 0.92,
+            monitorTone[st],
+        );
+        // Agent badge pip beneath track
+        trim(g, s, 24.7, monitorTone[st], left + 0.03, left + barW - 0.03);
+    }
 }

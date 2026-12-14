@@ -4,12 +4,18 @@
         color: black;
     }
 
+    body:has([data-strategic-report]) [data-slot='hq-shell'],
+    body:has([data-strategic-report]) [data-slot='hq-shell'] > main,
     body:has([data-strategic-report]) [data-slot='sidebar-wrapper'] {
-        display: block;
-        min-height: 0;
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
         background: white;
     }
 
+    body:has([data-strategic-report]) [data-slot='app-top-nav'],
+    body:has([data-strategic-report]) [data-slot='hq-chrome'],
     body:has([data-strategic-report])
         [data-slot='sidebar-wrapper']
         > :not(main),
@@ -20,17 +26,21 @@
     }
 
     body:has([data-strategic-report]) [data-slot='sidebar-inset'],
+    body:has([data-strategic-report]) [data-slot='hq-workspace-drawer'],
     [data-strategic-report] > div {
-        display: block;
-        width: auto;
-        max-width: none;
-        min-height: 0;
-        margin: 0;
-        padding: 0;
-        overflow: visible;
-        border: 0;
-        background: white;
-        box-shadow: none;
+        position: static !important;
+        display: block !important;
+        width: auto !important;
+        max-width: none !important;
+        height: auto !important;
+        max-height: none !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: visible !important;
+        border: 0 !important;
+        background: white !important;
+        box-shadow: none !important;
     }
 
     [data-strategic-report] {
@@ -46,6 +56,7 @@
         margin-block: 0.85rem;
         padding: 0.65rem;
         border-color: #ccc;
+        box-shadow: none !important;
     }
 
     [data-strategic-report] h1,

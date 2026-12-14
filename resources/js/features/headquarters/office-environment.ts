@@ -5,6 +5,7 @@ import {
     coffeeCupAt,
     dataWallArt,
     gardenBed,
+    kitchenCounterRow,
     operations,
     placements,
     receptionClock,
@@ -141,7 +142,7 @@ const workEquipment: Attachment[] = worktops.flatMap((surface) => {
     return equipment;
 });
 
-const coffeeFixture = 'object:coffee-18,0';
+const coffeeFixture = `object:coffee-18,${kitchenCounterRow}`;
 const bedFixture = `object:garden-${tileKey(gardenBed.tile)}`;
 const shelfSurfaces: Surface[] = placements
     .filter(({ id }) => id.startsWith('object:shelf-'))
@@ -172,7 +173,7 @@ const shelfBooks: Attachment[] = shelfSurfaces.map(
 const counters = [
     {
         fixture: 'coffee',
-        tile: [18, 0],
+        tile: [18, kitchenCounterRow],
         span: 2,
         width: 0.72,
         length: 0.56,
@@ -181,7 +182,7 @@ const counters = [
     },
     {
         fixture: 'microwave',
-        tile: [21, 0],
+        tile: [21, kitchenCounterRow],
         span: 1,
         width: 0.75,
         length: 0.58,
@@ -190,7 +191,7 @@ const counters = [
     },
     {
         fixture: 'water',
-        tile: [17, 0],
+        tile: [17, kitchenCounterRow],
         span: 1,
         width: 0.48,
         length: 0.43,
@@ -224,7 +225,10 @@ const applianceAttachments: Attachment[] = counters.flatMap(
             };
         }),
 );
-const brewPositions = [coffeeCupAt([18, 0]), coffeeCupAt([19, 0])];
+const brewPositions = [
+    coffeeCupAt([18, kitchenCounterRow]),
+    coffeeCupAt([19, kitchenCounterRow]),
+];
 const clockWall = 'wall:west-reception';
 const printWall = 'wall:west-data';
 export const surfaces: readonly Surface[] = [

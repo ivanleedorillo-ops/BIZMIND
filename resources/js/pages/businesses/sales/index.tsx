@@ -1,8 +1,10 @@
 import { Link } from '@inertiajs/react';
+import { ChevronRight } from 'lucide-react';
 import type { Paginated } from '@/components/businesses/business-pagination';
 import BusinessPagination from '@/components/businesses/business-pagination';
 import DataPage from '@/components/businesses/data-page';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 
 type Props = {
     embedded?: boolean;
@@ -45,8 +47,8 @@ export default function SalesList({
             }
         >
             {clearFiltersUrl && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3 text-sm">
-                    <span>
+                <div className="pixel-callout pixel-callout-info flex flex-wrap items-center justify-between gap-3 text-sm">
+                    <span className="font-medium">
                         {[
                             filters.from && filters.to
                                 ? `${filters.from} to ${filters.to}`
@@ -68,36 +70,60 @@ export default function SalesList({
                 </div>
             )}
             {sales.data.length === 0 ? (
-                <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-                    {clearFiltersUrl
-                        ? 'No sales match these filters.'
-                        : 'Sales appear here after a CSV import is committed.'}
-                </p>
+                <EmptyState
+                    variant={clearFiltersUrl ? 'no-results' : 'no-data'}
+                    title={
+                        clearFiltersUrl ? 'No matching sales' : 'No sales yet'
+                    }
+                    description={
+                        clearFiltersUrl
+                            ? 'No sales match these filters.'
+                            : 'Sales appear here after a CSV import is committed.'
+                    }
+                    action={
+                        clearFiltersUrl
+                            ? { label: 'Clear filters', href: clearFiltersUrl }
+                            : { label: 'CSV imports', href: importsUrl }
+                    }
+                />
             ) : (
                 <div className="pixel-panel overflow-x-auto">
                     <table className="w-full text-left text-sm">
                         <thead className="border-b bg-muted/60">
                             <tr>
-                                {[
-                                    'Sale ID',
-                                    'Sale date',
-                                    'Source',
-                                    'Lines',
-                                ].map((label) => (
-                                    <th
-                                        key={label}
-                                        scope="col"
-                                        className="px-4 py-3 font-medium whitespace-nowrap"
-                                    >
-                                        {label}
-                                    </th>
-                                ))}
+                                <th
+                                    scope="col"
+                                    className="px-4 py-3 font-medium whitespace-nowrap"
+                                >
+                                    Sale ID
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-4 py-3 font-medium whitespace-nowrap"
+                                >
+                                    Sale date
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-4 py-3 font-medium whitespace-nowrap"
+                                >
+                                    Source
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-4 py-3 text-right font-medium whitespace-nowrap"
+                                >
+                                    Lines
+                                </th>
+                                <th scope="col" className="w-8 px-4 py-3">
+                                    <span className="sr-only">Open</span>
+                                </th>
                             </tr>
                         </thead>
                         <tbody className="divide-y">
                             {sales.data.map((sale) => (
                                 <tr key={sale.id}>
-                                    <td className="p-4">
+                                    <td className="px-4 py-3">
                                         <Link
                                             href={sale.url}
                                             className="font-medium underline-offset-4 hover:underline"
@@ -105,12 +131,24 @@ export default function SalesList({
                                             {sale.external_id}
                                         </Link>
                                     </td>
-                                    <td className="p-4 whitespace-nowrap tabular-nums">
+                                    <td className="px-4 py-3 whitespace-nowrap tabular-nums">
                                         {sale.date}
                                     </td>
-                                    <td className="p-4">{sale.source}</td>
-                                    <td className="p-4 tabular-nums">
+                                    <td className="px-4 py-3">{sale.source}</td>
+                                    <td className="px-4 py-3 text-right tabular-nums">
                                         {sale.line_count}
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                        <Link
+                                            href={sale.url}
+                                            aria-label={`Inspect sale ${sale.external_id}`}
+                                            className="inline-flex text-muted-foreground hover:text-foreground"
+                                        >
+                                            <ChevronRight
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                        </Link>
                                     </td>
                                 </tr>
                             ))}

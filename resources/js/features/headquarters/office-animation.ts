@@ -34,7 +34,7 @@ const actions: Partial<Record<ActivityName, readonly [Pose, Pose]>> = {
     eat: ['sit', 'eat'],
     read: ['read', 'look'],
     play: ['game', 'reach'],
-    console: ['sit', 'game'],
+    console: ['game', 'reach'],
     pool: ['think', 'game'],
     chess: ['think', 'reach'],
     tv: ['sit', 'listen'],

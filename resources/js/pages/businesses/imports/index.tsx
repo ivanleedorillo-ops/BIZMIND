@@ -1,15 +1,24 @@
 import { Link, useForm } from '@inertiajs/react';
-import { Download, FileSpreadsheet } from 'lucide-react';
+import {
+    ChevronRight,
+    Download,
+    FileSpreadsheet,
+    Upload,
+    X,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { DragEvent, FormEvent } from 'react';
 import BusinessPagination from '@/components/businesses/business-pagination';
 import type { Paginated } from '@/components/businesses/business-pagination';
 import DataPage from '@/components/businesses/data-page';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { EmptyState } from '@/components/ui/empty-state';
 import { salesFileAccept, salesFileError } from '@/lib/sales-files';
+import { cn } from '@/lib/utils';
 
 type ImportRow = {
     id: number;
@@ -31,6 +40,12 @@ type Props = {
     imports: Paginated<ImportRow>;
 };
 
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+}
+
 export default function Imports({
     business,
     uploadUrl,
@@ -47,12 +62,24 @@ export default function Imports({
         skip_rows: '0',
         has_header: true,
     });
-    const selectClass =
-        'h-9 w-full rounded-md border border-input bg-background px-3 text-sm';
     const picker = useRef<HTMLInputElement>(null);
     const [loadingSample, setLoadingSample] = useState(false);
     const [sampleSelected, setSampleSelected] = useState(false);
+    const [dragging, setDragging] = useState(false);
     const maxMebibytes = (maxKilobytes / 1024).toLocaleString();
+
+    function applyFile(file: File | null) {
+        upload.clearErrors('file');
+        setSampleSelected(false);
+        const message = file ? salesFileError(file, maxKilobytes) : undefined;
+        if (message) {
+            if (picker.current) picker.current.value = '';
+            upload.setData('file', null);
+            upload.setError('file', message);
+            return;
+        }
+        upload.setData('file', file);
+    }
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -97,6 +124,19 @@ export default function Imports({
         } finally {
             setLoadingSample(false);
         }
+    }
+
+    function onDrop(event: DragEvent<HTMLDivElement>) {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        setDragging(false);
+        const files = event.dataTransfer.files;
+        if (!files.length) return;
+        if (files.length > 1) {
+            upload.setError('file', 'Choose one file at a time.');
+            return;
+        }
+        applyFile(files[0]);
     }
 
     return (
@@ -151,7 +191,7 @@ export default function Imports({
                             <label className="space-y-1">
                                 Separator
                                 <select
-                                    className={selectClass}
+                                    className="pixel-select"
                                     value={upload.data.delimiter}
                                     onChange={(event) =>
                                         upload.setData(
@@ -172,7 +212,7 @@ export default function Imports({
                             <label className="space-y-1">
                                 Text encoding
                                 <select
-                                    className={selectClass}
+                                    className="pixel-select"
                                     value={upload.data.encoding}
                                     onChange={(event) =>
                                         upload.setData(
@@ -211,6 +251,7 @@ export default function Imports({
                             <label className="flex items-center gap-2 sm:col-span-3">
                                 <input
                                     type="checkbox"
+                                    className="accent-primary"
                                     checked={upload.data.has_header}
                                     onChange={(event) =>
                                         upload.setData(
@@ -231,61 +272,100 @@ export default function Imports({
                             }
                         />
                     </details>
-                    <div className="flex flex-wrap gap-3">
-                        <Input
-                            ref={picker}
-                            id="sales-file"
-                            type="file"
-                            accept={salesFileAccept}
-                            required={!upload.data.file}
-                            disabled={loadingSample || upload.processing}
-                            aria-invalid={!!upload.errors.file}
-                            aria-describedby="csv-limits csv-error"
-                            className="w-full max-w-sm"
-                            onChange={(event) => {
-                                upload.clearErrors('file');
-                                setSampleSelected(false);
-                                const file = event.target.files?.[0] ?? null;
-                                const message = file
-                                    ? salesFileError(file, maxKilobytes)
-                                    : undefined;
-                                if (message) {
-                                    event.target.value = '';
-                                    upload.setData('file', null);
-                                    upload.setError('file', message);
-                                    return;
-                                }
-                                upload.setData('file', file);
-                            }}
-                        />
-                        <Button
-                            type="submit"
-                            disabled={
-                                loadingSample ||
-                                upload.processing ||
-                                !upload.data.file
+                    <div
+                        onDragOver={(event) => {
+                            if (event.dataTransfer.types.includes('Files')) {
+                                event.preventDefault();
+                                setDragging(true);
                             }
-                        >
-                            <FileSpreadsheet aria-hidden="true" />{' '}
-                            {upload.processing
-                                ? upload.progress?.percentage === 100
-                                    ? 'Inspecting file'
-                                    : 'Uploading ' +
-                                      (upload.progress?.percentage ?? 0) +
-                                      '%'
-                                : 'Upload for preview'}
-                        </Button>
-                        {sampleUrl && (
-                            <Button
-                                type="button"
-                                variant="outline"
+                        }}
+                        onDragLeave={() => setDragging(false)}
+                        onDrop={onDrop}
+                        className={cn(
+                            'rounded-md border border-dashed p-4 transition-colors',
+                            dragging
+                                ? 'border-primary bg-accent/60'
+                                : 'border-border bg-muted/25',
+                        )}
+                    >
+                        <div className="flex flex-wrap items-center gap-3">
+                            <Upload
+                                aria-hidden="true"
+                                className="size-5 shrink-0 text-muted-foreground"
+                            />
+                            <Input
+                                ref={picker}
+                                id="sales-file"
+                                type="file"
+                                accept={salesFileAccept}
+                                required={!upload.data.file}
                                 disabled={loadingSample || upload.processing}
-                                onClick={() => void useSample()}
+                                aria-invalid={!!upload.errors.file}
+                                aria-describedby="csv-limits csv-error"
+                                className="w-full max-w-sm bg-background"
+                                onChange={(event) => {
+                                    applyFile(event.target.files?.[0] ?? null);
+                                }}
+                            />
+                            <Button
+                                type="submit"
+                                disabled={
+                                    loadingSample ||
+                                    upload.processing ||
+                                    !upload.data.file
+                                }
                             >
-                                {loadingSample
-                                    ? 'Loading sample…'
-                                    : 'Use sample CSV'}
+                                <FileSpreadsheet aria-hidden="true" />{' '}
+                                {upload.processing
+                                    ? upload.progress?.percentage === 100
+                                        ? 'Inspecting file'
+                                        : 'Uploading ' +
+                                          (upload.progress?.percentage ?? 0) +
+                                          '%'
+                                    : 'Upload for preview'}
                             </Button>
+                            {sampleUrl && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={
+                                        loadingSample || upload.processing
+                                    }
+                                    onClick={() => void useSample()}
+                                >
+                                    {loadingSample
+                                        ? 'Loading sample…'
+                                        : 'Use sample CSV'}
+                                </Button>
+                            )}
+                        </div>
+                        {upload.data.file && (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border bg-card px-3 py-2 text-xs">
+                                <span className="font-medium break-all">
+                                    {upload.data.file.name}{' '}
+                                    <span className="font-normal text-muted-foreground tabular-nums">
+                                        ({formatFileSize(upload.data.file.size)}
+                                        )
+                                    </span>
+                                </span>
+                                <button
+                                    type="button"
+                                    aria-label="Clear selected file"
+                                    onClick={() => {
+                                        if (picker.current)
+                                            picker.current.value = '';
+                                        upload.setData('file', null);
+                                        setSampleSelected(false);
+                                    }}
+                                    className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                                >
+                                    <X
+                                        aria-hidden="true"
+                                        className="size-3.5"
+                                    />
+                                    Clear
+                                </button>
+                            </div>
                         )}
                     </div>
                     {sampleSelected && (
@@ -305,19 +385,17 @@ export default function Imports({
             )}
             <section className="space-y-3" aria-labelledby="import-history">
                 <h2 id="import-history" className="text-lg font-semibold">
-                    Import history
+                    Import history 392:{' '}
                 </h2>
                 {imports.data.length === 0 ? (
-                    <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-                        No imports to display yet.
-                    </p>
+                    <EmptyState variant="no-data" />
                 ) : (
                     <ul className="pixel-panel divide-y">
                         {imports.data.map((item) => (
                             <li key={item.id}>
                                 <Link
                                     href={item.url}
-                                    className="flex flex-wrap items-center justify-between gap-3 p-4 hover:bg-muted/60 focus-visible:outline-2"
+                                    className="flex flex-wrap items-center justify-between gap-3 p-4 transition-colors hover:bg-accent/60 focus-visible:outline-2"
                                 >
                                     <div className="min-w-0">
                                         <span className="block font-medium break-words">
@@ -332,13 +410,19 @@ export default function Imports({
                                     </div>
                                     <div className="flex items-center gap-3 text-xs">
                                         {item.status === 'committed' && (
-                                            <span>
+                                            <span className="text-muted-foreground tabular-nums">
                                                 {item.new_sales ?? 0} new sales
                                             </span>
                                         )}
-                                        <span className="rounded-md border px-2 py-1 capitalize">
-                                            {item.status}
-                                        </span>
+                                        <StatusBadge
+                                            label={item.status}
+                                            status={item.status}
+                                            dot
+                                        />
+                                        <ChevronRight
+                                            aria-hidden="true"
+                                            className="size-4 text-muted-foreground"
+                                        />
                                     </div>
                                 </Link>
                             </li>

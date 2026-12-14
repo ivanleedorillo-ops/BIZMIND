@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Business;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -35,14 +37,40 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+        $officeEnabled = config('hq.enabled') === true;
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
-                'canManageAiProviders' => $request->user()?->can('manageAiProviders') ?? false,
+                'user' => $user,
+                'canManageAiProviders' => $user?->can('manageAiProviders') ?? false,
             ],
-            'headquartersEnabled' => config('hq.enabled') === true,
+            'headquartersEnabled' => $officeEnabled,
+            'activeBusinessId' => $request->session()->get('active_business_id'),
+            'navBusinesses' => function () use ($user, $officeEnabled): array {
+                if (! $user instanceof User || ! $user->hasVerifiedEmail()) {
+                    return [];
+                }
+
+                return Business::query()
+                    ->accessibleBy($user)
+                    ->orderBy('name')
+                    ->orderBy('id')
+                    ->limit(30)
+                    ->get(['id', 'name', 'currency_code'])
+                    ->map(fn (Business $business): array => [
+                        'id' => $business->id,
+                        'name' => $business->name,
+                        'currency_code' => $business->currency_code,
+                        'select_url' => route('businesses.select', $business),
+                        'office_url' => $officeEnabled
+                            ? route('businesses.select', ['business' => $business, 'office' => 1])
+                            : null,
+                    ])
+                    ->all();
+            },
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

@@ -1,11 +1,13 @@
 import { Link, useForm, usePage } from '@inertiajs/react';
-import { Check, ClipboardCheck } from 'lucide-react';
+import { Check, ClipboardCheck, TriangleAlert } from 'lucide-react';
 import type { FormEvent } from 'react';
 import DataPage from '@/components/businesses/data-page';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 
 type Sample = {
     row: number;
@@ -62,9 +64,6 @@ type Props = {
     forecastUrl?: string | null;
 };
 
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2';
-
 export default function ImportDetail({
     business,
     importRecord,
@@ -103,6 +102,16 @@ export default function ImportDetail({
     const { errors } = usePage().props;
     const pageError =
         errors.preview ?? errors.file ?? errors.workflow ?? errors.input_import;
+
+    const activeFields = fields.filter(
+        (field) => field.key !== 'line_id' || !preview.data.one_line_per_sale,
+    );
+    const requiredFields = activeFields.filter((field) => field.required);
+    const mappedRequired = requiredFields.filter(
+        (field) =>
+            preview.data.mapping[field.key] !== undefined &&
+            preview.data.mapping[field.key] !== '',
+    ).length;
 
     function runPreview(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -177,33 +186,37 @@ export default function ImportDetail({
                               ? 1
                               : 0;
                         const current = step === index;
+                        const done = index < step;
                         return (
                             <li
                                 key={label}
                                 aria-current={current ? 'step' : undefined}
-                                className={
-                                    'flex items-center gap-2 border-b-2 px-2 py-2 ' +
-                                    (current
+                                className={cn(
+                                    'flex items-center gap-2 rounded-sm border-b-2 px-3 py-2.5',
+                                    current
                                         ? 'border-primary bg-accent text-accent-foreground'
-                                        : 'text-muted-foreground')
-                                }
-                            >
-                                {index < step ? (
-                                    <Check
-                                        aria-hidden="true"
-                                        className="size-3.5 shrink-0"
-                                    />
-                                ) : (
-                                    <span
-                                        aria-hidden="true"
-                                        className={
-                                            'size-1.5 shrink-0 ' +
-                                            (current
-                                                ? 'bg-primary'
-                                                : 'bg-input')
-                                        }
-                                    />
+                                        : done
+                                          ? 'border-emerald-600/50 bg-muted/35 text-foreground'
+                                          : 'border-border bg-muted/20 text-muted-foreground',
                                 )}
+                            >
+                                <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                        'grid size-5 shrink-0 place-items-center rounded-sm font-mono text-[11px]',
+                                        done
+                                            ? 'bg-emerald-600 text-white'
+                                            : current
+                                              ? 'bg-primary text-primary-foreground'
+                                              : 'bg-muted text-muted-foreground',
+                                    )}
+                                >
+                                    {done ? (
+                                        <Check className="size-3" />
+                                    ) : (
+                                        index + 1
+                                    )}
+                                </span>
                                 {label}
                             </li>
                         );
@@ -213,7 +226,7 @@ export default function ImportDetail({
             {pageError && (
                 <div
                     role="alert"
-                    className="rounded-lg border border-destructive/40 p-3"
+                    className="pixel-callout pixel-callout-danger"
                 >
                     <InputError
                         message={
@@ -224,11 +237,14 @@ export default function ImportDetail({
             )}
             {completed && (
                 <div
-                    className="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm"
+                    className="pixel-callout pixel-callout-success flex items-center gap-2 text-sm"
                     role="status"
                 >
-                    <Check aria-hidden="true" className="size-4" /> Import
-                    committed from {importRecord.source}.
+                    <Check
+                        aria-hidden="true"
+                        className="size-4 text-emerald-700 dark:text-emerald-300"
+                    />{' '}
+                    Import committed from {importRecord.source}.
                     {importRecord.revision !== null &&
                         ` Dataset revision ${importRecord.revision}.`}
                 </div>
@@ -239,21 +255,32 @@ export default function ImportDetail({
                     className="pixel-panel space-y-5 p-4 md:p-5"
                     aria-labelledby="mapping-title"
                 >
-                    <div>
-                        <h2
-                            id="mapping-title"
-                            className="text-lg font-semibold"
-                        >
-                            Map CSV columns
-                        </h2>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Check the suggested columns and fill in any missing
-                            fields.
-                            {importRecord.format.encoding &&
-                                ' Detected encoding: ' +
-                                    importRecord.format.encoding +
-                                    '.'}
-                        </p>
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-3">
+                        <div>
+                            <h2
+                                id="mapping-title"
+                                className="text-lg font-semibold"
+                            >
+                                Map CSV columns
+                            </h2>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                Check the suggested columns and fill in any
+                                missing fields.
+                                {importRecord.format.encoding &&
+                                    ' Detected encoding: ' +
+                                        importRecord.format.encoding +
+                                        '.'}
+                            </p>
+                        </div>
+                        <StatusBadge
+                            label={`${mappedRequired} of ${requiredFields.length} required mapped`}
+                            tone={
+                                mappedRequired === requiredFields.length
+                                    ? 'success'
+                                    : 'warning'
+                            }
+                            dot
+                        />
                     </div>
                     <div className="max-w-xs space-y-2">
                         <Label htmlFor="source-system">Sales source name</Label>
@@ -294,7 +321,7 @@ export default function ImportDetail({
                             <label className="space-y-1">
                                 Sale date format
                                 <select
-                                    className={selectClass}
+                                    className="pixel-select"
                                     value={preview.data.date_format}
                                     onChange={(event) =>
                                         preview.setData(
@@ -316,7 +343,7 @@ export default function ImportDetail({
                             <label className="space-y-1">
                                 Decimal mark
                                 <select
-                                    className={selectClass}
+                                    className="pixel-select"
                                     value={preview.data.decimal_mark}
                                     onChange={(event) =>
                                         preview.setData(
@@ -335,6 +362,7 @@ export default function ImportDetail({
                             <label className="flex items-center gap-2 sm:col-span-2">
                                 <input
                                     type="checkbox"
+                                    className="accent-primary"
                                     checked={preview.data.one_line_per_sale}
                                     onChange={(event) =>
                                         preview.setData(
@@ -348,62 +376,62 @@ export default function ImportDetail({
                         </div>
                     </details>
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {fields
-                            .filter(
-                                (field) =>
-                                    field.key !== 'line_id' ||
-                                    !preview.data.one_line_per_sale,
-                            )
-                            .map((field) => (
-                                <div className="space-y-2" key={field.key}>
+                        {activeFields.map((field) => (
+                            <div
+                                className="space-y-2 rounded-sm border bg-muted/20 p-3"
+                                key={field.key}
+                            >
+                                <div className="flex items-center justify-between gap-2">
                                     <Label htmlFor={`column-${field.key}`}>
                                         {field.label}
-                                        {!field.required && (
-                                            <span className="text-xs font-normal text-muted-foreground">
-                                                Optional
-                                            </span>
-                                        )}
                                     </Label>
-                                    <select
-                                        id={`column-${field.key}`}
-                                        className={selectClass}
-                                        required={field.required}
-                                        value={
-                                            preview.data.mapping[field.key] ??
-                                            ''
-                                        }
-                                        onChange={(event) =>
-                                            preview.setData('mapping', {
-                                                ...preview.data.mapping,
-                                                [field.key]: event.target.value,
-                                            })
-                                        }
-                                    >
-                                        <option value="">
-                                            {field.required
-                                                ? 'Choose a column'
-                                                : 'Unmapped'}
-                                        </option>
-                                        {importRecord.headers.map(
-                                            (header, index) => (
-                                                <option
-                                                    value={index}
-                                                    key={header}
-                                                >
-                                                    {header}
-                                                </option>
-                                            ),
+                                    <span
+                                        className={cn(
+                                            'rounded-sm px-1.5 py-0.5 text-[10px] font-medium uppercase',
+                                            field.required
+                                                ? 'bg-primary/12 text-primary'
+                                                : 'bg-muted text-muted-foreground',
                                         )}
-                                    </select>
-                                    <InputError
-                                        message={
-                                            preview.errors[
-                                                `mapping.${field.key}`
-                                            ]
-                                        }
-                                    />
+                                    >
+                                        {field.required
+                                            ? 'Required'
+                                            : 'Optional'}
+                                    </span>
                                 </div>
-                            ))}
+                                <select
+                                    id={`column-${field.key}`}
+                                    className="pixel-select"
+                                    required={field.required}
+                                    value={
+                                        preview.data.mapping[field.key] ?? ''
+                                    }
+                                    onChange={(event) =>
+                                        preview.setData('mapping', {
+                                            ...preview.data.mapping,
+                                            [field.key]: event.target.value,
+                                        })
+                                    }
+                                >
+                                    <option value="">
+                                        {field.required
+                                            ? 'Choose a column'
+                                            : 'Unmapped'}
+                                    </option>
+                                    {importRecord.headers.map(
+                                        (header, index) => (
+                                            <option value={index} key={header}>
+                                                {header}
+                                            </option>
+                                        ),
+                                    )}
+                                </select>
+                                <InputError
+                                    message={
+                                        preview.errors[`mapping.${field.key}`]
+                                    }
+                                />
+                            </div>
+                        ))}
                     </div>
                     <InputError message={preview.errors.mapping} />
                     <label className="flex items-start gap-2 text-sm">
@@ -532,7 +560,10 @@ export default function ImportDetail({
                         Data quality report
                     </h2>
                     {previewStale && (
-                        <p role="status" className="text-sm text-destructive">
+                        <p
+                            role="status"
+                            className="pixel-callout pixel-callout-danger text-sm text-destructive"
+                        >
                             Business data changed. Run a new preview to confirm
                             this file.
                         </p>
@@ -540,14 +571,21 @@ export default function ImportDetail({
                     {preview.isDirty && previewUrl && (
                         <p
                             role="status"
-                            className="text-sm text-muted-foreground"
+                            className="pixel-callout pixel-callout-warning text-sm"
                         >
                             Run a fresh preview to use the changed mapping or
                             settings.
                         </p>
                     )}
                     {report.error_count > 0 && (
-                        <p role="alert" className="text-sm text-destructive">
+                        <p
+                            role="alert"
+                            className="pixel-callout pixel-callout-danger flex items-center gap-2 text-sm text-destructive"
+                        >
+                            <TriangleAlert
+                                aria-hidden="true"
+                                className="size-4 shrink-0"
+                            />
                             Fix the issues and upload a corrected file, or
                             adjust the mapping and preview again.
                         </p>
@@ -555,7 +593,12 @@ export default function ImportDetail({
                     {commitUrl && (
                         <form
                             onSubmit={commitFile}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-sm border bg-accent p-3 text-accent-foreground"
+                            className={cn(
+                                'pixel-callout flex flex-wrap items-center justify-between gap-3',
+                                preview.isDirty
+                                    ? 'pixel-callout-warning'
+                                    : 'pixel-callout-success',
+                            )}
                         >
                             <div>
                                 <p className="text-sm font-semibold">
@@ -588,19 +631,49 @@ export default function ImportDetail({
                     )}
                     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                         {[
-                            [report.rows, 'CSV rows'],
-                            [report.new_sales, 'New sales'],
-                            [report.new_lines, 'New sale lines'],
-                            [report.duplicate_sales, 'Existing sales skipped'],
-                            [report.duplicate_lines, 'Existing lines skipped'],
-                            [report.repeated_rows, 'Repeated CSV rows skipped'],
-                            [report.error_count, 'Issues'],
-                        ].map(([count, label]) => (
-                            <div key={label} className="rounded-lg border p-3">
-                                <dt className="text-muted-foreground">
+                            { count: report.rows, label: 'CSV rows' },
+                            {
+                                count: report.new_sales,
+                                label: 'New sales',
+                                highlight: report.new_sales > 0,
+                            },
+                            {
+                                count: report.new_lines,
+                                label: 'New sale lines',
+                            },
+                            {
+                                count: report.duplicate_sales,
+                                label: 'Existing sales skipped',
+                            },
+                            {
+                                count: report.duplicate_lines,
+                                label: 'Existing lines skipped',
+                            },
+                            {
+                                count: report.repeated_rows,
+                                label: 'Repeated CSV rows skipped',
+                            },
+                            {
+                                count: report.error_count,
+                                label: 'Issues',
+                                danger: report.error_count > 0,
+                            },
+                        ].map(({ count, label, highlight, danger }) => (
+                            <div
+                                key={label}
+                                className={cn(
+                                    'rounded-md border p-3',
+                                    danger
+                                        ? 'border-destructive/50 bg-destructive/10 text-destructive'
+                                        : highlight
+                                          ? 'border-emerald-600/30 bg-emerald-500/8'
+                                          : 'bg-muted/20',
+                                )}
+                            >
+                                <dt className="text-xs text-muted-foreground">
                                     {label}
                                 </dt>
-                                <dd className="text-xl font-semibold tabular-nums">
+                                <dd className="mt-1 text-xl font-semibold tabular-nums">
                                     {count}
                                 </dd>
                             </div>
@@ -615,12 +688,12 @@ export default function ImportDetail({
                                 {report.errors.map((issue, index) => (
                                     <li
                                         key={`${issue.row}-${index}`}
-                                        className="p-3"
+                                        className="flex items-start gap-2.5 p-3"
                                     >
-                                        <span className="font-medium">
+                                        <span className="rounded-sm bg-destructive/15 px-1.5 py-0.5 font-mono text-xs font-medium text-destructive">
                                             Row {issue.row}
-                                        </span>{' '}
-                                        · {issue.message}
+                                        </span>
+                                        <span>{issue.message}</span>
                                     </li>
                                 ))}
                             </ul>
@@ -669,7 +742,9 @@ export default function ImportDetail({
                                             <td className="p-3">
                                                 {line.sale_id}
                                             </td>
-                                            <td className="p-3">{line.sku}</td>
+                                            <td className="p-3 font-mono text-xs">
+                                                {line.sku}
+                                            </td>
                                             <td className="p-3">
                                                 {line.quantity}
                                             </td>

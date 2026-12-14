@@ -8,7 +8,7 @@ import {
     PointElement,
     Tooltip,
 } from 'chart.js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { money } from '@/lib/sales-display';
 
 Chart.register(
@@ -48,6 +48,23 @@ export default function ForecastChart({
     recorded?: boolean;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
+    const [dark, setDark] = useState(() =>
+        typeof document !== 'undefined'
+            ? document.documentElement.classList.contains('dark')
+            : false,
+    );
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const observer = new MutationObserver(() => {
+            setDark(root.classList.contains('dark'));
+        });
+        observer.observe(root, {
+            attributes: true,
+            attributeFilter: ['class'],
+        });
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         const element = canvas.current;
@@ -58,6 +75,14 @@ export default function ForecastChart({
             styles.getPropertyValue('--muted-foreground').trim() || '#566059';
         const gridColor =
             styles.getPropertyValue('--border').trim() || '#dbe2db';
+        const actualColor =
+            styles.getPropertyValue('--chart-1').trim() || '#39917a';
+        const forecastColor =
+            styles.getPropertyValue('--chart-2').trim() || '#597cdd';
+        const rangeFill = dark ? '#92b1ff2e' : '#597cdd30';
+        const tooltipBg = dark ? '#101e1b' : '#162923';
+        const tooltipBorder = dark ? '#38554a' : '#283f35';
+
         const values = (field: keyof Omit<ForecastPoint, 'week'>) =>
             points.map((point) =>
                 point[field] === null ? null : Number(point[field]),
@@ -72,15 +97,17 @@ export default function ForecastChart({
                     {
                         label: recorded ? 'Recorded revenue' : 'Actual revenue',
                         data: values('actual'),
-                        borderColor: '#39917a',
-                        backgroundColor: '#39917a',
+                        borderColor: actualColor,
+                        backgroundColor: actualColor,
+                        tension: 0.15,
                     },
                     {
                         label: 'Forecast',
                         data: values('forecast'),
-                        borderColor: '#597cdd',
-                        backgroundColor: '#597cdd',
+                        borderColor: forecastColor,
+                        backgroundColor: forecastColor,
                         borderDash: [6, 4],
+                        tension: 0.15,
                     },
                     ...(hasRange
                         ? [
@@ -96,7 +123,7 @@ export default function ForecastChart({
                                   borderWidth: 0,
                                   pointRadius: 0,
                                   fill: '-1',
-                                  backgroundColor: '#597cdd30',
+                                  backgroundColor: rangeFill,
                               },
                           ]
                         : []),
@@ -128,6 +155,11 @@ export default function ForecastChart({
                 },
                 plugins: {
                     tooltip: {
+                        backgroundColor: tooltipBg,
+                        borderColor: tooltipBorder,
+                        borderWidth: 1,
+                        padding: 10,
+                        cornerRadius: 4,
                         filter: (item) => item.datasetIndex < 2,
                         callbacks: {
                             title: ([item]) =>
@@ -151,7 +183,7 @@ export default function ForecastChart({
         });
 
         return () => chart.destroy();
-    }, [currency, hasRange, points, recorded]);
+    }, [currency, dark, hasRange, points, recorded]);
 
     return (
         <div className="relative h-56 w-full sm:h-72">

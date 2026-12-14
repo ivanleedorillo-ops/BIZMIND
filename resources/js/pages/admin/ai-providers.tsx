@@ -30,6 +30,7 @@ type Props = {
     credential: { last_four: string; rotated_at: string } | null;
     canChangeCredential: boolean;
     liveAllowed: boolean;
+    restrictedToSynthetic?: boolean;
     canDiagnose: boolean;
     usage: {
         attempts: number;
@@ -53,7 +54,7 @@ const limitLabels: Record<Limit, string> = {
     platform_month: 'Platform monthly',
 };
 const panel = 'space-y-4 pixel-panel p-4 md:p-5';
-const selectClass = 'h-9 w-full rounded-md border bg-background px-3 text-sm';
+const selectClass = 'pixel-select';
 const usd = (micro: number) => `USD ${(micro / 1000000).toFixed(6)}`;
 
 function NumberField({
@@ -103,6 +104,7 @@ export default function AiProviders({
     credential,
     canChangeCredential,
     liveAllowed,
+    restrictedToSynthetic = false,
     canDiagnose,
     usage,
     urls,
@@ -129,9 +131,51 @@ export default function AiProviders({
     return (
         <DataPage
             title="AI configuration"
-            description="Set the Mode A provider and model for future analyses. Live access is limited to the approved synthetic business."
+            description={
+                restrictedToSynthetic
+                    ? 'Set the Mode A provider and model for future analyses. Live access is currently restricted to the configured synthetic business ID.'
+                    : 'Set the Mode A provider and model for future analyses. When live requests are enabled, authorized businesses can run OpenAI analysis on committed CSV datasets.'
+            }
             back={{ href: '/dashboard', label: 'Overview' }}
         >
+            <dl className="grid gap-3 sm:grid-cols-4">
+                <div className="pixel-panel space-y-1 p-3.5">
+                    <dt className="text-xs text-muted-foreground">
+                        Mode A default
+                    </dt>
+                    <dd className="font-semibold">
+                        {settings.enabled && settings.mode_a_default
+                            ? 'OpenAI'
+                            : 'Mock provider'}
+                    </dd>
+                </div>
+                <div className="pixel-panel space-y-1 p-3.5">
+                    <dt className="text-xs text-muted-foreground">
+                        Selected model
+                    </dt>
+                    <dd className="font-mono text-sm font-semibold">
+                        {models[settings.model]?.label ?? settings.model}
+                    </dd>
+                </div>
+                <div className="pixel-panel space-y-1 p-3.5">
+                    <dt className="text-xs text-muted-foreground">
+                        Stored key
+                    </dt>
+                    <dd className="font-mono text-sm font-semibold">
+                        {credential
+                            ? `•••• ${credential.last_four}`
+                            : 'Not configured'}
+                    </dd>
+                </div>
+                <div className="pixel-panel space-y-1 p-3.5">
+                    <dt className="text-xs text-muted-foreground">
+                        Live requests
+                    </dt>
+                    <dd className="font-semibold">
+                        {liveAllowed ? 'Enabled' : 'Disabled'}
+                    </dd>
+                </div>
+            </dl>
             <div className="grid items-start gap-4 lg:grid-cols-[1.3fr_1fr]">
                 <form
                     aria-labelledby="openai-settings"

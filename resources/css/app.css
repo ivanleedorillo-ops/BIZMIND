@@ -284,11 +284,107 @@
     .data-ledger tbody tr:hover {
         background-color: var(--accent);
     }
+
+    .pixel-select {
+        height: 2.25rem;
+        width: 100%;
+        border-radius: var(--radius);
+        border: 1px solid var(--input);
+        background-color: var(--background);
+        color: var(--foreground);
+        padding-inline: 0.75rem;
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+        box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+        transition:
+            border-color 150ms ease,
+            box-shadow 150ms ease;
+    }
+
+    .pixel-select:focus-visible {
+        outline: none;
+        border-color: var(--ring);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
+    }
+
+    .pixel-select:disabled {
+        cursor: not-allowed;
+        opacity: 0.5;
+    }
+
+    .pixel-callout {
+        border: 1px solid var(--border);
+        border-left-width: 4px;
+        border-radius: var(--radius);
+        background-color: var(--card);
+        padding: 0.875rem 1rem;
+    }
+
+    .pixel-callout-info {
+        border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+        border-left-color: var(--primary);
+        background-color: color-mix(in srgb, var(--accent) 55%, var(--card));
+    }
+
+    .pixel-callout-success {
+        border-color: rgb(16 185 129 / 0.35);
+        border-left-color: rgb(5 150 105);
+        background-color: rgb(16 185 129 / 0.08);
+    }
+
+    .pixel-callout-warning {
+        border-color: rgb(217 119 6 / 0.45);
+        border-left-color: rgb(217 119 6);
+        background-color: rgb(245 158 11 / 0.1);
+    }
+
+    .pixel-callout-danger {
+        border-color: color-mix(in srgb, var(--destructive) 45%, transparent);
+        border-left-color: var(--destructive);
+        background-color: color-mix(
+            in srgb,
+            var(--destructive) 8%,
+            transparent
+        );
+    }
+
+    .hq-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--border) 85%, transparent)
+            transparent;
+    }
+
+    .pixel-skeleton {
+        border-radius: var(--radius);
+        background-color: var(--muted);
+        animation: pixel-pulse 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    @keyframes pixel-pulse {
+        0%,
+        100% {
+            opacity: 1;
+        }
+        50% {
+            opacity: 0.55;
+        }
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
     [data-slot='button'],
-    [data-slot='sidebar-menu-button'] {
+    [data-slot='sidebar-menu-button'],
+    .pixel-select {
         transition: none;
+    }
+
+    .hq-scroll {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--border) 85%, transparent)
+            transparent;
+    }
+
+    .pixel-skeleton {
+        animation: none;
     }
 }

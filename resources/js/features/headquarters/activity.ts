@@ -1,14 +1,18 @@
 export type RoleCode = 'A01' | 'A02' | 'A03' | 'A04' | 'A05';
 
 export type Activity = {
+    workflow_id?: number;
     sequence: number;
     type: string;
     status: string;
+    stage?: string;
+    description?: string;
     role: string | null;
     role_code: RoleCode | null;
     task_id: number | null;
     code: string | null;
     at: string;
+    at_ms?: number;
 };
 
 export type Task = {
@@ -18,10 +22,20 @@ export type Task = {
     revision: number;
     attempts: number;
     code: string | null;
+    started_at_ms?: number | null;
+    completed_at_ms?: number | null;
+    request_id?: string | null;
 };
 
 export type Snapshot = {
+    workflow_id?: number;
     status: string;
+    provider?: 'mock' | 'openai';
+    model?: string;
+    queue_driver?: string;
+    started_at_ms?: number | null;
+    finished_at_ms?: number | null;
+    server_time_ms?: number;
     channel: string | null;
     tasks: Task[];
     usage: {
@@ -104,18 +118,74 @@ export function stateLabel(state: State): string {
 }
 
 const workLabels: Record<RoleCode, string> = {
-    A01: 'Preparing data and forecast',
-    A02: 'Analyzing sales and financial evidence',
-    A03: 'Reviewing marketing opportunities',
-    A04: 'Verifying findings and evidence',
-    A05: 'Preparing strategic recommendations',
+    A01: 'Profiling CSV, metrics & forecast',
+    A02: 'Analyzing sales & financial trends',
+    A03: 'Evaluating marketing opportunities',
+    A04: 'Reviewing analyst findings',
+    A05: 'Drafting executive strategic plan',
 };
 
-export function taskLabel(role: RoleCode, state: State, code?: string | null) {
-    if (state === 'idle') return 'Waiting for a task';
-    if (state === 'meeting')
-        return role === 'A04' ? workLabels[role] : 'Analyst review participant';
-    if (state === 'working') return workLabels[role];
+const openAiWorkLabels: Record<Exclude<RoleCode, 'A01'>, string> = {
+    A02: 'Analyzing sales · waiting for AI',
+    A03: 'Evaluating marketing · waiting for AI',
+    A04: 'Reviewing findings · waiting for AI',
+    A05: 'Drafting plan · waiting for AI',
+};
+
+const ACTIVE_STATUSES = new Set(['queued', 'running', 'waiting', 'reviewing']);
+
+export function waitingDependency(
+    role: RoleCode,
+    snapshot: Snapshot | null,
+): string | null {
+    if (!snapshot || !ACTIVE_STATUSES.has(snapshot.status)) return null;
+    if (agentState(role, snapshot) !== 'idle') return null;
+
+    const dataState = agentState('A01', snapshot);
+    const salesState = agentState('A02', snapshot);
+    const marketingState = agentState('A03', snapshot);
+    const reviewState = agentState('A04', snapshot);
+
+    if (role === 'A02' || role === 'A03') {
+        return dataState !== 'complete' ? 'Waiting on Mira (Data)' : null;
+    }
+    if (role === 'A04') {
+        if (dataState !== 'complete') return 'Waiting on Data & Analysts';
+        if (salesState !== 'complete' && marketingState !== 'complete')
+            return 'Waiting on Jon & Lina';
+        if (salesState !== 'complete') return 'Waiting on Jon (Sales)';
+        if (marketingState !== 'complete') return 'Waiting on Lina (Marketing)';
+        return null;
+    }
+    if (role === 'A05') {
+        if (dataState !== 'complete') return 'Waiting on Data & Review';
+        if (reviewState !== 'complete') return 'Waiting on Amara (Review)';
+    }
+    return null;
+}
+
+export function taskLabel(
+    role: RoleCode,
+    state: State,
+    code?: string | null,
+    provider?: 'mock' | 'openai',
+    dependency?: string | null,
+) {
+    if (state === 'idle') return dependency ?? 'Waiting for a task';
+    if (state === 'meeting') {
+        if (role === 'A04') {
+            return provider === 'openai'
+                ? openAiWorkLabels.A04
+                : workLabels.A04;
+        }
+        return 'Analyst review participant';
+    }
+    if (state === 'working') {
+        if (role !== 'A01' && provider === 'openai') {
+            return openAiWorkLabels[role];
+        }
+        return workLabels[role];
+    }
     if (state === 'waiting' && code === 'rate_limited')
         return 'API rate limit · waiting to retry';
     if (state === 'error' && code === 'provider_quota')

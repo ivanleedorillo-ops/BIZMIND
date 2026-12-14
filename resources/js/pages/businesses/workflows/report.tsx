@@ -1,6 +1,14 @@
 import { Link } from '@inertiajs/react';
-import { Printer } from 'lucide-react';
+import {
+    CheckCircle2,
+    Clock,
+    Compass,
+    Printer,
+    ShieldCheck,
+    UserCheck,
+} from 'lucide-react';
 import DataPage from '@/components/businesses/data-page';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { exactDecimal, money } from '@/lib/sales-display';
 import { workflowTime } from '@/lib/workflow-display';
@@ -87,7 +95,7 @@ type ReportContext = {
     };
 };
 
-const panel = 'space-y-3 rounded-xl border bg-card p-4 md:p-5';
+const panel = 'space-y-4 pixel-panel p-4 md:p-5';
 const decimal = (value: string | null, suffix = '') =>
     value === null ? 'Unavailable' : exactDecimal(value) + suffix;
 const findings: Record<string, string> = {
@@ -104,6 +112,13 @@ function evidenceValue(item: Evidence): string {
     return item.value === null
         ? 'Unavailable'
         : `${exactDecimal(String(item.value))} ${item.unit}`;
+}
+
+function priorityTone(priority: string) {
+    const p = priority.toLowerCase();
+    if (p === 'high' || p === 'critical') return 'warning' as const;
+    if (p === 'low') return 'neutral' as const;
+    return 'info' as const;
 }
 
 export default function StrategicPlan({
@@ -166,12 +181,12 @@ export default function StrategicPlan({
             >
                 {latestRevision !== undefined &&
                     latestRevision > workflow.revision && (
-                        <aside className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-600/50 bg-amber-500/10 p-4 text-sm">
+                        <aside className="pixel-callout pixel-callout-warning flex flex-wrap items-center justify-between gap-3 text-sm">
                             <div>
                                 <p className="font-semibold">
                                     A newer dataset revision is available
                                 </p>
-                                <p>
+                                <p className="text-muted-foreground">
                                     This plan uses revision {workflow.revision}.
                                     The business is now on revision{' '}
                                     {latestRevision}.
@@ -192,59 +207,84 @@ export default function StrategicPlan({
                         </aside>
                     )}
                 <section className={panel} aria-labelledby="executive-summary">
-                    <h2
-                        className="text-lg font-semibold"
-                        id="executive-summary"
-                    >
-                        Executive summary
-                    </h2>
-                    <p className="text-sm">{report.summary}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                        <h2
+                            className="text-lg font-semibold"
+                            id="executive-summary"
+                        >
+                            Executive summary
+                        </h2>
+                        <span className="font-mono text-xs text-muted-foreground">
+                            Analysis #{workflow.id} · {workflow.model} ·{' '}
+                            {context.from} to {context.to} ({context.timezone})
+                        </span>
+                    </div>
+                    <p className="text-sm leading-relaxed">{report.summary}</p>
                     {report.readiness && (
-                        <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
-                            <h3 className="font-semibold">
+                        <div className="space-y-2.5 rounded-md border bg-muted/35 p-4 text-sm">
+                            <h3 className="flex items-center gap-2 font-semibold">
+                                <ShieldCheck
+                                    aria-hidden="true"
+                                    className="size-4 text-primary"
+                                />
                                 {report.readiness.title}
                             </h3>
                             {report.readiness.checks.length > 0 && (
-                                <ul className="list-disc space-y-2 pl-5">
+                                <ul className="space-y-1.5 pl-1">
                                     {report.readiness.checks.map((check) => (
-                                        <li key={check}>{check}</li>
+                                        <li
+                                            key={check}
+                                            className="flex items-start gap-2"
+                                        >
+                                            <CheckCircle2
+                                                aria-hidden="true"
+                                                className="mt-0.5 size-4 shrink-0 text-primary"
+                                            />
+                                            <span>{check}</span>
+                                        </li>
                                     ))}
                                 </ul>
                             )}
                             {report.actions[0]?.id && (
-                                <a
-                                    href={'#action-' + report.actions[0].id}
-                                    className="inline-block font-medium underline underline-offset-4"
+                                <div
+                                    className="border-t pt-2"
                                     data-print-hidden
                                 >
-                                    First action{' '}
-                                    <span className="font-normal">
-                                        {report.actions[0].action}
-                                    </span>
-                                </a>
+                                    <a
+                                        href={'#action-' + report.actions[0].id}
+                                        className="inline-flex items-center gap-1.5 font-medium text-primary underline underline-offset-4"
+                                    >
+                                        First action:{' '}
+                                        <span className="font-normal text-foreground">
+                                            {report.actions[0].action}
+                                        </span>
+                                    </a>
+                                </div>
                             )}
                         </div>
                     )}
-                    <p className="text-sm text-muted-foreground">
-                        Analysis #{workflow.id} · {workflow.model} ·{' '}
-                        {context.from} to {context.to} ({context.timezone})
-                    </p>
                 </section>
                 <Performance context={context} />
                 <section className={panel} aria-labelledby="strategic-actions">
-                    <h2
-                        id="strategic-actions"
-                        className="text-lg font-semibold"
-                    >
-                        Prioritized actions
-                    </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                        <h2
+                            id="strategic-actions"
+                            className="text-lg font-semibold"
+                        >
+                            Prioritized actions
+                        </h2>
+                        <span className="font-mono text-xs text-muted-foreground">
+                            {report.actions.length}{' '}
+                            {report.actions.length === 1 ? 'action' : 'actions'}
+                        </span>
+                    </div>
                     {report.actions.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
                             No recommendations passed review.
                         </p>
                     ) : (
-                        <ol className="space-y-3">
-                            {report.actions.map((action) => (
+                        <ol className="space-y-4">
+                            {report.actions.map((action, index) => (
                                 <li
                                     key={action.id ?? action.action}
                                     id={
@@ -253,35 +293,65 @@ export default function StrategicPlan({
                                             : undefined
                                     }
                                     data-print-action
-                                    className="scroll-mt-5 space-y-3 rounded-md border p-4 md:p-5"
+                                    className="scroll-mt-5 space-y-3 rounded-md border bg-card p-4 md:p-5"
                                 >
-                                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                        <h3 className="font-medium">
-                                            {action.action}
-                                        </h3>
-                                        <span className="text-xs text-muted-foreground">
-                                            {action.stage ??
-                                                action.priority +
-                                                    ' priority'}{' '}
-                                            · {action.effort} effort
+                                    <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-3">
+                                        <div className="flex items-start gap-2.5">
+                                            <span
+                                                aria-hidden="true"
+                                                className="grid size-6 shrink-0 place-items-center rounded-sm bg-primary font-mono text-xs font-semibold text-primary-foreground"
+                                            >
+                                                {index + 1}
+                                            </span>
+                                            <div>
+                                                <h3 className="text-base font-semibold">
+                                                    {action.action}
+                                                </h3>
+                                                <p className="mt-1 text-sm text-muted-foreground">
+                                                    {action.objective}.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <StatusBadge
+                                                label={
+                                                    action.stage ??
+                                                    action.priority +
+                                                        ' priority'
+                                                }
+                                                tone={priorityTone(
+                                                    action.priority,
+                                                )}
+                                            />
+                                            <StatusBadge
+                                                label={`${action.effort} effort`}
+                                                tone="neutral"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                                        {action.owner && (
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <UserCheck
+                                                    aria-hidden="true"
+                                                    className="size-3.5 text-primary"
+                                                />
+                                                <strong className="font-medium text-foreground">
+                                                    Suggested owner:
+                                                </strong>{' '}
+                                                {action.owner}
+                                            </span>
+                                        )}
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <Clock
+                                                aria-hidden="true"
+                                                className="size-3.5 text-primary"
+                                            />
+                                            {action.timeline}
                                         </span>
                                     </div>
-                                    <p className="text-sm">
-                                        {action.objective}.
-                                    </p>
-                                    <p className="text-sm text-muted-foreground">
-                                        {action.owner && (
-                                            <>
-                                                <span className="font-medium text-foreground">
-                                                    Suggested owner
-                                                </span>{' '}
-                                                {action.owner} ·{' '}
-                                            </>
-                                        )}
-                                        {action.timeline}
-                                    </p>
                                     {action.decision && (
-                                        <div className="space-y-1 rounded-sm border bg-muted/35 p-3 text-sm">
+                                        <div className="space-y-1.5 rounded-sm border bg-muted/35 p-3 text-sm">
                                             <p className="font-medium">
                                                 Measured baseline
                                             </p>
@@ -289,7 +359,10 @@ export default function StrategicPlan({
                                                 {action.evidence_ids.map(
                                                     (id) =>
                                                         items[id] && (
-                                                            <li key={id}>
+                                                            <li
+                                                                key={id}
+                                                                className="flex flex-wrap items-baseline justify-between gap-2"
+                                                            >
                                                                 <a
                                                                     href={
                                                                         '#evidence-' +
@@ -303,7 +376,7 @@ export default function StrategicPlan({
                                                                         ].label
                                                                     }
                                                                 </a>
-                                                                <span className="ml-2 text-muted-foreground tabular-nums">
+                                                                <span className="font-mono text-xs text-muted-foreground tabular-nums">
                                                                     {evidenceValue(
                                                                         items[
                                                                             id
@@ -321,29 +394,37 @@ export default function StrategicPlan({
                                             What to do
                                         </p>
                                     )}
-                                    <ol className="list-decimal space-y-1 pl-5 text-sm">
+                                    <ol className="list-decimal space-y-1.5 pl-5 text-sm">
                                         {action.steps.map((step) => (
                                             <li key={step}>{step}</li>
                                         ))}
                                     </ol>
-                                    <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                                    <dl className="grid gap-3 border-t pt-3 text-sm sm:grid-cols-2">
                                         <div>
                                             <dt className="font-medium">
                                                 {action.decision
                                                     ? 'What to measure'
                                                     : 'KPI'}
                                             </dt>
-                                            <dd>{action.kpi}</dd>
+                                            <dd className="mt-0.5 text-muted-foreground">
+                                                {action.kpi}
+                                            </dd>
                                         </div>
                                         <div>
                                             <dt className="font-medium">
                                                 Risk
                                             </dt>
-                                            <dd>{action.risk}</dd>
+                                            <dd className="mt-0.5 text-muted-foreground">
+                                                {action.risk}
+                                            </dd>
                                         </div>
                                         {action.decision && (
-                                            <div className="rounded-sm border bg-accent/45 p-3 sm:col-span-2">
-                                                <dt className="font-semibold">
+                                            <div className="pixel-callout pixel-callout-info sm:col-span-2">
+                                                <dt className="flex items-center gap-1.5 font-semibold">
+                                                    <Compass
+                                                        aria-hidden="true"
+                                                        className="size-4 text-primary"
+                                                    />
                                                     Decision rule
                                                 </dt>
                                                 <dd className="mt-1">
@@ -356,7 +437,9 @@ export default function StrategicPlan({
                                                 <dt className="font-medium">
                                                     Assumption
                                                 </dt>
-                                                <dd>{action.assumption}</dd>
+                                                <dd className="mt-0.5 text-muted-foreground">
+                                                    {action.assumption}
+                                                </dd>
                                             </div>
                                         )}
                                         {action.hypothesis && (
@@ -364,7 +447,9 @@ export default function StrategicPlan({
                                                 <dt className="font-medium">
                                                     Outcome hypothesis
                                                 </dt>
-                                                <dd>{action.hypothesis}</dd>
+                                                <dd className="mt-0.5 text-muted-foreground">
+                                                    {action.hypothesis}
+                                                </dd>
                                             </div>
                                         )}
                                     </dl>
@@ -404,12 +489,12 @@ export default function StrategicPlan({
                         {quality.costed_lines} of {quality.sale_lines} sales
                         lines.
                     </p>
-                    <dl className="divide-y">
+                    <dl className="divide-y rounded-md border px-3">
                         {Object.entries(items).map(([id, item]) => (
                             <div
                                 key={id}
                                 id={`evidence-${id}`}
-                                className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm"
+                                className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
                             >
                                 <dt className="font-medium">
                                     {item.label}
@@ -419,7 +504,7 @@ export default function StrategicPlan({
                                         </span>
                                     )}
                                 </dt>
-                                <dd className="tabular-nums">
+                                <dd className="font-mono text-xs tabular-nums">
                                     {evidenceValue(item)}
                                 </dd>
                             </div>
@@ -514,11 +599,14 @@ function Performance({ context }: { context: ReportContext }) {
                 </h2>
                 <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
                     {measures.map(([label, value]) => (
-                        <div key={label} className="rounded-md border p-3">
+                        <div
+                            key={label}
+                            className="rounded-md border bg-muted/25 p-3"
+                        >
                             <dt className="text-xs text-muted-foreground">
                                 {label}
                             </dt>
-                            <dd className="mt-1 font-semibold tabular-nums">
+                            <dd className="mt-1 text-base font-semibold tabular-nums">
                                 {value}
                             </dd>
                         </div>
@@ -533,8 +621,11 @@ function Performance({ context }: { context: ReportContext }) {
                     Leading products
                 </h2>
                 {context.products.length ? (
-                    <div data-print-scroll className="overflow-x-auto">
-                        <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                    <div
+                        data-print-scroll
+                        className="overflow-x-auto rounded-md border"
+                    >
+                        <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
                             <thead className="bg-muted/60">
                                 <tr>
                                     <th scope="col">Product</th>
@@ -548,7 +639,7 @@ function Performance({ context }: { context: ReportContext }) {
                             </thead>
                             <tbody>
                                 {context.products.map((product) => (
-                                    <tr key={product.id} className="border-b">
+                                    <tr key={product.id} className="border-t">
                                         <th scope="row" className="font-medium">
                                             {product.name}
                                         </th>
@@ -578,8 +669,11 @@ function Performance({ context }: { context: ReportContext }) {
                         <p className="text-sm text-muted-foreground">
                             {forecast.model} · History through {forecast.cutoff}
                         </p>
-                        <div data-print-scroll className="overflow-x-auto">
-                            <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                        <div
+                            data-print-scroll
+                            className="overflow-x-auto rounded-md border"
+                        >
+                            <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
                                 <thead className="bg-muted/60">
                                     <tr>
                                         <th scope="col">Week</th>
@@ -600,7 +694,7 @@ function Performance({ context }: { context: ReportContext }) {
                                     {forecast.projection.map((week) => (
                                         <tr
                                             key={week.from}
-                                            className="border-b"
+                                            className="border-t"
                                         >
                                             <th
                                                 scope="row"

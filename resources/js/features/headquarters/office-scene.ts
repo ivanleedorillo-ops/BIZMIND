@@ -25,7 +25,7 @@ import {
 } from './office-data-art';
 import { bookcaseAt, dataStudio, workstationAt } from './office-data-layout';
 import { drawGardenFoliage } from './office-interior-art';
-import { displayLayout } from './office-displays';
+import { displayLayout, drawOperationsTelemetry } from './office-displays';
 import { OfficeDebug } from './office-debug';
 import { defaultDialogue, readingDuration } from './office-dialogue';
 import type { BubbleCue, Prop } from './office-dialogue';
@@ -41,6 +41,7 @@ import {
     fixtures,
     groundDepth,
     operations,
+    opsMonitor,
     presentationScreen,
     project,
     rooms,
@@ -107,7 +108,7 @@ const stateInk: Record<State, number> = {
     error: 0xf0918f,
     cancelled: 0xb2b8bc,
 };
-const spriteScale = 1.24;
+const spriteScale = 1;
 
 class HeadquartersScene extends Phaser.Scene {
     private readonly life = new OfficeLife();
@@ -123,6 +124,7 @@ class HeadquartersScene extends Phaser.Scene {
     private foliage: Phaser.GameObjects.Graphics[] = [];
     private foliageBeat?: number;
     private light?: Phaser.GameObjects.Graphics;
+    private opsTelemetry?: Phaser.GameObjects.Graphics;
     private effectIn = 0;
     private effectTime = 0;
     private bubbles?: OfficeBubbles;
@@ -158,6 +160,10 @@ class HeadquartersScene extends Phaser.Scene {
             this.walls = drawWalls(this);
             this.doorPanels = this.walls.filter(({ panel }) => panel);
             this.foliage = drawFurniture(this, this.select);
+            this.opsTelemetry = this.add
+                .graphics()
+                .setDepth(groundDepth(opsMonitor, 2.86));
+            drawOperationsTelemetry(this.opsTelemetry, opsMonitor);
             createCharacterAtlas(this);
             this.marker = this.add.graphics().setDepth(-1);
             const host = this.game.canvas.parentElement;
@@ -235,6 +241,16 @@ class HeadquartersScene extends Phaser.Scene {
         const prior = this.state;
         this.state = state;
         this.life.apply(state, immediate);
+        if (
+            this.opsTelemetry &&
+            (immediate || prior?.agents !== state.agents)
+        ) {
+            drawOperationsTelemetry(
+                this.opsTelemetry,
+                opsMonitor,
+                state.agents,
+            );
+        }
         for (const { role } of stations) {
             const note = state.notes?.[role];
             if (!note || (immediate && note.kind === 'achievement'))
@@ -413,7 +429,6 @@ class HeadquartersScene extends Phaser.Scene {
                 frame.seat &&
                 (frame.state === 'meeting' ||
                     frame.activity === 'tv' ||
-                    frame.activity === 'console' ||
                     (frame.activity === 'rest' && !frame.social))
                     ? frame.seat.face
                     : undefined;
@@ -953,7 +968,7 @@ export function mountOffice(
             publish,
             playSound,
         ),
-        backgroundColor: '#132627',
+        backgroundColor: '#222b37',
         pixelArt: true,
         roundPixels: true,
         banner: false,
@@ -961,11 +976,23 @@ export function mountOffice(
         scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     });
 
+    let resizeFrame = 0;
     const resize = new ResizeObserver(() => {
-        if (game.isBooted && game.scale) game.scale.refresh();
+        if (resizeFrame) cancelAnimationFrame(resizeFrame);
+        resizeFrame = requestAnimationFrame(() => {
+            resizeFrame = 0;
+            if (!game.isBooted || !game.scale) return;
+            const width = parent.clientWidth;
+            const height = parent.clientHeight;
+            if (width > 0 && height > 0) {
+                game.scale.setParentSize(width, height);
+            }
+            game.scale.refresh();
+        });
     });
     resize.observe(parent);
     return () => {
+        if (resizeFrame) cancelAnimationFrame(resizeFrame);
         resize.disconnect();
         game.destroy(true);
     };

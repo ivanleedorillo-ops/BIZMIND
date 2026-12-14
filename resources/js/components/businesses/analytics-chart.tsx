@@ -6,7 +6,7 @@ import {
     LinearScale,
     Tooltip,
 } from 'chart.js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip);
 
@@ -27,6 +27,23 @@ export default function AnalyticsChart({
     horizontal?: boolean;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
+    const [dark, setDark] = useState(() =>
+        typeof document !== 'undefined'
+            ? document.documentElement.classList.contains('dark')
+            : false,
+    );
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const observer = new MutationObserver(() => {
+            setDark(root.classList.contains('dark'));
+        });
+        observer.observe(root, {
+            attributes: true,
+            attributeFilter: ['class'],
+        });
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         const element = canvas.current;
@@ -37,6 +54,12 @@ export default function AnalyticsChart({
             styles.getPropertyValue('--muted-foreground').trim() || '#566059';
         const gridColor =
             styles.getPropertyValue('--border').trim() || '#dbe2db';
+        const completeColor =
+            styles.getPropertyValue('--chart-1').trim() || '#36856e';
+        const incompleteColor = dark ? '#d99a6c' : '#bd8153';
+        const tooltipBg = dark ? '#101e1b' : '#162923';
+        const tooltipBorder = dark ? '#38554a' : '#283f35';
+
         const numberAxis = {
             beginAtZero: true,
             grid: { color: gridColor },
@@ -66,9 +89,11 @@ export default function AnalyticsChart({
                         label: title,
                         data: points.map((point) => point.value),
                         backgroundColor: points.map((point) =>
-                            point.complete === false ? '#bd8153' : '#36856e',
+                            point.complete === false
+                                ? incompleteColor
+                                : completeColor,
                         ),
-                        borderRadius: 1,
+                        borderRadius: 2,
                         maxBarThickness: horizontal ? 24 : 32,
                     },
                 ],
@@ -88,6 +113,11 @@ export default function AnalyticsChart({
                     : { x: categoryAxis, y: numberAxis },
                 plugins: {
                     tooltip: {
+                        backgroundColor: tooltipBg,
+                        borderColor: tooltipBorder,
+                        borderWidth: 1,
+                        padding: 10,
+                        cornerRadius: 4,
                         callbacks: {
                             label: (context) =>
                                 points[context.dataIndex]?.tooltip ?? '',
@@ -98,7 +128,7 @@ export default function AnalyticsChart({
         });
 
         return () => chart.destroy();
-    }, [horizontal, points, title]);
+    }, [dark, horizontal, points, title]);
 
     return (
         <div

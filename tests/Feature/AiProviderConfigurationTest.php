@@ -301,6 +301,57 @@ class AiProviderConfigurationTest extends TestCase
         Http::assertSentCount(4);
     }
 
+    public function test_unrestricted_live_mode_allows_custom_uploaded_csvs_and_never_falls_back_to_mock_on_error(): void
+    {
+        $admin = $this->admin();
+        $business = $this->business($admin);
+        $settings = $this->settings();
+        config([
+            'ai-providers.live_enabled' => true,
+            'ai-providers.synthetic_business_id' => 0,
+            'ai-providers.live_ceiling' => $settings['budget'],
+        ]);
+        $this->put(route('admin.ai.providers.credential'), ['api_key' => self::KEY])->assertSessionHasNoErrors();
+        $this->patch(route('admin.ai.providers.update'), $settings)->assertSessionHasNoErrors();
+
+        // Upload a genuinely custom CSV (not matching packaged synthetic fixture SHA-256 hashes)
+        $customCsv = implode("\n", [
+            'sale_id,line_id,sale_date,sku,quantity,unit_price,line_discount,unit_cost,currency,product_name,category',
+            'ORD-9001,1,2026-11-01,SKU-COFFEE,14,6.50,0.00,2.10,SGD,House Cold Brew,Beverages',
+            'ORD-9002,1,2026-11-02,SKU-PASTRY,22,4.80,0.00,1.40,SGD,Almond Croissant,Bakery',
+            'ORD-9003,1,2026-11-03,SKU-COFFEE,19,6.50,0.00,2.10,SGD,House Cold Brew,Beverages',
+        ]);
+        $file = UploadedFile::fake()->createWithContent('custom-cafe-sales.csv', $customCsv);
+        $imports = app(SalesImports::class);
+        $import = $imports->stage($business, $admin, $file);
+        $imports->preview($business, $import, new ImportOptions('cafe-pos', array_flip(array_keys(ImportOptions::FIELDS)), true, null, null));
+        $imports->commit($business, $import, $admin, $import->fresh()->preview_token);
+
+        $this->get(route('businesses.workflows.index', $business))->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('modes', ['default' => 'openai', 'live' => true])
+            ->where('providerStatus.restricted_to_synthetic', false)
+            ->where('providerStatus.reason', null));
+
+        // Simulate real OpenAI responses for all AI stages using actual uploaded CSV evidence
+        Http::fake([
+            self::API.'/input_tokens' => Http::response(['input_tokens' => 540]),
+            self::API => fn (ProviderRequest $request) => $this->generatedReply($request),
+        ]);
+        $run = $this->start($business, 'openai');
+        $this->assertSame('openai', $run->provider);
+        $this->drain($run);
+        $run->refresh();
+        $this->assertSame('completed', $run->status);
+        $this->assertSame(1, $business->reports()->count());
+        Http::assertSent(fn (ProviderRequest $request) => $request->url() === self::API);
+
+        // Revoking credential must fail explicitly with validation error and NEVER silently fall back to mock
+        $this->delete(route('admin.ai.providers.credential'))->assertRedirect();
+        $this->post(route('businesses.workflows.store', $business), ['mode' => 'openai'])
+            ->assertSessionHasErrors('workflow');
+        $this->assertSame(1, $business->workflows()->count());
+    }
+
     private function admin(): User
     {
         $admin = User::factory()->create([

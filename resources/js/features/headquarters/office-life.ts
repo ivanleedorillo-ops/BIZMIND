@@ -178,7 +178,6 @@ const seatedActivities = new Set<ActivityName>([
     'eat',
     'read',
     'chess',
-    'console',
     'tv',
 ]);
 const optionalFurniture = new Set<ActivityName>([
@@ -286,6 +285,7 @@ export class OfficeLife {
                 agent.yielding = false;
                 agent.agenda = { phase: 'business' };
             } else if (agent.agenda.phase === 'business') {
+                this.setGoal(agent, agent.move?.tile ?? agent.tile);
                 this.makeAvailable(agent);
             }
             if (assigned || input.replay || immediate) {
@@ -1042,8 +1042,8 @@ export class OfficeLife {
             ) {
                 session.strolled = true;
                 const destinations: Tile[] = [
-                    [10, 13],
-                    [11, 13],
+                    [4, 13],
+                    [5, 13],
                 ];
                 const routes = members.map((agent, index) => {
                     const taken = this.occupied(agent);
@@ -1130,7 +1130,7 @@ export class OfficeLife {
     private advanceBook(agent: Agent, plan: Plan) {
         if (plan.activity !== 'read' || !plan.origin) return false;
         if (plan.bookStage === 'collect') {
-            const target = seatAt([3, 15]);
+            const target = seatAt([10, 15]) ?? seatAt([8, 16]);
             if (
                 target &&
                 this.routeBook(

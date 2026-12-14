@@ -311,7 +311,7 @@ export function drawObjectResponse(
             2 + pulse,
         );
     } else if (activity === 'eat') {
-        const p = spot(c === 20 ? 0.65 : 0.26, 0.49, 23);
+        const p = spot(c === 19 ? 0.65 : 0.26, 0.49, 23);
         pixel(p, 0xf3e3bb, -3, 0, 7, 3);
         pixel(
             p,

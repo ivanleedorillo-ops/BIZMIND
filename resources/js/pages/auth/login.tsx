@@ -26,6 +26,15 @@ export default function Login({ status, canResetPassword }: Props) {
         <>
             <Head title="Log in" />
 
+            {status && (
+                <div
+                    role="status"
+                    className="pixel-callout pixel-callout-success text-sm font-medium text-emerald-800 dark:text-emerald-200"
+                >
+                    {status}
+                </div>
+            )}
+
             {/* @chisel-passkeys */}
             <PasskeyVerify />
             {/* @end-chisel-passkeys */}
@@ -97,12 +106,6 @@ export default function Login({ status, canResetPassword }: Props) {
                     </>
                 )}
             </Form>
-
-            {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
-                    {status}
-                </div>
-            )}
         </>
     );
 }

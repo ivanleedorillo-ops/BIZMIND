@@ -1,15 +1,21 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    ArrowRight,
     Boxes,
     ChartNoAxesCombined,
+    ChevronDown,
+    ChevronUp,
     ClipboardList,
     FileSpreadsheet,
     ListChecks,
+    Maximize2,
+    Minimize2,
     ReceiptText,
     TrendingUp,
     Upload,
+    X,
 } from 'lucide-react';
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { ComponentProps, DragEvent, ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -27,7 +33,7 @@ const SaleDetail = lazy(() => import('@/pages/businesses/sales/show'));
 const Runs = lazy(() => import('@/pages/businesses/workflows/index'));
 const Plan = lazy(() => import('@/pages/businesses/workflows/report'));
 
-const panels = {
+export const panels = {
     data: { label: 'Sales data', Icon: FileSpreadsheet },
     runs: { label: 'Analysis runs', Icon: ListChecks },
     analytics: { label: 'Sales overview', Icon: ChartNoAxesCombined },
@@ -37,7 +43,7 @@ const panels = {
     catalog: { label: 'Catalog', Icon: Boxes },
 };
 
-type Panel = keyof typeof panels;
+export type Panel = keyof typeof panels;
 type Content =
     | {
           panel: 'data';
@@ -98,29 +104,20 @@ export function workspaceDocument(
         : href;
 }
 
-export function OfficeFileDrop({
-    url,
-    maxKilobytes,
-    dataUrl,
-    children,
-}: {
-    url: string;
-    maxKilobytes: number;
-    dataUrl: string;
-    children: ReactNode;
-}) {
-    const inputId = useId();
+export function useOfficeUpload(
+    url: string | null,
+    maxKilobytes: number,
+    onSuccess?: () => void,
+) {
     const { errors } = usePage().props;
-    const [dragging, setDragging] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [progress, setProgress] = useState(0);
     const [localError, setLocalError] = useState<string>();
     const inFlight = useRef(false);
-    const depth = useRef(0);
     const message = localError ?? errors.file;
 
     function upload(files: FileList | null) {
-        if (!files?.length || inFlight.current) return;
+        if (!url || !files?.length || inFlight.current) return;
         const file = files[0];
         const error =
             files.length > 1
@@ -138,14 +135,12 @@ export function OfficeFileDrop({
             url,
             { file },
             {
+                preserveState: true,
                 preserveScroll: true,
-                onProgress: (upload) => setProgress(upload?.percentage ?? 0),
-                onSuccess: () =>
-                    requestAnimationFrame(() => {
-                        const panel = document.getElementById('hq-workspace');
-                        panel?.focus({ preventScroll: true });
-                        panel?.scrollIntoView({ block: 'start' });
-                    }),
+                onProgress: (event) => setProgress(event?.percentage ?? 0),
+                onSuccess: () => {
+                    onSuccess?.();
+                },
                 onFinish: () => {
                     inFlight.current = false;
                     setUploading(false);
@@ -153,6 +148,72 @@ export function OfficeFileDrop({
             },
         );
     }
+
+    return {
+        upload,
+        uploading,
+        progress,
+        message,
+        clearError: () => setLocalError(undefined),
+    };
+}
+
+export function OfficeUploadTrigger({
+    uploading,
+    progress,
+    onFiles,
+}: {
+    uploading: boolean;
+    progress: number;
+    onFiles: (files: FileList | null) => void;
+}) {
+    const inputId = useId();
+    return (
+        <label
+            htmlFor={inputId}
+            title="Upload a CSV file or drop one directly onto the office floor"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded bg-[var(--office-mint)] px-2 py-1 text-xs font-semibold text-[#14382a] transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--office-mint)] hover:bg-[#d1efdd]"
+        >
+            <Upload className="size-3.5" aria-hidden="true" />
+            <span>
+                {uploading
+                    ? progress === 100
+                        ? 'Inspecting…'
+                        : `Uploading ${progress}%`
+                    : 'Choose CSV'}
+            </span>
+            <input
+                id={inputId}
+                type="file"
+                className="sr-only"
+                accept={salesFileAccept}
+                disabled={uploading}
+                onChange={(event) => {
+                    onFiles(event.target.files);
+                    event.target.value = '';
+                }}
+            />
+        </label>
+    );
+}
+
+export function OfficeFileDrop({
+    uploading,
+    message,
+    dataUrl,
+    onFiles,
+    onOpenData,
+    children,
+}: {
+    uploading: boolean;
+    message?: string | string[];
+    dataUrl: string;
+    onFiles: (files: FileList | null) => void;
+    onOpenData?: () => void;
+    children: ReactNode;
+}) {
+    const [dragging, setDragging] = useState(false);
+    const depth = useRef(0);
 
     function fileDrag(event: DragEvent): boolean {
         return event.dataTransfer.types.includes('Files');
@@ -162,7 +223,7 @@ export function OfficeFileDrop({
         <div
             data-office-drop
             className={cn(
-                'space-y-2 rounded-xl ring-offset-4 ring-offset-[#132627]',
+                'relative flex min-h-0 min-w-0 flex-1 flex-col rounded-md',
                 dragging && 'ring-2 ring-emerald-300',
             )}
             onDragEnter={(event) => {
@@ -186,57 +247,70 @@ export function OfficeFileDrop({
                 event.preventDefault();
                 depth.current = 0;
                 setDragging(false);
-                upload(event.dataTransfer.files);
+                onFiles(event.dataTransfer.files);
             }}
         >
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-dashed border-[#749a88] bg-[#244037] px-3 py-3">
-                <p className="flex items-center gap-2 text-sm" role="status">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-sm border border-white/15 bg-white/10 text-[var(--office-mint)]">
-                        <Upload className="size-4" aria-hidden="true" />
-                    </span>
-                    {uploading
-                        ? progress === 100
-                            ? 'Inspecting file'
-                            : 'Uploading ' + progress + '%'
-                        : dragging
-                          ? 'Release to upload your CSV'
-                          : 'Drop a sales CSV anywhere on the office floor'}
-                </p>
-                <label
-                    className="cursor-pointer rounded-sm bg-[var(--office-mint)] px-3 py-2 text-xs font-semibold text-[#14382a] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--office-mint)] hover:bg-[#d1efdd]"
-                    htmlFor={inputId}
+            {message && (
+                <div
+                    role="alert"
+                    className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-destructive/50 bg-destructive/15 px-3 py-1.5 text-xs"
                 >
-                    Choose CSV
-                    <input
-                        id={inputId}
-                        type="file"
-                        className="sr-only"
-                        accept={salesFileAccept}
-                        disabled={uploading}
-                        onChange={(event) => {
-                            upload(event.target.files);
-                            event.target.value = '';
-                        }}
+                    <InputError
+                        message={Array.isArray(message) ? message[0] : message}
                     />
-                </label>
-                {message && (
-                    <div className="w-full space-y-1">
-                        <InputError
-                            className="text-red-300"
-                            message={
-                                Array.isArray(message) ? message[0] : message
-                            }
-                        />
-                        <Link
-                            href={workspaceHref(dataUrl)}
-                            className="text-xs underline"
-                        >
-                            Open File format options
-                        </Link>
+                    <Link
+                        href={workspaceHref(dataUrl)}
+                        preserveState
+                        preserveScroll
+                        onClick={onOpenData}
+                        className="font-medium underline underline-offset-4"
+                    >
+                        Open File format options
+                    </Link>
+                </div>
+            )}
+            {dragging && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-md border-2 border-dashed border-emerald-300 bg-[#112424]/85 p-6 text-center backdrop-blur-[1px]"
+                >
+                    <div className="space-y-2 rounded-md border border-[#567870] bg-[#183330] px-6 py-4 shadow-xl">
+                        <Upload className="mx-auto size-7 text-[var(--office-mint)]" />
+                        <p className="text-sm font-semibold text-[#e9f4ec]">
+                            Drop CSV file to stage for Data Engineering
+                        </p>
+                        <p className="text-xs text-[#a7c5b8]">
+                            Column mapping and validation preview will open
+                            automatically
+                        </p>
                     </div>
-                )}
-            </div>
+                </div>
+            )}
             {children}
+        </div>
+    );
+}
+
+function WorkspaceSkeleton() {
+    return (
+        <div
+            role="status"
+            aria-label="Loading workspace"
+            className="space-y-4 py-2"
+        >
+            <div className="flex items-center justify-between gap-4 border-b pb-4">
+                <div className="space-y-2">
+                    <div className="pixel-skeleton h-6 w-44" />
+                    <div className="pixel-skeleton h-4 w-72" />
+                </div>
+                <div className="pixel-skeleton h-9 w-28" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+                <div className="pixel-skeleton h-20" />
+                <div className="pixel-skeleton h-20" />
+                <div className="pixel-skeleton h-20" />
+            </div>
+            <div className="pixel-skeleton h-40 w-full" />
         </div>
     );
 }
@@ -244,9 +318,11 @@ export function OfficeFileDrop({
 function WorkspaceBody({
     workspace,
     workflow,
+    onWorkflowStarted,
 }: {
     workspace: Workspace;
     workflow: WorkflowSummary | null;
+    onWorkflowStarted?: () => void;
 }) {
     switch (workspace.panel) {
         case 'data':
@@ -256,7 +332,13 @@ function WorkspaceBody({
                 <Imports {...workspace.content} />
             );
         case 'runs':
-            return <Runs {...workspace.content} currentRun={workflow} />;
+            return (
+                <Runs
+                    {...workspace.content}
+                    currentRun={workflow}
+                    onStarted={onWorkflowStarted}
+                />
+            );
         case 'analytics':
             return <Analytics {...workspace.content} />;
         case 'catalog':
@@ -273,7 +355,7 @@ function WorkspaceBody({
             return workspace.content ? (
                 <Plan {...workspace.content} />
             ) : (
-                <div className="space-y-2">
+                <div className="pixel-panel space-y-2 p-5">
                     <h2 className="text-xl font-semibold">Strategic plan</h2>
                     <p className="text-sm text-muted-foreground">
                         {workflow?.active
@@ -281,8 +363,10 @@ function WorkspaceBody({
                             : 'This run has no published plan. Select a completed run to view its plan.'}
                     </p>
                     <Link
-                        className="text-sm underline"
+                        className="inline-block text-sm font-medium underline underline-offset-4"
                         href={workspaceHref(workspace.links.runs)}
+                        preserveState
+                        preserveScroll
                     >
                         View analysis runs
                     </Link>
@@ -291,177 +375,336 @@ function WorkspaceBody({
     }
 }
 
-export function OfficeNextStep({
+export function resolveNextStep(
+    workspace: Workspace,
+    workflow: WorkflowSummary | null,
+    reportUrl?: string | null,
+): {
+    title: string;
+    detail: string;
+    action: { title: string; url: string } | null;
+} {
+    const { guide, links, uploadUrl } = workspace;
+    const currentPlan = workflow && workflow.revision === guide.latestRevision;
+
+    if (workflow?.active) {
+        return {
+            title:
+                workflow.status === 'queued'
+                    ? 'Analysis is queued'
+                    : 'Analysis is underway',
+            detail: 'Follow recorded tasks live on the office floor.',
+            action: null,
+        };
+    }
+    if (guide.draftUrl) {
+        return {
+            title: 'Pending CSV import',
+            detail: 'Finish validation and commit the file.',
+            action: {
+                title: 'Review import',
+                url: workspaceHref(guide.draftUrl),
+            },
+        };
+    }
+    if (reportUrl && (currentPlan || !guide.canRun)) {
+        return {
+            title: currentPlan ? 'Plan ready' : 'Earlier plan available',
+            detail: currentPlan
+                ? 'Open the published plan to review prioritized actions.'
+                : 'An owner can run analysis to include newer sales data.',
+            action: { title: 'Open plan', url: reportUrl },
+        };
+    }
+    if (!guide.hasSales) {
+        return {
+            title: 'Import sales data',
+            detail: uploadUrl
+                ? 'Drop a CSV onto the office floor or open Sales data.'
+                : 'Sales appear here once an owner or staff member imports data.',
+            action: uploadUrl
+                ? { title: 'Open sales data', url: workspaceHref(links.data) }
+                : null,
+        };
+    }
+    if (
+        guide.canRun &&
+        (workflow?.status === 'failed' || workflow?.status === 'cancelled')
+    ) {
+        return {
+            title:
+                workflow.status === 'failed'
+                    ? 'Analysis needs attention'
+                    : 'Analysis cancelled',
+            detail: 'Review run history and start again when ready.',
+            action: {
+                title: 'Review analysis runs',
+                url: workspaceHref(links.runs),
+            },
+        };
+    }
+    if (guide.canRun) {
+        return {
+            title: reportUrl ? 'New data ready' : 'Ready for analysis',
+            detail: 'Start a run to publish an evidence-linked strategic plan.',
+            action: { title: 'Run analysis', url: workspaceHref(links.runs) },
+        };
+    }
+    return {
+        title: 'Sales ready to review',
+        detail: 'Explore sales metrics while an owner prepares analysis.',
+        action: {
+            title: 'View sales overview',
+            url: workspaceHref(links.analytics),
+        },
+    };
+}
+
+export function OfficeNextAction({
     workspace,
     workflow,
     reportUrl,
+    onOpenWorkspace,
 }: {
     workspace: Workspace;
     workflow: WorkflowSummary | null;
     reportUrl?: string | null;
+    onOpenWorkspace: () => void;
 }) {
-    const { guide, links, uploadUrl } = workspace;
-    const currentPlan = workflow && workflow.revision === guide.latestRevision;
-    let title: string;
-    let detail: string;
-    let action: { title: string; url: string } | null = null;
-
-    if (workflow?.active) {
-        title =
-            workflow.status === 'queued'
-                ? 'Analysis is queued'
-                : 'Analysis is underway';
-        detail =
-            'Follow the recorded tasks on the office floor. The strategic plan opens here after review.';
-    } else if (guide.draftUrl) {
-        title = 'Review your latest CSV import';
-        detail =
-            'Finish validation and commit the file so the next analysis includes its sales.';
-        action = { title: 'Review import', url: workspaceHref(guide.draftUrl) };
-    } else if (reportUrl && (currentPlan || !guide.canRun)) {
-        title = currentPlan
-            ? 'Your strategic plan is ready'
-            : 'Earlier strategic plan available';
-        detail = currentPlan
-            ? 'Open the plan to see what to do first and how to measure the result.'
-            : 'The business owner can start a new run to include changes to the dataset.';
-        action = { title: 'Open plan', url: reportUrl };
-    } else if (!guide.hasSales) {
-        title = 'Start with your sales data';
-        detail = uploadUrl
-            ? 'Drop a sales CSV onto the office floor or choose a file in Sales data.'
-            : 'Sales and analysis will appear here after a business owner or staff member imports the data.';
-        if (uploadUrl) {
-            action = {
-                title: 'Open sales data',
-                url: workspaceHref(links.data),
-            };
-        }
-    } else if (
-        guide.canRun &&
-        (workflow?.status === 'failed' || workflow?.status === 'cancelled')
-    ) {
-        title =
-            workflow.status === 'failed'
-                ? 'Analysis needs attention'
-                : 'Analysis was cancelled';
-        detail = 'Review the run status and start again when ready.';
-        action = {
-            title: 'Review analysis runs',
-            url: workspaceHref(links.runs),
-        };
-    } else if (guide.canRun) {
-        title = reportUrl
-            ? 'New data is ready for analysis'
-            : 'Sales are ready for analysis';
-        detail = reportUrl
-            ? 'The previous plan used an earlier dataset revision. Start a new run to review the latest sales.'
-            : 'Choose a sales source and start a run to receive an evidence-linked plan.';
-        action = { title: 'Run analysis', url: workspaceHref(links.runs) };
-    } else {
-        title = 'Sales are available to review';
-        detail =
-            'Open the sales overview. A business owner can start an analysis and publish a plan for the team.';
-        action = {
-            title: 'View sales overview',
-            url: workspaceHref(links.analytics),
-        };
-    }
+    const step = resolveNextStep(workspace, workflow, reportUrl);
+    if (!step.action) return null;
 
     return (
-        <section
-            aria-label="Next step"
-            className="pixel-panel flex flex-wrap items-center justify-between gap-3 p-4 print:hidden"
-        >
-            <div className="min-w-0">
-                <h2 className="font-semibold">{title}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{detail}</p>
-            </div>
-            {action && (
-                <Button asChild size="sm">
-                    <Link href={action.url}>{action.title}</Link>
-                </Button>
-            )}
-        </section>
+        <Button asChild size="sm" className="h-7 px-2.5 text-xs">
+            <Link
+                href={step.action.url}
+                preserveState
+                preserveScroll
+                onClick={onOpenWorkspace}
+                title={step.detail}
+            >
+                {step.action.title}
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+        </Button>
     );
 }
 
-export default function OfficeWorkspace({
+export function OfficeWorkspaceDrawer({
     workspace,
     workflow,
+    open,
+    expanded,
+    onOpenChange,
+    onExpandedChange,
+    onWorkflowStarted,
 }: {
     workspace: Workspace;
     workflow: WorkflowSummary | null;
+    open: boolean;
+    expanded: boolean;
+    onOpenChange: (open: boolean) => void;
+    onExpandedChange: (expanded: boolean) => void;
+    onWorkflowStarted?: () => void;
+}) {
+    const activePanel = panels[workspace.panel];
+    const ActiveIcon = activePanel.Icon;
+    const printingPlan =
+        workspace.panel === 'plan' && Boolean(workspace.content);
+
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                onOpenChange(false);
+            }
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [open, onOpenChange]);
+
+    if (!open) return null;
+
+    return (
+        <div
+            data-slot="hq-workspace-drawer"
+            className={cn(
+                'z-30 flex flex-col lg:absolute lg:inset-x-0 lg:top-0 lg:bottom-11 lg:justify-end',
+                printingPlan && 'print:static print:block',
+            )}
+        >
+            <div
+                aria-hidden="true"
+                onClick={() => onOpenChange(false)}
+                className="hidden bg-black/25 backdrop-blur-[1px] lg:absolute lg:inset-0 lg:block print:hidden"
+            />
+            <section
+                aria-label={`${activePanel.label} workspace panel`}
+                className={cn(
+                    'relative z-10 flex flex-col border bg-card text-foreground shadow-2xl',
+                    'm-2 rounded-md lg:mx-3 lg:mt-2 lg:mb-0 lg:rounded-t-md lg:rounded-b-none lg:border-b-0',
+                    expanded ? 'lg:h-[calc(100%-0.5rem)]' : 'lg:h-[82%]',
+                    printingPlan &&
+                        'print:m-0 print:h-auto print:border-0 print:shadow-none',
+                )}
+            >
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/45 px-3.5 py-2 print:hidden">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <ActiveIcon
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-primary"
+                        />
+                        <span className="truncate text-sm font-semibold">
+                            {activePanel.label}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onExpandedChange(!expanded)}
+                            aria-label={
+                                expanded
+                                    ? 'Restore compact workspace panel'
+                                    : 'Expand reading view'
+                            }
+                            className="hidden h-7 gap-1 px-2 text-xs lg:inline-flex"
+                        >
+                            {expanded ? (
+                                <>
+                                    <Minimize2 className="size-3.5" />
+                                    Restore
+                                </>
+                            ) : (
+                                <>
+                                    <Maximize2 className="size-3.5" />
+                                    Expand
+                                </>
+                            )}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => onOpenChange(false)}
+                            aria-label="Close workspace panel"
+                            className="size-7"
+                        >
+                            <X className="size-4" />
+                        </Button>
+                    </div>
+                </div>
+                <div className="hq-scroll min-h-0 flex-1 overflow-y-auto p-4 md:p-5 print:overflow-visible print:p-0">
+                    <Suspense fallback={<WorkspaceSkeleton />}>
+                        <WorkspaceBody
+                            key={
+                                workspace.panel === 'runs'
+                                    ? (workspace.content.selectedSource ?? '')
+                                    : undefined
+                            }
+                            workspace={workspace}
+                            workflow={workflow}
+                            onWorkflowStarted={onWorkflowStarted}
+                        />
+                    </Suspense>
+                </div>
+            </section>
+        </div>
+    );
+}
+
+export function OfficeWorkspaceDock({
+    workspace,
+    open,
+    onOpenChange,
+}: {
+    workspace: Workspace;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
 }) {
     return (
-        <section
-            id="hq-workspace"
-            tabIndex={-1}
-            aria-label="Business workspace"
-            className="pixel-panel scroll-mt-4 space-y-5 p-4 md:p-5 print:border-0 print:p-0 print:shadow-none"
+        <nav
+            data-slot="hq-chrome"
+            aria-label="Headquarters operations"
+            className="relative z-30 flex min-h-11 shrink-0 items-center gap-1 overflow-x-auto border-t bg-card px-2 py-1.5 lg:px-3 print:hidden"
         >
-            <nav
-                aria-label="Headquarters operations"
-                className="flex flex-wrap items-center gap-1 rounded-sm border bg-muted/50 p-1.5 print:hidden"
-            >
-                {(Object.keys(panels) as Panel[]).map((panel) => {
-                    const { label, Icon } = panels[panel];
-                    return (
-                        <Button
-                            key={panel}
-                            asChild
-                            variant={
-                                panel === workspace.panel
-                                    ? 'secondary'
-                                    : 'ghost'
-                            }
-                            size="sm"
-                        >
-                            <Link
-                                href={workspaceHref(workspace.links[panel])}
-                                className="pixel-tab"
-                                aria-current={
-                                    panel === workspace.panel
-                                        ? 'page'
-                                        : undefined
+            {(Object.keys(panels) as Panel[]).map((panel) => {
+                const { label, Icon } = panels[panel];
+                const isActive = panel === workspace.panel;
+                return (
+                    <Button
+                        key={panel}
+                        asChild
+                        variant={isActive && open ? 'secondary' : 'ghost'}
+                        size="sm"
+                        className={cn(
+                            'h-8 shrink-0 gap-1.5 px-2.5 text-xs',
+                            isActive &&
+                                open &&
+                                'border border-primary/40 shadow-[inset_0_-2px_0_var(--primary)]',
+                        )}
+                    >
+                        <Link
+                            href={workspaceHref(workspace.links[panel])}
+                            preserveState
+                            preserveScroll
+                            onClick={(event) => {
+                                if (isActive && open) {
+                                    event.preventDefault();
+                                    onOpenChange(false);
+                                } else {
+                                    onOpenChange(true);
                                 }
-                            >
-                                <Icon aria-hidden="true" className="size-4!" />
-                                {label}
-                            </Link>
-                        </Button>
-                    );
-                })}
+                            }}
+                            className="pixel-tab"
+                            aria-current={isActive ? 'page' : undefined}
+                        >
+                            <Icon aria-hidden="true" className="size-3.5!" />
+                            {label}
+                        </Link>
+                    </Button>
+                );
+            })}
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
                 {workspace.latestRunUrl && (
                     <Button
                         asChild
                         variant="outline"
                         size="sm"
-                        className="sm:ml-auto"
+                        className="h-8 px-2.5 text-xs"
                     >
                         <Link href={workspace.latestRunUrl}>
                             Follow latest run
                         </Link>
                     </Button>
                 )}
-            </nav>
-            <Suspense
-                fallback={
-                    <p role="status" className="text-sm text-muted-foreground">
-                        Loading workspace...
-                    </p>
-                }
-            >
-                <WorkspaceBody
-                    key={
-                        workspace.panel === 'runs'
-                            ? (workspace.content.selectedSource ?? '')
-                            : undefined
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenChange(!open)}
+                    aria-expanded={open}
+                    aria-label={
+                        open
+                            ? 'Minimize workspace drawer'
+                            : 'Open workspace drawer'
                     }
-                    workspace={workspace}
-                    workflow={workflow}
-                />
-            </Suspense>
-        </section>
+                    className="h-8 gap-1 px-2.5 text-xs"
+                >
+                    {open ? (
+                        <>
+                            <ChevronDown className="size-3.5" />
+                            <span className="hidden sm:inline">Hide</span>
+                        </>
+                    ) : (
+                        <>
+                            <ChevronUp className="size-3.5" />
+                            <span className="hidden sm:inline">Open</span>
+                        </>
+                    )}
+                </Button>
+            </div>
+        </nav>
     );
 }

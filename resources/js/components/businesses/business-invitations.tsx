@@ -1,11 +1,20 @@
 import { router } from '@inertiajs/react';
-import { Copy, MailPlus } from 'lucide-react';
+import { Check, Copy, MailPlus } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import BusinessPagination from '@/components/businesses/business-pagination';
 import type { Paginated } from '@/components/businesses/business-pagination';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { csrfHeaders } from '@/lib/csrf';
@@ -33,6 +42,7 @@ export default function BusinessInvitations({
     const [issued, setIssued] = useState<Receipt | null>(null);
     const [processing, setProcessing] = useState(false);
     const [revoking, setRevoking] = useState<number | null>(null);
+    const [confirmRevoke, setConfirmRevoke] = useState<Invitation | null>(null);
     const [copied, setCopied] = useState(false);
     const [errors, setErrors] = useState<Record<string, string[]>>({});
 
@@ -89,13 +99,12 @@ export default function BusinessInvitations({
     }
 
     function revoke(invitation: Invitation) {
-        if (!window.confirm(`Revoke the invitation for ${invitation.email}?`))
-            return;
         setRevoking(invitation.id);
         router.delete(invitation.revoke_url, {
             preserveScroll: true,
             onSuccess: () => {
                 if (issued?.email === invitation.email) setIssued(null);
+                setConfirmRevoke(null);
             },
             onFinish: () => setRevoking(null),
         });
@@ -104,15 +113,15 @@ export default function BusinessInvitations({
     return (
         <section
             aria-labelledby="invite-member"
-            className="space-y-5 rounded-xl border bg-card p-4 md:p-5"
+            className="pixel-panel space-y-5 p-4 md:p-5"
         >
             <div>
                 <h2 id="invite-member" className="text-lg font-semibold">
                     Invite a teammate
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Create a link for a staff member or viewer. Links expire
-                    after seven days.
+                    Create a single-use link for a staff member or viewer. Links
+                    expire after seven days.
                 </p>
             </div>
             <form
@@ -126,6 +135,7 @@ export default function BusinessInvitations({
                         id="invite-email"
                         required
                         maxLength={255}
+                        placeholder="teammate@company.com"
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
                     />
@@ -143,7 +153,7 @@ export default function BusinessInvitations({
                                     : 'viewer',
                             )
                         }
-                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                        className="pixel-select"
                     >
                         <option value="viewer">Viewer</option>
                         <option value="staff">Staff</option>
@@ -160,7 +170,7 @@ export default function BusinessInvitations({
             </form>
             <InputError message={errors.invitation?.[0]} />
             {issued && (
-                <div className="space-y-2 rounded-lg border bg-muted/40 p-3">
+                <div className="pixel-callout pixel-callout-success space-y-2">
                     <Label htmlFor="invitation-link">
                         Share this link privately with {issued.email}
                     </Label>
@@ -176,7 +186,15 @@ export default function BusinessInvitations({
                             variant="outline"
                             onClick={() => void copy()}
                         >
-                            <Copy aria-hidden="true" /> Copy link
+                            {copied ? (
+                                <>
+                                    <Check aria-hidden="true" /> Copied
+                                </>
+                            ) : (
+                                <>
+                                    <Copy aria-hidden="true" /> Copy link
+                                </>
+                            )}
                         </Button>
                     </div>
                     {copied && (
@@ -198,15 +216,18 @@ export default function BusinessInvitations({
                                 key={invitation.id}
                                 className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
                             >
-                                <div className="min-w-0">
-                                    <p className="font-medium break-all">
-                                        {invitation.email}
-                                    </p>
+                                <div className="min-w-0 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <p className="font-medium break-all">
+                                            {invitation.email}
+                                        </p>
+                                        <StatusBadge
+                                            label={invitation.role}
+                                            status={invitation.role}
+                                        />
+                                    </div>
                                     <p className="text-xs text-muted-foreground">
-                                        <span className="capitalize">
-                                            {invitation.role}
-                                        </span>{' '}
-                                        · Expires{' '}
+                                        Expires{' '}
                                         {workflowTime(invitation.expires_at)}
                                     </p>
                                 </div>
@@ -215,7 +236,7 @@ export default function BusinessInvitations({
                                     size="sm"
                                     variant="outline"
                                     disabled={revoking === invitation.id}
-                                    onClick={() => revoke(invitation)}
+                                    onClick={() => setConfirmRevoke(invitation)}
                                 >
                                     Revoke
                                 </Button>
@@ -229,6 +250,42 @@ export default function BusinessInvitations({
                 )}
                 <BusinessPagination page={pending} />
             </div>
+            <Dialog
+                open={confirmRevoke !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmRevoke(null);
+                }}
+            >
+                <DialogContent>
+                    <DialogTitle>Revoke invitation?</DialogTitle>
+                    <DialogDescription>
+                        The pending invitation link for{' '}
+                        {confirmRevoke?.email ?? 'this teammate'} will stop
+                        working immediately.
+                    </DialogDescription>
+                    <DialogFooter>
+                        <DialogClose asChild>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={revoking !== null}
+                            >
+                                Keep link
+                            </Button>
+                        </DialogClose>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={revoking !== null}
+                            onClick={() =>
+                                confirmRevoke && revoke(confirmRevoke)
+                            }
+                        >
+                            Revoke invitation
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </section>
     );
 }

@@ -1,4 +1,6 @@
 import { Link } from '@inertiajs/react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 export type Paginated<T> = {
     data: T[];
@@ -20,21 +22,37 @@ export default function BusinessPagination<T>({
     return (
         <nav
             aria-label="Pagination"
-            className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"
+            className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm text-muted-foreground"
         >
-            <span>
-                Page {page.current_page} of {page.last_page}
+            <span className="tabular-nums">
+                Page{' '}
+                <strong className="font-medium text-foreground">
+                    {page.current_page}
+                </strong>{' '}
+                of {page.last_page}
             </span>
-            <div className="flex gap-4">
-                {page.prev_page_url && (
-                    <Link href={page.prev_page_url} className="underline">
-                        Previous
-                    </Link>
+            <div className="flex items-center gap-2">
+                {page.prev_page_url ? (
+                    <Button asChild variant="outline" size="sm">
+                        <Link href={page.prev_page_url}>
+                            <ChevronLeft aria-hidden="true" /> Previous
+                        </Link>
+                    </Button>
+                ) : (
+                    <Button variant="outline" size="sm" disabled>
+                        <ChevronLeft aria-hidden="true" /> Previous
+                    </Button>
                 )}
-                {page.next_page_url && (
-                    <Link href={page.next_page_url} className="underline">
-                        Next
-                    </Link>
+                {page.next_page_url ? (
+                    <Button asChild variant="outline" size="sm">
+                        <Link href={page.next_page_url}>
+                            Next <ChevronRight aria-hidden="true" />
+                        </Link>
+                    </Button>
+                ) : (
+                    <Button variant="outline" size="sm" disabled>
+                        Next <ChevronRight aria-hidden="true" />
+                    </Button>
                 )}
             </div>
         </nav>

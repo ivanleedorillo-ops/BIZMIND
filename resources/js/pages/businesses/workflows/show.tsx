@@ -2,6 +2,7 @@ import { Link, router, useForm } from '@inertiajs/react';
 import { useEffect } from 'react';
 import type { FormEvent } from 'react';
 import DataPage from '@/components/businesses/data-page';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import {
     eventLabel,
@@ -103,14 +104,24 @@ export default function WorkflowShow({
             }
         >
             <section aria-labelledby="workflow-status" className={panel}>
-                <h2 id="workflow-status" className="font-semibold">
-                    Analysis status
-                </h2>
-                <p aria-live="polite" className="text-sm capitalize">
-                    {workflow.status}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 id="workflow-status" className="font-semibold">
+                        Analysis status
+                    </h2>
+                    <div aria-live="polite">
+                        <StatusBadge
+                            label={workflow.status}
+                            status={workflow.status}
+                            dot
+                            pulse={workflow.active}
+                        />
+                    </div>
+                </div>
                 {workflow.failure && (
-                    <p role="status" className="text-sm text-muted-foreground">
+                    <p
+                        role="status"
+                        className="pixel-callout pixel-callout-danger text-sm text-destructive"
+                    >
                         {workflowError(workflow.failure)}
                     </p>
                 )}
@@ -120,19 +131,21 @@ export default function WorkflowShow({
                     </p>
                 )}
                 <dl className="grid gap-3 border-t pt-3 text-sm sm:grid-cols-3">
-                    <div>
-                        <dt className="text-muted-foreground">
+                    <div className="rounded-sm border bg-muted/25 p-3">
+                        <dt className="text-xs text-muted-foreground">
                             Provider attempts
                         </dt>
-                        <dd className="font-medium">{usage.attempts}</dd>
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">
+                            {usage.attempts}
+                        </dd>
                     </div>
-                    <div>
-                        <dt className="text-muted-foreground">
+                    <div className="rounded-sm border bg-muted/25 p-3">
+                        <dt className="text-xs text-muted-foreground">
                             {workflow.mode === 'mock'
                                 ? 'Simulated cost'
                                 : 'Estimated API cost'}
                         </dt>
-                        <dd className="font-medium">
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">
                             {dollars(
                                 workflow.mode === 'mock'
                                     ? usage.simulated_microusd
@@ -140,22 +153,22 @@ export default function WorkflowShow({
                             )}
                         </dd>
                     </div>
-                    <div>
-                        <dt className="text-muted-foreground">
+                    <div className="rounded-sm border bg-muted/25 p-3">
+                        <dt className="text-xs text-muted-foreground">
                             Provider charges
                         </dt>
-                        <dd className="font-medium">
+                        <dd className="mt-1 font-medium tabular-nums">
                             {usage.billed_microusd === null
                                 ? 'Awaiting billing reconciliation'
                                 : dollars(usage.billed_microusd)}
                         </dd>
                     </div>
                     {usage.reserved_or_unknown > 0 && (
-                        <div>
-                            <dt className="text-muted-foreground">
+                        <div className="rounded-sm border bg-muted/25 p-3">
+                            <dt className="text-xs text-muted-foreground">
                                 Reserved or unknown
                             </dt>
-                            <dd className="font-medium">
+                            <dd className="mt-1 font-medium tabular-nums">
                                 {dollars(usage.reserved_or_unknown)}
                             </dd>
                         </div>
@@ -171,21 +184,28 @@ export default function WorkflowShow({
                         {tasks.map((task) => (
                             <li
                                 key={task.id}
-                                className="space-y-1 py-2 text-sm"
+                                className="space-y-1 py-2.5 text-sm"
                             >
-                                <div className="flex flex-wrap justify-between gap-x-3">
+                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                                     <span className="font-medium">
                                         {task.role}
                                         {task.revision > 0
                                             ? ` · Round ${task.revision}`
                                             : ''}
                                     </span>
-                                    <span className="text-muted-foreground capitalize">
-                                        {task.status}
-                                    </span>
+                                    <StatusBadge
+                                        label={task.status}
+                                        status={task.status}
+                                        dot
+                                        pulse={[
+                                            'queued',
+                                            'running',
+                                            'waiting',
+                                        ].includes(task.status)}
+                                    />
                                 </div>
                                 {task.code && (
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs text-destructive">
                                         {workflowError(task.code)}
                                     </p>
                                 )}
@@ -199,7 +219,7 @@ export default function WorkflowShow({
                     </h2>
                     <ol className="max-h-96 divide-y overflow-y-auto">
                         {[...events].reverse().map((event) => (
-                            <li key={event.sequence} className="py-2 text-sm">
+                            <li key={event.sequence} className="py-2.5 text-sm">
                                 <p className="font-medium">
                                     {workflow.purpose === 'diagnostic' &&
                                     event.type === 'workflow_completed'

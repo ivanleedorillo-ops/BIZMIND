@@ -1,28 +1,46 @@
 import { Link, useForm } from '@inertiajs/react';
+import { ChevronRight } from 'lucide-react';
 import type { FormEvent } from 'react';
 import DataPage from '@/components/businesses/data-page';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { workflowTime, workflowTitle } from '@/lib/workflow-display';
 import type { WorkflowBusiness, WorkflowSummary } from '@/lib/workflow-display';
+
+export type ProviderReadiness = {
+    live: boolean;
+    default: 'mock' | 'openai';
+    configured: boolean;
+    live_enabled: boolean;
+    has_credential: boolean;
+    restricted_to_synthetic: boolean;
+    model: string;
+    model_label: string;
+    reason: string | null;
+};
 
 export default function WorkflowIndex({
     business,
     runs,
     startUrl,
     modes,
+    providerStatus,
     embedded,
     selectedSource,
     sources = [],
     importUrl,
     currentRun,
+    onStarted,
 }: {
     embedded?: boolean;
     selectedSource?: string | null;
     sources?: string[];
     importUrl?: string | null;
     currentRun?: WorkflowSummary | null;
+    providerStatus?: ProviderReadiness;
+    onStarted?: () => void;
     business: WorkflowBusiness;
     runs: {
         data: WorkflowSummary[];
@@ -40,17 +58,29 @@ export default function WorkflowIndex({
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (startUrl) start.post(startUrl);
+        if (startUrl) {
+            start.post(startUrl, {
+                onSuccess: () => {
+                    onStarted?.();
+                },
+            });
+        }
     }
+
+    const usingOpenAi = start.data.mode === 'openai' && modes.live;
 
     return (
         <DataPage
             embedded={embedded}
             title={embedded ? 'Run analysis' : 'Analysis workflows'}
             description={
-                embedded
-                    ? 'Choose a sales source, then watch the run on the office floor. Mock runs use your saved data and incur no provider charges.'
-                    : 'Run analysis on saved sales evidence and open past strategic plans. Mock runs incur no provider charges.'
+                modes.live
+                    ? embedded
+                        ? 'Choose a sales source and provider mode, then watch agents execute live on the office floor.'
+                        : 'Run live OpenAI or deterministic mock analysis on committed sales CSV data and review past strategic plans.'
+                    : embedded
+                      ? 'Live OpenAI is not currently active for this business. Runs started here use the deterministic mock provider (no external AI calls or charges).'
+                      : 'Live OpenAI is not currently active. Runs started here use the deterministic mock provider and are explicitly labeled Mock.'
             }
             back={{ href: business.url, label: business.name }}
             actions={
@@ -73,7 +103,7 @@ export default function WorkflowIndex({
                                             event.target.value,
                                         )
                                     }
-                                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                                    className="pixel-select w-auto min-w-36"
                                 >
                                     <option value="">All sources</option>
                                     {sources.map((source) => (
@@ -85,7 +115,7 @@ export default function WorkflowIndex({
                             </div>
                         )}
                         {modes.live && (
-                            <div className="mb-2 flex items-center gap-2">
+                            <div className="grid gap-1.5">
                                 <Label htmlFor="analysis-mode">Provider</Label>
                                 <select
                                     id="analysis-mode"
@@ -98,11 +128,17 @@ export default function WorkflowIndex({
                                                 : 'mock',
                                         )
                                     }
-                                    className="rounded-md border bg-background p-2 text-sm"
+                                    className="pixel-select w-auto"
                                 >
-                                    <option value="mock">Mock</option>
                                     <option value="openai">
-                                        OpenAI · synthetic data
+                                        OpenAI ·{' '}
+                                        {providerStatus?.restricted_to_synthetic
+                                            ? 'synthetic data'
+                                            : (providerStatus?.model_label ??
+                                              'live AI')}
+                                    </option>
+                                    <option value="mock">
+                                        Mock · test mode
                                     </option>
                                 </select>
                             </div>
@@ -116,11 +152,9 @@ export default function WorkflowIndex({
                         >
                             {start.processing
                                 ? 'Starting analysis'
-                                : embedded
-                                  ? 'Start analysis'
-                                  : start.data.mode === 'openai'
-                                    ? 'Start OpenAI analysis'
-                                    : 'Start mock analysis'}
+                                : usingOpenAi
+                                  ? 'Start OpenAI analysis'
+                                  : 'Start mock analysis'}
                         </Button>
                         <InputError
                             className="w-full"
@@ -132,16 +166,32 @@ export default function WorkflowIndex({
                 )
             }
         >
+            {!modes.live && providerStatus?.reason && (
+                <div
+                    role="status"
+                    className="pixel-callout pixel-callout-warning flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+                >
+                    <p>
+                        <strong className="font-semibold text-foreground">
+                            Mock test mode active:
+                        </strong>{' '}
+                        {providerStatus.reason}
+                    </p>
+                </div>
+            )}
             {embedded && !sources.length && importUrl && (
-                <p className="text-sm text-muted-foreground">
-                    <Link href={importUrl} className="underline">
+                <p className="pixel-callout pixel-callout-info text-sm text-muted-foreground">
+                    <Link
+                        href={importUrl}
+                        className="font-medium text-foreground underline underline-offset-4"
+                    >
                         Commit a sales CSV
                     </Link>{' '}
                     to start analysis.
                 </p>
             )}
             {embedded && currentRun?.active && (
-                <p className="text-sm text-muted-foreground">
+                <p className="pixel-callout pixel-callout-info text-sm text-muted-foreground">
                     An analysis is in progress. Follow its latest status above.
                 </p>
             )}
@@ -158,36 +208,70 @@ export default function WorkflowIndex({
                                 <th scope="col">Started</th>
                                 <th scope="col">Dataset revision</th>
                                 <th scope="col">Status</th>
+                                <th scope="col" className="w-8">
+                                    <span className="sr-only">Open</span>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
-                            {runs.data.map((run) => (
-                                <tr key={run.id} className="border-t">
-                                    <th scope="row">
-                                        <Link
-                                            className="font-medium underline-offset-4 hover:underline"
-                                            href={run.url}
-                                        >
-                                            {workflowTitle(run)}
-                                        </Link>
-                                    </th>
-                                    {embedded && (
-                                        <td>{run.source ?? 'All sources'}</td>
-                                    )}
-                                    <td>{workflowTime(run.started_at)}</td>
-                                    <td>{run.revision}</td>
-                                    <td className="capitalize">
-                                        {run.id === currentRun?.id
-                                            ? currentRun.status
-                                            : run.status}
-                                    </td>
-                                </tr>
-                            ))}
+                            {runs.data.map((run) => {
+                                const status =
+                                    run.id === currentRun?.id
+                                        ? currentRun.status
+                                        : run.status;
+                                return (
+                                    <tr key={run.id} className="border-t">
+                                        <th scope="row">
+                                            <Link
+                                                className="font-medium underline-offset-4 hover:underline"
+                                                href={run.url}
+                                            >
+                                                {workflowTitle(run)}
+                                            </Link>
+                                        </th>
+                                        {embedded && (
+                                            <td>
+                                                {run.source ?? 'All sources'}
+                                            </td>
+                                        )}
+                                        <td className="whitespace-nowrap tabular-nums">
+                                            {workflowTime(run.started_at)}
+                                        </td>
+                                        <td className="tabular-nums">
+                                            Revision {run.revision}
+                                        </td>
+                                        <td>
+                                            <StatusBadge
+                                                label={status}
+                                                status={status}
+                                                dot
+                                                pulse={[
+                                                    'queued',
+                                                    'running',
+                                                    'reviewing',
+                                                ].includes(status)}
+                                            />
+                                        </td>
+                                        <td className="text-right">
+                                            <Link
+                                                href={run.url}
+                                                aria-label={`Open ${workflowTitle(run)}`}
+                                                className="inline-flex text-muted-foreground hover:text-foreground"
+                                            >
+                                                <ChevronRight
+                                                    aria-hidden="true"
+                                                    className="size-4"
+                                                />
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </section>
             ) : (
-                <p className="pixel-panel p-5 text-sm text-muted-foreground">
+                <p className="pixel-panel border-dashed p-5 text-sm text-muted-foreground">
                     This business has no analysis runs yet.
                 </p>
             )}

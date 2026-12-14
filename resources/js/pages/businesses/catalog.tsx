@@ -1,5 +1,6 @@
 import { useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import BusinessPagination from '@/components/businesses/business-pagination';
 import type { Paginated } from '@/components/businesses/business-pagination';
@@ -8,6 +9,8 @@ import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { EmptyState } from '@/components/ui/empty-state';
+import { cn } from '@/lib/utils';
 
 type Category = { id: number; name: string; edit_url: string | null };
 type Product = {
@@ -86,7 +89,7 @@ function ProductForm({
                 <select
                     id="catalog-category"
                     value={form.data.category_id}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                    className="pixel-select"
                     onChange={(event) =>
                         form.setData(
                             'category_id',
@@ -139,7 +142,10 @@ function CategoryForm({
     }
 
     return (
-        <form onSubmit={submit} className="space-y-3 rounded-lg border p-3">
+        <form
+            onSubmit={submit}
+            className="space-y-3 rounded-md border bg-muted/25 p-3"
+        >
             <div className="space-y-2">
                 <Label htmlFor="category-name">Category name</Label>
                 <Input
@@ -184,10 +190,22 @@ export default function Catalog({
     const [editingCategory, setEditingCategory] = useState<
         Category | 'new' | null
     >(null);
+    const [query, setQuery] = useState('');
     const productFormUrl =
         editingProduct === 'new' ? productUrl : editingProduct?.edit_url;
     const categoryFormUrl =
         editingCategory === 'new' ? categoryUrl : editingCategory?.edit_url;
+
+    const filteredProducts = useMemo(() => {
+        const needle = query.trim().toLowerCase();
+        if (!needle) return products.data;
+        return products.data.filter(
+            (product) =>
+                product.name.toLowerCase().includes(needle) ||
+                product.sku.toLowerCase().includes(needle) ||
+                (product.category ?? '').toLowerCase().includes(needle),
+        );
+    }, [products.data, query]);
 
     return (
         <DataPage
@@ -201,21 +219,46 @@ export default function Catalog({
                     className="space-y-3"
                     aria-labelledby="products-heading"
                 >
-                    <div className="flex items-center justify-between gap-3">
-                        <h2
-                            id="products-heading"
-                            className="text-lg font-semibold"
-                        >
-                            Products
-                        </h2>
-                        {productUrl && (
-                            <Button
-                                size="sm"
-                                onClick={() => setEditingProduct('new')}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                            <h2
+                                id="products-heading"
+                                className="text-lg font-semibold"
                             >
-                                New product
-                            </Button>
-                        )}
+                                Products
+                            </h2>
+                            <span className="rounded-sm border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+                                {products.data.length}
+                            </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {products.data.length > 5 && (
+                                <div className="relative w-52">
+                                    <Search
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                                    />
+                                    <Input
+                                        type="search"
+                                        aria-label="Filter products"
+                                        placeholder="Filter products..."
+                                        value={query}
+                                        onChange={(event) =>
+                                            setQuery(event.target.value)
+                                        }
+                                        className="h-8 pl-8 text-xs"
+                                    />
+                                </div>
+                            )}
+                            {productUrl && (
+                                <Button
+                                    size="sm"
+                                    onClick={() => setEditingProduct('new')}
+                                >
+                                    <Plus aria-hidden="true" /> New product
+                                </Button>
+                            )}
+                        </div>
                     </div>
                     {productFormUrl && (
                         <ProductForm
@@ -231,10 +274,26 @@ export default function Catalog({
                         />
                     )}
                     {products.data.length === 0 ? (
-                        <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-                            Add a product or create products from your first
-                            import.
-                        </p>
+                        <EmptyState
+                            variant="no-data"
+                            title="No products yet"
+                            description="Add a product or create products from your first import."
+                            action={
+                                productUrl
+                                    ? {
+                                          label: 'New product',
+                                          onClick: () =>
+                                              setEditingProduct('new'),
+                                      }
+                                    : undefined
+                            }
+                        />
+                    ) : filteredProducts.length === 0 ? (
+                        <EmptyState
+                            variant="no-results"
+                            title="No matching products"
+                            description={`No products on this page match "{query}".`}
+                        />
                     ) : (
                         <div className="pixel-panel overflow-x-auto">
                             <table className="w-full text-left text-sm">
@@ -269,42 +328,53 @@ export default function Catalog({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y">
-                                    {products.data.map((product) => (
-                                        <tr key={product.id}>
-                                            <td className="p-3 font-mono text-xs">
-                                                {product.sku}
-                                            </td>
-                                            <td className="p-3 font-medium">
-                                                {product.name}
-                                            </td>
-                                            <td className="p-3 text-muted-foreground">
-                                                {product.category ??
-                                                    'Uncategorized'}
-                                            </td>
-                                            {productUrl && (
-                                                <td className="p-3">
-                                                    {product.edit_url ? (
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            aria-label={`Edit ${product.name}`}
-                                                            onClick={() =>
-                                                                setEditingProduct(
-                                                                    product,
-                                                                )
-                                                            }
-                                                        >
-                                                            Edit
-                                                        </Button>
-                                                    ) : (
-                                                        <span className="text-xs text-muted-foreground">
-                                                            In use
-                                                        </span>
-                                                    )}
+                                    {filteredProducts.map((product) => {
+                                        const isEditing =
+                                            editingProduct !== null &&
+                                            editingProduct !== 'new' &&
+                                            editingProduct.id === product.id;
+                                        return (
+                                            <tr
+                                                key={product.id}
+                                                className={cn(
+                                                    isEditing && 'bg-accent/60',
+                                                )}
+                                            >
+                                                <td className="p-3 font-mono text-xs">
+                                                    {product.sku}
                                                 </td>
-                                            )}
-                                        </tr>
-                                    ))}
+                                                <td className="p-3 font-medium">
+                                                    {product.name}
+                                                </td>
+                                                <td className="p-3 text-muted-foreground">
+                                                    {product.category ??
+                                                        'Uncategorized'}
+                                                </td>
+                                                {productUrl && (
+                                                    <td className="p-3">
+                                                        {product.edit_url ? (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                aria-label={`Edit ${product.name}`}
+                                                                onClick={() =>
+                                                                    setEditingProduct(
+                                                                        product,
+                                                                    )
+                                                                }
+                                                            >
+                                                                Edit
+                                                            </Button>
+                                                        ) : (
+                                                            <span className="text-xs text-muted-foreground">
+                                                                In use
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                )}
+                                            </tr>
+                                        );
+                                    })}
                                 </tbody>
                             </table>
                         </div>
@@ -316,12 +386,17 @@ export default function Catalog({
                     aria-labelledby="categories-heading"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <h2
-                            id="categories-heading"
-                            className="text-lg font-semibold"
-                        >
-                            Categories
-                        </h2>
+                        <div className="flex items-center gap-2">
+                            <h2
+                                id="categories-heading"
+                                className="text-lg font-semibold"
+                            >
+                                Categories
+                            </h2>
+                            <span className="rounded-sm border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+                                {categories.length}
+                            </span>
+                        </div>
                         {categoryUrl && (
                             <Button
                                 size="sm"
@@ -345,9 +420,20 @@ export default function Catalog({
                         />
                     )}
                     {categories.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                            No categories yet.
-                        </p>
+                        <EmptyState
+                            variant="no-data"
+                            title="No categories yet"
+                            description="Create a category to organize your products."
+                            action={
+                                categoryUrl
+                                    ? {
+                                          label: 'New category',
+                                          onClick: () =>
+                                              setEditingCategory('new'),
+                                      }
+                                    : undefined
+                            }
+                        />
                     ) : (
                         <ul className="divide-y text-sm">
                             {categories.map((category) => (

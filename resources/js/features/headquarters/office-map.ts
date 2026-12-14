@@ -29,16 +29,16 @@ type Area = {
 
 export const rooms = {
     reception: {
-        title: 'Reception',
-        detail: 'Visitor seating, the front desk and the BIZMIND arrival board.',
-        focus: [1.4, 8],
-        bounds: [0, 6, 4, 5],
-        floor: 0xc6a87e,
+        title: 'Operations & Reception',
+        detail: 'Live workflow monitors, arrival desk and visitor seating.',
+        focus: [2.2, 8.2],
+        bounds: [0, 6, 5, 5],
+        floor: 0xc2a885,
         finish: 'oak',
     },
     data: {
-        title: 'Data Engineering',
-        detail: 'Mira’s dual-monitor workstation, technical library and rear equipment bay.',
+        title: 'Data Intelligence',
+        detail: 'Mira’s dual-monitor workstation, server rack and technical library.',
         focus: [1.86, 1.95],
         bounds: [0, 0, 5, 5],
         floor: 0x849197,
@@ -46,72 +46,72 @@ export const rooms = {
     },
     sales: {
         title: 'Sales Intelligence',
-        detail: 'Sales charts and a forecast planning board.',
-        focus: [7, 2],
+        detail: 'Jon’s sales dashboards, forecast charts and filing cabinet.',
+        focus: [6.8, 2.1],
         bounds: [5, 0, 4, 5],
         floor: 0xc7ad90,
         finish: 'oak',
     },
     marketing: {
         title: 'Marketing Intelligence',
-        detail: 'Campaign boards, product samples and the growth analyst’s desk.',
-        focus: [11, 2],
-        bounds: [9, 0, 5, 5],
+        detail: 'Lina’s campaign boards, swatch display and growth desk.',
+        focus: [10.8, 2.1],
+        bounds: [9, 0, 4, 5],
         floor: 0xc7ad95,
         finish: 'oak',
     },
     strategy: {
         title: 'Strategic Intelligence',
-        detail: 'Research shelves, report files and review charts.',
-        focus: [13, 8],
-        bounds: [11, 6, 4, 5],
+        detail: 'Amara’s review workstation, strategy board and report archives.',
+        focus: [14.8, 2.1],
+        bounds: [13, 0, 4, 5],
         floor: 0xbba084,
         finish: 'oak',
     },
     executive: {
         title: 'Executive Office',
-        detail: 'The strategist’s desk, visitor chairs and planning board.',
-        focus: [18.7, 8.2],
-        bounds: [16, 6, 6, 5],
+        detail: 'Dev’s walnut desk, executive bookshelf and planning board.',
+        focus: [19.1, 2.1],
+        bounds: [17, 0, 5, 5],
         floor: 0xb49a7e,
         finish: 'oak',
     },
     conference: {
         title: 'Conference room',
-        detail: 'Five review seats, document packs and a presentation screen.',
-        focus: [7.8, 8.1],
-        bounds: [4, 6, 7, 5],
+        detail: 'Central review table for all five agents, presentation screen and whiteboard.',
+        focus: [8.8, 8.1],
+        bounds: [5, 6, 8, 5],
         floor: 0xb1977b,
         finish: 'oak',
     },
     kitchen: {
         title: 'Kitchen & dining',
-        detail: 'Prepare meals or drinks and sit around the dining table.',
-        focus: [18, 2.3],
-        bounds: [14, 0, 8, 5],
+        detail: 'Aligned counter appliances, coffee bar and dining table.',
+        focus: [17.8, 8.2],
+        bounds: [13, 6, 9, 5],
         floor: 0xc5c1b3,
         finish: 'tile',
     },
-    lounge: {
-        title: 'Employee lounge',
-        detail: 'Sofas, books and a television for quiet breaks.',
-        focus: [2.5, 14.1],
-        bounds: [0, 12, 6, 5],
-        floor: 0xc2a17c,
-        finish: 'oak',
-    },
     garden: {
-        title: 'Indoor garden',
-        detail: 'Water the planters, talk with a colleague or relax on the bench.',
-        focus: [9, 14.6],
-        bounds: [6, 12, 7, 5],
+        title: 'Garden & quiet area',
+        detail: 'Raised cedar planters, greenery and a quiet bench.',
+        focus: [3.2, 14.5],
+        bounds: [0, 12, 7, 5],
         floor: 0xa59c85,
         finish: 'pavers',
     },
+    lounge: {
+        title: 'Employee lounge',
+        detail: 'Sofas, reading chairs, bookcases and a lounge television.',
+        focus: [9.8, 14.3],
+        bounds: [7, 12, 6, 5],
+        floor: 0xc2a17c,
+        finish: 'oak',
+    },
     recreation: {
         title: 'Recreation room',
-        detail: 'Arcade stations, console, chess board and a billiards table.',
-        focus: [17.7, 14.7],
+        detail: 'Arcade cabinets, console, chess table and billiards table.',
+        focus: [17.5, 14.6],
         bounds: [13, 12, 9, 5],
         floor: 0x7e8193,
         finish: 'rubber',
@@ -143,11 +143,11 @@ export const stations: Station[] = [
         department: 'Data Intelligence',
         color: '#67b9f2',
         ink: 0x67b9f2,
-        skin: '#e8ad7c',
-        hair: '#313547',
+        skin: '#ecc09d',
+        hair: '#2f2421',
         desk: dataStudio.workstation.tile,
         seat: dataStudio.workstation.approach,
-        meeting: [6, 7],
+        meeting: [7, 7],
         room: 'data',
         task: 'Prepare analytics, coverage and the forecast.',
     },
@@ -157,11 +157,11 @@ export const stations: Station[] = [
         department: 'Sales Intelligence',
         color: '#82d6a0',
         ink: 0x82d6a0,
-        skin: '#a7654b',
-        hair: '#242833',
+        skin: '#c9956b',
+        hair: '#3e2b1f',
         desk: [6, 1],
         seat: [7, 1],
-        meeting: [9, 7],
+        meeting: [10, 7],
         room: 'sales',
         task: 'Review sales, cost coverage and forecast evidence.',
     },
@@ -171,11 +171,11 @@ export const stations: Station[] = [
         department: 'Marketing Intelligence',
         color: '#c3a1ef',
         ink: 0xc3a1ef,
-        skin: '#edbc94',
-        hair: '#533746',
+        skin: '#e8bfa0',
+        hair: '#5a3d2e',
         desk: [10, 1],
         seat: [11, 1],
-        meeting: [9, 8],
+        meeting: [10, 8],
         room: 'marketing',
         task: 'Choose evidence-linked growth experiments.',
     },
@@ -185,11 +185,11 @@ export const stations: Station[] = [
         department: 'Strategic Intelligence',
         color: '#f2a477',
         ink: 0xf2a477,
-        skin: '#be7b57',
-        hair: '#37424d',
-        desk: [12, 7],
-        seat: [13, 7],
-        meeting: [8, 9],
+        skin: '#ad7852',
+        hair: '#1f2228',
+        desk: [14, 1],
+        seat: [15, 1],
+        meeting: [9, 9],
         room: 'strategy',
         task: 'Review analyst findings and request revisions when needed.',
     },
@@ -199,11 +199,11 @@ export const stations: Station[] = [
         department: 'Executive Office',
         color: '#f2cf79',
         ink: 0xf2cf79,
-        skin: '#e2a47e',
-        hair: '#554237',
-        desk: [18, 7],
-        seat: [19, 7],
-        meeting: [7, 9],
+        skin: '#cfa281',
+        hair: '#343c47',
+        desk: [18, 1],
+        seat: [19, 1],
+        meeting: [8, 9],
         room: 'executive',
         task: 'Prioritize reviewed findings for the strategic plan.',
     },
@@ -212,21 +212,25 @@ export const stations: Station[] = [
 export const plants: Tile[] = [
     dataStudio.planter,
     [8, 0],
-    [13, 3],
+    [9, 3],
+    [21, 0],
     [0, 6],
-    [3, 6],
-    [10, 10],
-    [14, 6],
-    [17, 7],
-    [5, 16],
+    [4, 10],
+    [12, 6],
+    [12, 10],
+    [0, 16],
     [6, 16],
     [12, 16],
+    [18, 12],
 ];
-export const conference: Tile = [7, 7];
-export const presentationScreen: Tile = [5, 8];
-export const loungeTelevision: Tile = [0, 15];
-export const loungeSofa: Tile = [2, 14];
-export const gardenBench: Tile = [11, 14];
+export const conference: Tile = [8, 7];
+export const presentationScreen: Tile = [6, 8];
+export const opsMonitor: Tile = [3, 6];
+export const kitchenCounterRow = 6;
+export const kitchenDiningTable: Tile = [18, 9];
+export const loungeTelevision: Tile = [7, 15];
+export const loungeSofa: Tile = [9, 14];
+export const gardenBench: Tile = [5, 14];
 export const operations: Tile = [2, 8];
 export const building: Bounds = [0, 0, columns, rows];
 export const arrivalLanding = {
@@ -255,14 +259,14 @@ export const sofaApproaches: readonly Spot[] = [
     { tile: [1, 9], face: [1, 10] },
 ];
 export const gardenBed = {
-    tile: [7, 15] as Tile,
+    tile: [1, 15] as Tile,
     span: 3,
-    soil: [7.13, 15.23, 9.87, 15.77] as Bounds,
+    soil: [1.13, 15.23, 3.87, 15.77] as Bounds,
     soilHeight: 9,
     roots: [
-        [7.48, 15.48, 9],
-        [8.48, 15.48, 9],
-        [9.52, 15.53, 9],
+        [1.48, 15.48, 9],
+        [2.48, 15.48, 9],
+        [3.52, 15.53, 9],
     ] as const,
 };
 export const receptionClock = {
@@ -295,6 +299,7 @@ export type FixtureKind =
     | 'board'
     | 'cabinet'
     | 'screen'
+    | 'opsMonitor'
     | 'chair'
     | 'fridge'
     | 'water'
@@ -321,32 +326,34 @@ export const fixtures: readonly Fixture[] = [
     { kind: 'cabinet', tile: dataStudio.cabinet.tile, room: 'data' },
     { kind: 'board', tile: [5, 2], room: 'sales' },
     { kind: 'cabinet', tile: [8, 2], room: 'sales' },
-    { kind: 'board', tile: [13, 1], room: 'marketing' },
+    { kind: 'board', tile: [12, 1], room: 'marketing' },
     { kind: 'display', tile: [12, 3], room: 'marketing' },
-    { kind: 'shelf', tile: [11, 8], room: 'strategy' },
-    { kind: 'board', tile: [12, 9], room: 'strategy' },
-    { kind: 'cabinet', tile: [14, 9], room: 'strategy' },
-    { kind: 'board', tile: [21, 7], room: 'executive' },
-    { kind: 'shelf', tile: [20, 8], room: 'executive' },
-    { kind: 'chair', tile: [16, 8], room: 'executive' },
-    { kind: 'screen', tile: presentationScreen, room: 'conference' },
-    { kind: 'board', tile: [4, 6], room: 'conference' },
+    { kind: 'shelf', tile: [13, 3], room: 'strategy' },
+    { kind: 'board', tile: [16, 1], room: 'strategy' },
+    { kind: 'cabinet', tile: [16, 3], room: 'strategy' },
+    { kind: 'board', tile: [21, 1], room: 'executive' },
+    { kind: 'shelf', tile: [17, 2], room: 'executive' },
+    { kind: 'chair', tile: [17, 4], room: 'executive' },
+    { kind: 'cabinet', tile: [21, 3], room: 'executive' },
+    { kind: 'opsMonitor', tile: opsMonitor, room: 'reception', span: 2 },
     { kind: 'chair', tile: [0, 7], room: 'reception' },
     { kind: 'sofa', tile: operationsSofa, room: 'reception', span: 2 },
     { kind: 'sideTable', tile: [3, 10], room: 'reception' },
-    { kind: 'fridge', tile: [14, 0], room: 'kitchen' },
-    { kind: 'range', tile: [15, 0], room: 'kitchen' },
-    { kind: 'prep', tile: [16, 0], room: 'kitchen' },
-    { kind: 'water', tile: [17, 0], room: 'kitchen' },
-    { kind: 'coffee', tile: [18, 0], room: 'kitchen', span: 2 },
-    { kind: 'sink', tile: [20, 0], room: 'kitchen' },
-    { kind: 'microwave', tile: [21, 0], room: 'kitchen' },
-    { kind: 'table', tile: [19, 3], room: 'kitchen', span: 2 },
-    { kind: 'sofa', tile: loungeSofa, room: 'lounge', depth: 2 },
-    { kind: 'shelf', tile: [0, 13], room: 'lounge' },
-    { kind: 'shelf', tile: [4, 12], room: 'lounge' },
-    { kind: 'table', tile: [3, 14], room: 'lounge' },
-    { kind: 'tv', tile: loungeTelevision, room: 'lounge' },
+    { kind: 'screen', tile: presentationScreen, room: 'conference' },
+    { kind: 'board', tile: [5, 6], room: 'conference' },
+    { kind: 'fridge', tile: [14, kitchenCounterRow], room: 'kitchen' },
+    { kind: 'range', tile: [15, kitchenCounterRow], room: 'kitchen' },
+    { kind: 'prep', tile: [16, kitchenCounterRow], room: 'kitchen' },
+    { kind: 'water', tile: [17, kitchenCounterRow], room: 'kitchen' },
+    {
+        kind: 'coffee',
+        tile: [18, kitchenCounterRow],
+        room: 'kitchen',
+        span: 2,
+    },
+    { kind: 'sink', tile: [20, kitchenCounterRow], room: 'kitchen' },
+    { kind: 'microwave', tile: [21, kitchenCounterRow], room: 'kitchen' },
+    { kind: 'table', tile: kitchenDiningTable, room: 'kitchen', span: 2 },
     {
         kind: 'garden',
         tile: gardenBed.tile,
@@ -354,12 +361,17 @@ export const fixtures: readonly Fixture[] = [
         span: gardenBed.span,
     },
     { kind: 'bench', tile: gardenBench, room: 'garden', depth: 2 },
-    { kind: 'arcade', tile: [14, 14], room: 'recreation' },
-    { kind: 'arcade', tile: [15, 14], room: 'recreation' },
-    { kind: 'pool', tile: [17, 14], room: 'recreation', span: 2 },
-    { kind: 'chess', tile: [20, 14], room: 'recreation' },
-    { kind: 'console', tile: [15, 16], room: 'recreation' },
-    { kind: 'shelf', tile: [13, 16], room: 'recreation' },
+    { kind: 'sofa', tile: loungeSofa, room: 'lounge', depth: 2 },
+    { kind: 'shelf', tile: [7, 13], room: 'lounge' },
+    { kind: 'shelf', tile: [11, 12], room: 'lounge' },
+    { kind: 'table', tile: [10, 14], room: 'lounge' },
+    { kind: 'tv', tile: loungeTelevision, room: 'lounge' },
+    { kind: 'arcade', tile: [13, 12], room: 'recreation' },
+    { kind: 'arcade', tile: [14, 12], room: 'recreation' },
+    { kind: 'shelf', tile: [17, 12], room: 'recreation' },
+    { kind: 'console', tile: [20, 12], room: 'recreation' },
+    { kind: 'pool', tile: [14, 15], room: 'recreation', span: 2 },
+    { kind: 'chess', tile: [20, 15], room: 'recreation' },
 ];
 
 export const fixtureKey = (fixture: Fixture) =>
@@ -377,6 +389,7 @@ export const fixtureNames: Record<FixtureKind, string> = {
     board: 'Planning board',
     cabinet: 'Report cabinet',
     screen: 'Presentation screen',
+    opsMonitor: 'Workflow monitor console',
     chair: 'Visitor chair',
     fridge: 'Refrigerator',
     water: 'Water dispenser',
@@ -400,42 +413,42 @@ export const sharedSpots = {
             { tile: [2, 7], face: [1, 7] },
         ],
         [
-            { tile: [5, 9], face: [6, 9] },
-            { tile: [6, 9], face: [5, 9] },
+            { tile: [6, 9], face: [7, 9] },
+            { tile: [7, 9], face: [6, 9] },
         ],
         [
-            { tile: [4, 13], face: [5, 13] },
-            { tile: [5, 13], face: [4, 13] },
+            { tile: [11, 13], face: [12, 13] },
+            { tile: [12, 13], face: [11, 13] },
         ],
         [
-            { tile: [13, 9], face: [14, 9] },
-            { tile: [13, 8], face: [14, 9] },
+            { tile: [15, 5], face: [16, 5] },
+            { tile: [16, 5], face: [15, 5] },
         ],
     ],
     chat: [
         [
-            { tile: [5, 6], face: [7, 6] },
-            { tile: [7, 6], face: [5, 6] },
+            { tile: [6, 6], face: [8, 6] },
+            { tile: [8, 6], face: [6, 6] },
         ],
         [
-            { tile: [4, 14], face: [5, 13] },
-            { tile: [5, 13], face: [4, 14] },
+            { tile: [11, 14], face: [12, 13] },
+            { tile: [12, 13], face: [11, 14] },
         ],
         [
-            { tile: [10, 13], face: [11, 13] },
-            { tile: [11, 13], face: [10, 13] },
+            { tile: [3, 13], face: [4, 13] },
+            { tile: [4, 13], face: [3, 13] },
         ],
     ],
     chess: [
         [
-            { tile: [20, 13], face: [20, 14] },
-            { tile: [20, 15], face: [20, 14] },
+            { tile: [19, 15], face: [20, 15] },
+            { tile: [21, 15], face: [20, 15] },
         ],
     ],
     pool: [
         [
-            { tile: [17, 13], face: [17, 14] },
-            { tile: [18, 15], face: [18, 14] },
+            { tile: [14, 14], face: [14, 15] },
+            { tile: [15, 16], face: [15, 15] },
         ],
     ],
 } as const satisfies Record<string, readonly (readonly [Spot, Spot])[]>;
@@ -450,77 +463,81 @@ export const activitySpots: Record<
 > = {
     organize: [
         { tile: [8, 3], face: [8, 2] },
-        { tile: [14, 10], face: [14, 9] },
+        { tile: [16, 4], face: [16, 3] },
+        { tile: [21, 4], face: [21, 3] },
         { tile: dataStudio.cabinet.approach, face: dataStudio.cabinet.tile },
     ],
     board: [
-        { tile: [5, 6], face: [4, 6] },
+        { tile: [6, 6], face: [5, 6] },
         { tile: [5, 3], face: [5, 2] },
-        { tile: [13, 2], face: [13, 1] },
-        { tile: [21, 8], face: [21, 7] },
-        { tile: [12, 10], face: [12, 9] },
+        { tile: [12, 2], face: [12, 1] },
+        { tile: [16, 2], face: [16, 1] },
+        { tile: [21, 2], face: [21, 1] },
     ],
-    cleanCup: [{ tile: [20, 1], face: [20, 0] }],
+    cleanCup: [{ tile: [20, 7], face: [20, 6] }],
     clock: [{ tile: [1, 7], face: receptionClock.edge[0] }],
     walk: [
         { tile: [3, 5] },
-        { tile: [15, 5] },
+        { tile: [12, 5] },
+        { tile: [18, 5] },
         { tile: [3, 9] },
-        { tile: [9, 13] },
-        { tile: [15, 11] },
+        { tile: [4, 13] },
+        { tile: [11, 11] },
         { tile: [1, 8] },
     ],
     coffee: [
-        { tile: [18, 1], face: [18, 0] },
-        { tile: [19, 1], face: [19, 0] },
+        { tile: [18, 7], face: [18, 6] },
+        { tile: [19, 7], face: [19, 6] },
     ],
-    hydrate: [{ tile: [17, 1], face: [17, 0] }],
-    collectFood: [{ tile: [14, 1], face: [14, 0] }],
+    hydrate: [{ tile: [17, 7], face: [17, 6] }],
+    collectFood: [{ tile: [14, 7], face: [14, 6] }],
     cook: [
-        { tile: [15, 1], face: [15, 0] },
-        { tile: [16, 1], face: [16, 0] },
+        { tile: [15, 7], face: [15, 6] },
+        { tile: [16, 7], face: [16, 6] },
     ],
     eat: [
-        { tile: [19, 4], face: [19, 3] },
-        { tile: [21, 3], face: [20, 3] },
-        { tile: [18, 3], face: [19, 3] },
+        { tile: [18, 10], face: [18, 9] },
+        { tile: [20, 9], face: [19, 9] },
+        { tile: [17, 9], face: [18, 9] },
     ],
     read: [
-        { tile: [1, 13], face: [0, 13] },
-        { tile: [4, 13], face: [4, 12] },
+        { tile: [8, 13], face: [7, 13] },
+        { tile: [11, 13], face: [11, 12] },
         { tile: dataStudio.shelf.approach, face: dataStudio.shelf.tile },
-        { tile: [12, 8], face: [11, 8] },
-        { tile: [21, 8], face: [20, 8] },
-        { tile: [14, 16], face: [13, 16] },
+        { tile: [14, 3], face: [13, 3] },
+        { tile: [18, 2], face: [17, 2] },
+        { tile: [17, 13], face: [17, 12] },
     ],
     play: [
-        { tile: [14, 15], face: [14, 14] },
-        { tile: [15, 15], face: [15, 14] },
+        { tile: [13, 13], face: [13, 12] },
+        { tile: [14, 13], face: [14, 12] },
     ],
     console: [
-        { tile: [16, 16], face: [15, 16] },
-        { tile: [16, 15], face: [15, 16] },
+        { tile: [20, 13], face: [20, 12] },
+        { tile: [19, 13], face: [20, 12] },
     ],
     tv: [
-        { tile: [1, 15], face: loungeTelevision },
-        { tile: [1, 14], face: loungeTelevision },
+        { tile: [8, 15], face: loungeTelevision },
+        { tile: [8, 14], face: loungeTelevision },
     ],
     water: [
-        { tile: [7, 14], face: [7, 15] },
-        { tile: [8, 14], face: [8, 15] },
-        { tile: [9, 14], face: [9, 15] },
+        { tile: [1, 14], face: [1, 15] },
+        { tile: [2, 14], face: [2, 15] },
+        { tile: [3, 14], face: [3, 15] },
     ],
     rest: [
-        { tile: [1, 14], face: loungeSofa },
-        { tile: [1, 15], face: [2, 15] },
-        { tile: [10, 14], face: gardenBench },
-        { tile: [10, 15], face: [11, 15] },
+        { tile: [8, 14], face: loungeSofa },
+        { tile: [8, 15], face: [9, 15] },
+        { tile: [4, 14], face: gardenBench },
+        { tile: [4, 15], face: [5, 15] },
         ...sofaApproaches,
     ],
     window: [
         { tile: [1, 0], face: [1, -1] },
         { tile: [7, 0], face: [7, -1] },
         { tile: [11, 0], face: [11, -1] },
+        { tile: [15, 0], face: [15, -1] },
+        { tile: [19, 0], face: [19, -1] },
         { tile: [0, 12], face: [-1, 12] },
     ],
     celebrate: stations.map(({ meeting }) => ({ tile: meeting })),
@@ -534,8 +551,8 @@ export const sharedBreaks = {
     ],
     read: [
         [
-            { tile: [1, 13], face: [0, 13] },
-            { tile: [1, 12], face: [0, 13] },
+            { tile: [8, 13], face: [7, 13] },
+            { tile: [8, 12], face: [7, 13] },
         ],
     ],
     rest: [
@@ -546,8 +563,8 @@ export const sharedBreaks = {
     water: [[activitySpots.water[0], activitySpots.water[1]]],
     walk: [
         [
-            { tile: [9, 13], face: [10, 13] },
-            { tile: [10, 13], face: [9, 13] },
+            { tile: [3, 13], face: [4, 13] },
+            { tile: [4, 13], face: [3, 13] },
         ],
     ],
 } as const satisfies Record<string, readonly (readonly [Spot, Spot])[]>;
@@ -562,19 +579,19 @@ export function extraSocialSpot(
 ): Spot | undefined {
     switch (activity) {
         case 'chat':
-            if (sameTile(first.tile, [5, 6]))
-                return { tile: [6, 8], face: [6, 7] };
-            if (sameTile(first.tile, [4, 14]))
-                return { tile: [5, 15], face: first.tile };
+            if (sameTile(first.tile, [6, 6]))
+                return { tile: [7, 8], face: [7, 7] };
+            if (sameTile(first.tile, [11, 14]))
+                return { tile: [12, 15], face: first.tile };
             return undefined;
         case 'coffee':
-            return { tile: [19, 2], face: [19, 1] };
+            return { tile: [19, 8], face: [19, 7] };
         case 'eat':
             return activitySpots.eat.find(
                 (spot) => spot !== first && spot !== second,
             );
         case 'chess':
-            return { tile: [21, 14], face: [20, 14] };
+            return { tile: [20, 14], face: [20, 15] };
         default:
             return undefined;
     }
@@ -658,37 +675,37 @@ export const connections: readonly Connection[] = [
     },
     {
         id: 'D05',
-        room: 'conference',
-        side: 'north hall',
-        type: 'door',
-        edges: [
-            [
-                [6, 5],
-                [6, 6],
-            ],
-        ],
-    },
-    {
-        id: 'D06',
         room: 'strategy',
         side: 'north hall',
         type: 'door',
         edges: [
             [
-                [13, 5],
-                [13, 6],
+                [15, 4],
+                [15, 5],
             ],
         ],
     },
     {
-        id: 'D07',
+        id: 'D06',
         room: 'executive',
         side: 'north hall',
         type: 'door',
         edges: [
             [
-                [18, 5],
-                [18, 6],
+                [19, 4],
+                [19, 5],
+            ],
+        ],
+    },
+    {
+        id: 'D07',
+        room: 'conference',
+        side: 'north hall',
+        type: 'door',
+        edges: [
+            [
+                [7, 5],
+                [7, 6],
             ],
         ],
     },
@@ -727,18 +744,14 @@ export const connections: readonly Connection[] = [
         type: 'open',
         edges: [
             [
-                [17, 4],
-                [17, 5],
-            ],
-            [
-                [18, 4],
-                [18, 5],
+                [13, 5],
+                [13, 6],
             ],
         ],
     },
     {
         id: 'O03',
-        room: 'lounge',
+        room: 'garden',
         side: 'south hall',
         type: 'open',
         edges: [
@@ -754,17 +767,17 @@ export const connections: readonly Connection[] = [
     },
     {
         id: 'O04',
-        room: 'garden',
+        room: 'lounge',
         side: 'south hall',
         type: 'open',
         edges: [
             [
-                [8, 11],
-                [8, 12],
-            ],
-            [
                 [9, 11],
                 [9, 12],
+            ],
+            [
+                [10, 11],
+                [10, 12],
             ],
         ],
     },
@@ -777,6 +790,22 @@ export const connections: readonly Connection[] = [
             [
                 [2, 10],
                 [2, 11],
+            ],
+        ],
+    },
+    {
+        id: 'O06',
+        room: 'kitchen',
+        side: 'south hall',
+        type: 'open',
+        edges: [
+            [
+                [13, 10],
+                [13, 11],
+            ],
+            [
+                [14, 10],
+                [14, 11],
             ],
         ],
     },
@@ -795,10 +824,6 @@ const glassEdges = new Set(
     (
         [
             [
-                [7, 5],
-                [7, 6],
-            ],
-            [
                 [8, 5],
                 [8, 6],
             ],
@@ -807,18 +832,18 @@ const glassEdges = new Set(
                 [9, 6],
             ],
             [
-                [19, 5],
-                [19, 6],
+                [10, 5],
+                [10, 6],
             ],
             [
-                [20, 5],
-                [20, 6],
+                [11, 5],
+                [11, 6],
             ],
         ] as const
     ).map(([a, b]) => barrierKey(a, b)),
 );
-const rearWindowColumns = new Set([1, 2, 6, 7, 10, 11, 16, 20]);
-const westWindowRows = new Set([2, 6, 12, 15]);
+const rearWindowColumns = new Set([1, 2, 6, 7, 10, 11, 14, 15, 18, 19]);
+const westWindowRows = new Set([2, 6, 12, 13, 15]);
 
 export type Wall = {
     key: string;
@@ -944,7 +969,9 @@ export const allSpots: readonly Spot[] = [
     ...Object.values(sharedSpots).flat(2),
     ...Object.values(sharedBreaks).flat(2),
     { tile: [3, 9], face: [3, 10] },
-    { tile: [6, 8], face: presentationScreen },
+    { tile: [7, 8], face: presentationScreen },
+    { tile: [3, 7], face: opsMonitor },
+    { tile: [4, 7], face: [4, 6] },
 ];
 
 function placement(
@@ -1087,37 +1114,37 @@ export type Seat = {
 };
 export const meetingSeats: readonly Seat[] = [
     {
-        tile: [6, 7],
-        face: [7, 7],
-        position: [6.67, 7.47],
-        height: 2,
-        kind: 'meeting',
-    },
-    {
-        tile: [9, 7],
+        tile: [7, 7],
         face: [8, 7],
-        position: [9.27, 7.47],
+        position: [7.67, 7.47],
         height: 2,
         kind: 'meeting',
     },
     {
-        tile: [9, 8],
-        face: [8, 8],
-        position: [9.27, 8.48],
+        tile: [10, 7],
+        face: [9, 7],
+        position: [10.27, 7.47],
+        height: 2,
+        kind: 'meeting',
+    },
+    {
+        tile: [10, 8],
+        face: [9, 8],
+        position: [10.27, 8.48],
+        height: 2,
+        kind: 'meeting',
+    },
+    {
+        tile: [9, 9],
+        face: [9, 8],
+        position: [9.49, 9.25],
         height: 2,
         kind: 'meeting',
     },
     {
         tile: [8, 9],
         face: [8, 8],
-        position: [8.49, 9.25],
-        height: 2,
-        kind: 'meeting',
-    },
-    {
-        tile: [7, 9],
-        face: [7, 8],
-        position: [7.48, 9.25],
+        position: [8.48, 9.25],
         height: 2,
         kind: 'meeting',
     },
@@ -1133,16 +1160,16 @@ export const seats: readonly Seat[] = [
         kind: 'sofa',
     })),
     {
-        tile: [3, 15],
-        face: [3, 14],
-        position: [3.5, 15.5],
+        tile: [10, 15],
+        face: [10, 14],
+        position: [10.5, 15.5],
         height: 2,
         kind: 'lounge',
     },
     {
-        tile: [1, 16],
-        face: [0, 16],
-        position: [1.5, 16.5],
+        tile: [8, 16],
+        face: [7, 16],
+        position: [8.5, 16.5],
         height: 2,
         kind: 'lounge',
     },
@@ -1168,18 +1195,11 @@ export const seats: readonly Seat[] = [
             face: [tile[0] - 1, tile[1]],
             position: [tile[0] + 1.24, tile[1] + 0.5],
             height: 5,
-            kind: tile[0] === 10 ? 'bench' : 'sofa',
+            kind: tile[0] === gardenBench[0] - 1 ? 'bench' : 'sofa',
         })),
     ...sharedSpots.chess.flat().map(({ tile, face }): Seat => ({
         tile,
         face,
-        position: [tile[0] + 0.5, tile[1] + 0.5],
-        height: 2,
-        kind: 'game',
-    })),
-    ...activitySpots.console.map(({ tile }): Seat => ({
-        tile,
-        face: [tile[0] - 1, tile[1]],
         position: [tile[0] + 0.5, tile[1] + 0.5],
         height: 2,
         kind: 'game',

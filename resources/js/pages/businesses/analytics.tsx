@@ -1,14 +1,29 @@
 import { Link, useForm } from '@inertiajs/react';
-import { CalendarDays, ChevronRight, Database, ListFilter } from 'lucide-react';
+import {
+    CalendarDays,
+    ChevronRight,
+    Coins,
+    Database,
+    ListFilter,
+    Percent,
+    Receipt,
+    TrendingDown,
+    TrendingUp,
+    Wallet,
+} from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useMemo, useState } from 'react';
 import AnalyticsChart from '@/components/businesses/analytics-chart';
 import DataPage from '@/components/businesses/data-page';
-import { exactDecimal, money } from '@/lib/sales-display';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { EmptyState } from '@/components/ui/empty-state';
+import { TableExport } from '@/components/table-export';
+import { exactDecimal, money } from '@/lib/sales-display';
+import { cn } from '@/lib/utils';
 
 type Metrics = {
     revenue: string | null;
@@ -88,8 +103,6 @@ type Props = {
     salesUrl: string;
 };
 
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2';
 const integerFormat = new Intl.NumberFormat(undefined, { useGrouping: true });
 const dayFormat = new Intl.DateTimeFormat(undefined, {
     month: 'short',
@@ -171,7 +184,7 @@ function Filters({
                     <Label htmlFor="analytics-group">Group by</Label>
                     <select
                         id="analytics-group"
-                        className={selectClass}
+                        className="pixel-select"
                         value={form.data.group}
                         onChange={(event) =>
                             form.setData('group', event.target.value)
@@ -188,7 +201,7 @@ function Filters({
                     <Label htmlFor="analytics-source">Sales source</Label>
                     <select
                         id="analytics-source"
-                        className={selectClass}
+                        className="pixel-select"
                         value={form.data.source}
                         onChange={(event) =>
                             form.setData('source', event.target.value)
@@ -272,7 +285,7 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                     </p>
                 </div>
                 <div
-                    className="flex items-center gap-1 rounded-lg border p-1"
+                    className="flex items-center gap-1 rounded-md border bg-muted/40 p-1"
                     aria-label="Trend measure"
                 >
                     <Button
@@ -304,7 +317,7 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                         <span className="flex items-center gap-1.5">
                             <span
                                 aria-hidden="true"
-                                className="size-2.5 rounded-sm bg-[#36856e]"
+                                className="size-2.5 rounded-sm bg-[var(--chart-1)]"
                             />{' '}
                             Complete coverage
                         </span>
@@ -322,7 +335,7 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                     No sales or confirmed coverage for this selection.
                 </p>
             )}
-            <details className="rounded-lg border">
+            <details className="rounded-md border">
                 <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
                     View trend data table
                 </summary>
@@ -407,7 +420,7 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
                     </p>
                 </div>
                 <div
-                    className="flex items-center gap-1 rounded-lg border p-1"
+                    className="flex items-center gap-1 rounded-md border bg-muted/40 p-1"
                     aria-label="Catalog breakdown"
                 >
                     <Button
@@ -441,7 +454,38 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
                         points={points}
                         horizontal
                     />
-                    <div className="overflow-auto rounded-lg border">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <TableExport
+                            data={ranking.entries}
+                            columns={[
+                                {
+                                    key: 'name',
+                                    header:
+                                        group === 'products'
+                                            ? 'Product'
+                                            : 'Category',
+                                },
+                                { key: 'quantity', header: 'Quantity sold' },
+                                {
+                                    key: 'revenue',
+                                    header: 'Net revenue',
+                                    render: (r) =>
+                                        money(r.revenue, snapshot.currency),
+                                },
+                                {
+                                    key: 'gross_profit',
+                                    header: 'Gross profit',
+                                    render: (r) =>
+                                        money(
+                                            r.gross_profit ?? '',
+                                            snapshot.currency,
+                                        ),
+                                },
+                            ]}
+                            filename={`analytics-${group}-${snapshot.from}-${snapshot.to}`}
+                        />
+                    </div>
+                    <div className="overflow-auto rounded-md border">
                         <table className="w-full text-left text-sm">
                             <thead className="bg-muted/60">
                                 <tr>
@@ -474,7 +518,7 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
                                                 {entry.name}
                                             </span>
                                             {entry.sku && (
-                                                <span className="text-xs text-muted-foreground">
+                                                <span className="font-mono text-xs text-muted-foreground">
                                                     {entry.sku}
                                                 </span>
                                             )}
@@ -521,10 +565,24 @@ export default function Analytics({
 }: Props) {
     const { summary, previous } = snapshot.data;
     const observed = snapshot.data.current_coverage < snapshot.data.days;
+    const coveragePct =
+        snapshot.data.days > 0
+            ? Math.min(
+                  100,
+                  Math.round(
+                      (snapshot.data.current_coverage / snapshot.data.days) *
+                          100,
+                  ),
+              )
+            : 0;
+    const growthNumber =
+        snapshot.data.growth === null ? null : Number(snapshot.data.growth);
+
     const metrics = [
         {
             label: 'Net revenue',
             value: money(summary.revenue, snapshot.currency),
+            Icon: Wallet,
             note:
                 observed && summary.revenue !== null
                     ? 'Recorded sales from partial coverage'
@@ -533,11 +591,13 @@ export default function Analytics({
         {
             label: 'Sales transactions',
             value: count(summary.transactions),
+            Icon: Receipt,
             note: 'Distinct recorded sales',
         },
         {
             label: 'Average transaction',
             value: money(summary.average_transaction_value, snapshot.currency),
+            Icon: Coins,
             note: summary.transactions
                 ? 'Net revenue per sale'
                 : 'Requires at least one sale',
@@ -545,6 +605,18 @@ export default function Analytics({
         {
             label: 'Revenue growth',
             value: percentage(snapshot.data.growth, true),
+            Icon:
+                growthNumber !== null && growthNumber < 0
+                    ? TrendingDown
+                    : TrendingUp,
+            tone:
+                growthNumber === null
+                    ? undefined
+                    : growthNumber > 0
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : growthNumber < 0
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : undefined,
             note:
                 snapshot.data.growth_reason === 'coverage'
                     ? 'Requires complete coverage in both periods'
@@ -555,11 +627,13 @@ export default function Analytics({
         {
             label: 'Gross profit',
             value: money(summary.gross_profit, snapshot.currency),
+            Icon: Wallet,
             note: `${count(summary.costed_lines)} of ${count(summary.line_count)} lines have known costs`,
         },
         {
             label: 'Gross margin',
             value: percentage(summary.gross_margin),
+            Icon: Percent,
             note: 'Requires known costs and positive net revenue',
         },
     ];
@@ -585,18 +659,36 @@ export default function Analytics({
                 url={analyticsUrl}
                 embedded={embedded}
             />
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/35 px-4 py-3 text-sm">
-                <div className="flex items-start gap-2">
+            <div className="pixel-panel flex flex-wrap items-center justify-between gap-4 bg-muted/30 px-4 py-3.5 text-sm">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
                     <CalendarDays
                         aria-hidden="true"
-                        className="mt-0.5 size-4 shrink-0"
+                        className="mt-0.5 size-4 shrink-0 text-primary"
                     />
-                    <div>
-                        <p className="font-medium">
-                            {snapshot.data.current_coverage} of{' '}
-                            {snapshot.data.days} days confirmed
-                        </p>
-                        <p className="text-muted-foreground">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium">
+                                {snapshot.data.current_coverage} of{' '}
+                                {snapshot.data.days} days confirmed
+                            </p>
+                            <StatusBadge
+                                label={`${coveragePct}% coverage`}
+                                tone={
+                                    coveragePct === 100
+                                        ? 'success'
+                                        : coveragePct > 0
+                                          ? 'warning'
+                                          : 'neutral'
+                                }
+                            />
+                        </div>
+                        <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted">
+                            <div
+                                className="h-full bg-primary transition-all"
+                                style={{ width: `${coveragePct}%` }}
+                            />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
                             {snapshot.data.selected_sources.length
                                 ? `${snapshot.data.selected_sources.length} ${snapshot.data.selected_sources.length === 1 ? 'source' : 'sources'} in scope`
                                 : 'No committed sales sources yet'}
@@ -620,33 +712,36 @@ export default function Analytics({
                 </div>
             </div>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {metrics.map((metric) => (
-                    <div
-                        key={metric.label}
-                        className="pixel-panel space-y-1 p-4"
-                    >
-                        <dt className="text-sm font-medium text-muted-foreground">
-                            {metric.label}
+                {metrics.map(({ label, value, note, Icon, tone }) => (
+                    <div key={label} className="pixel-panel space-y-1.5 p-4">
+                        <dt className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+                            <span>{label}</span>
+                            <Icon
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-muted-foreground/75"
+                            />
                         </dt>
-                        <dd className="text-2xl font-semibold tracking-tight break-words tabular-nums">
-                            {metric.value}
+                        <dd
+                            className={cn(
+                                'text-2xl font-semibold tracking-tight break-words tabular-nums',
+                                tone,
+                            )}
+                        >
+                            {value}
                         </dd>
                         <dd className="text-xs text-muted-foreground">
-                            {metric.note}
+                            {note}
                         </dd>
                     </div>
                 ))}
             </dl>
             {snapshot.data.selected_sources.length === 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4 text-sm">
-                    <p>
-                        Commit a sales CSV to start tracking your business’s
-                        results.
-                    </p>
-                    <Button asChild size="sm" variant="outline">
-                        <Link href={importsUrl}>CSV imports</Link>
-                    </Button>
-                </div>
+                <EmptyState
+                    variant="no-data"
+                    title="No sales sources yet"
+                    description="Commit a sales CSV to start tracking your business's results."
+                    action={{ label: 'CSV imports', href: importsUrl }}
+                />
             )}
             <Trend snapshot={snapshot} />
             <Rankings snapshot={snapshot} />
@@ -659,6 +754,25 @@ export default function Analytics({
                         A weekday average uses confirmed days and requires at
                         least four occurrences of that weekday.
                     </p>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <TableExport
+                            data={snapshot.data.weekday_profile}
+                            columns={[
+                                { key: 'weekday', header: 'Weekday' },
+                                { key: 'days', header: 'Confirmed days' },
+                                {
+                                    key: 'average_revenue',
+                                    header: 'Average net revenue',
+                                    render: (r) =>
+                                        money(
+                                            r.average_revenue ?? '',
+                                            snapshot.currency,
+                                        ),
+                                },
+                            ]}
+                            filename={`analytics-weekday-${snapshot.from}-${snapshot.to}`}
+                        />
+                    </div>
                     <div className="overflow-auto">
                         <table className="w-full text-left">
                             <thead>
@@ -710,31 +824,53 @@ export default function Analytics({
                         confirmed.
                     </p>
                     {snapshot.data.sources.length > 0 ? (
-                        <ul className="divide-y">
-                            {snapshot.data.sources.map((item) => (
-                                <li
-                                    key={item.id}
-                                    className="flex flex-wrap justify-between gap-2 py-2"
-                                >
-                                    <Link
-                                        href={`${importsUrl}/${item.id}`}
-                                        className="font-medium underline-offset-4 hover:underline"
+                        <>
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <TableExport
+                                    data={snapshot.data.sources}
+                                    columns={[
+                                        { key: 'name', header: 'Source name' },
+                                        {
+                                            key: 'source',
+                                            header: 'Source type',
+                                        },
+                                        { key: 'revision', header: 'Revision' },
+                                        {
+                                            key: 'coverage_start',
+                                            header: 'Coverage start',
+                                        },
+                                        {
+                                            key: 'coverage_end',
+                                            header: 'Coverage end',
+                                        },
+                                    ]}
+                                    filename={`analytics-sources-${snapshot.from}-${snapshot.to}`}
+                                />
+                            </div>
+                            <ul className="divide-y">
+                                {snapshot.data.sources.map((item) => (
+                                    <li
+                                        key={item.id}
+                                        className="flex flex-wrap justify-between gap-2 py-2"
                                     >
-                                        {item.name}
-                                    </Link>
-                                    <span className="text-muted-foreground">
-                                        {item.source} · Revision {item.revision}
-                                        {item.coverage_start &&
-                                            ` · ${item.coverage_start} to ${item.coverage_end}`}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
+                                        <Link
+                                            href={`${importsUrl}/${item.id}`}
+                                            className="font-medium underline-offset-4 hover:underline"
+                                        >
+                                            {item.name}
+                                        </Link>
+                                        <span className="text-muted-foreground">
+                                            {item.source} · Revision{' '}
+                                            {item.revision}
+                                            {item.coverage_start &&
+                                                ` · ${item.coverage_start} to ${item.coverage_end}`}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
                     ) : (
-                        <p className="text-muted-foreground">
-                            There are no source imports for the selected and
-                            previous periods.
-                        </p>
+                        <EmptyState variant="no-data" />
                     )}
                 </div>
             </details>

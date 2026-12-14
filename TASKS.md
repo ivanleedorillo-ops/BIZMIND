@@ -1,5 +1,13 @@
 # BIZMIND tasks
 
+## Recreation room correction & live AI execution observability
+
+- [x] Audit Recreation Room clutter, unwanted console-side chairs, all 11 HQ rooms, and the verified root cause of the 1.19 s `Mock analysis #17` run.
+- [x] Redesign Recreation Room into clear Arcade, Bookshelf/Plant, standing Console + TV, Billiards, and Chess zones; remove console-side chairs and preserve opposite chess chairs.
+- [x] Support real uploaded business CSVs in `ProviderConfiguration` when live mode is unrestricted (`BIZMIND_OPENAI_SYNTHETIC_BUSINESS_ID=0`) while preserving synthetic-scope tests and failing explicitly without silent mock fallback.
+- [x] Separate execution mode (`OpenAI · Live AI` vs `Mock · Test mode`) from transport status (`Sync: Live / Polling`), add truthful dependency waiting labels, queue worker banner, safe event descriptions, and interruptible mid-walk Phaser transitions.
+- [x] Verify with frontend lint/typecheck/Vitest/office-life/build, Pint, SQLite & MariaDB test suites, Chrome visual/realtime-sync QA, and E2E journeys; restart local `workflows` queue worker.
+
 ## GitHub source handoff
 
 - [x] Review the first commit for local credentials, private data, and generated files.
@@ -202,6 +210,34 @@
 - [x] Select the latest usable completed week from available history.
 - [x] Add a labeled, revision-pinned recorded-sales estimate for an unconfirmed source.
 - [x] Verify the actual DailyMart export and preserve the confirmed coverage rule for business workflows.
+
+## Living Pixel Office Redesign, Character Art & Real-Time Sync
+
+- [x] Audit tile map, furniture, sprites/portraits, local DB workflow timings, Reverb/polling transport, and provider routing.
+- [x] Redesign the 22 × 17 isometric master floor plan (5 back offices, Main Corridor, Operations with live telemetry console, Central Conference Room, Kitchen & Dining, Lower Corridor, Garden, Lounge, Recreation) with 0 validation issues across 11 rooms and 303 reachable tiles.
+- [x] Upgrade all five subagents to 1:1 crisp `36×52` directional sprites and dedicated `48×48` front-facing executive pixel portraits with distinct faces, hairstyles, accessories, and professional attire.
+- [x] Fix hardcoded HQ mock override in `WorkflowController`, add additive millisecond timing migration (`2026_12_14_001200_add_workflow_timing_precision`), expand zero-payload `HqActivityAvailable` notifications, implement 450 ms adaptive active polling and latency measurement in `useActivity`, and keep Phaser mounted across workflow transitions.
+- [x] Add fast-run replay controls (`0.25×`/`0.5×`/`1×`/`2×`, pause/resume, step, separate actual duration readout, and live-run interruption notice).
+- [x] Verify lint, TypeScript, 27 Vitest tests, build, 22 office tests, Pint, 126 SQLite tests, 10 MariaDB tests, live sync timing QA, multi-viewport QA, and Chrome E2E (`pixel-theme`, `hq-workspace`, `hq`, `workflow`, `forecast`).
+- [ ] Owner reviews the redesigned pixel office, portraits, and real-time workflow sync on local Artisan (and optionally starts Reverb via `php artisan reverb:start` for sub-100 ms WebSocket push).
+
+## Unified AI Headquarters and top-navigation redesign
+
+- [x] Audit pre-redesign shell, Phaser scaling, duplicate status cards, viewport overflow and existing WIP artifacts.
+- [x] Replace permanent vertical sidebar with compact 48 px horizontal top bar (`AppTopNav`), tenant-scoped `navBusinesses` switcher, `Ctrl+K` command palette and mobile sheet across all authenticated routes.
+- [x] Rebuild AI Headquarters into a single-viewport (`100dvh`) desktop workspace with safe `ResizeObserver` + `setParentSize` Phaser scaling, seamless `#222b37` backdrop and consolidated toolbar.
+- [x] Consolidate duplicate status panels into a 5-agent horizontal workforce bar and a collapsible 4-tab contextual inspector (`Agent`, `Activity`, `Rooms`, `Workflow`) with `Conference`/`Operations` quick jumps.
+- [x] Replace stacked lower sections with a bottom Business Workspace Dock and expandable overlay drawer preserving mounted Phaser state, CSV floor drop, analytics, forecasts and printable strategic plans.
+- [x] Verify lint, TypeScript, 27 Vitest tests, production build, 22 office simulation tests, Pint, 125 Laravel SQLite tests, 10 MariaDB tests, multi-viewport/cross-page/print Chrome QA and Chrome E2E journeys (`pixel-theme`, `hq-workspace`, `hq`, `workflow`, `forecast`).
+- [ ] Owner reviews the unified AI Headquarters redesign on local Artisan and decides whether to update legacy `phase02-browser.mjs mvp` print selector (`[data-slot="sidebar-wrapper"]`).
+
+## System-wide UI and UX pass
+
+- [x] Review every page, layout and Headquarters component.
+- [x] Add shared status badges, callouts, skeletons, theme toggle and workspace sidebar navigation.
+- [x] Improve the landing, business, member, import, analytics, forecast, workflow, report and Headquarters screens.
+- [x] Verify lint, types, build, 125 Laravel tests, 22 office tests, and the Chrome `pixel-theme` and `hq-workspace` journeys.
+- [ ] Owner reviews the refreshed interface on local Artisan.
 
 ## Actionable strategic plans and workspace guidance
 

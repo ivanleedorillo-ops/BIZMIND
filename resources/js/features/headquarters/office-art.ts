@@ -20,6 +20,7 @@ import {
     gardenBed,
     groundDepth,
     operations,
+    opsMonitor,
     plants,
     project,
     roomAt,
@@ -156,8 +157,6 @@ export function drawFloor(g: Graphics) {
             }
             if (!id && (r === 5 || r === 11))
                 tile(g, c + 0.04, r + 0.82, 0.92, 0.058, 0, 0x9d846d, 0.65);
-            if (c === 15 && r > 5 && r < 11)
-                tile(g, c + 0.76, r + 0.07, 0.059, 0.88, 0, 0x9d846d, 0.65);
         }
 
     for (const room of roomIds) {
@@ -180,16 +179,25 @@ export function drawFloor(g: Graphics) {
         );
     }
     const runners = [
+        // Operations & Reception arrival mat + waiting rug
         [0.22, 7.95, 1.67, 0.86, 0x54647b],
         [0.08, 8.95, 1.84, 1.96, 0x678078],
-        [5.87, 6.63, 3.83, 3.08, 0x4e6777],
-        [0.65, 13.48, 3.3, 2.99, 0x916556],
-        [17.12, 6.66, 3.68, 3.02, 0x635a70],
-        [5.29, 0.82, 3.61, 2.26, 0x586f73],
-        [10.15, 0.84, 3.62, 2.37, 0x916e7a],
-        [11.24, 6.6, 3.56, 2.9, 0x666d65],
-        [18.27, 2.83, 3.43, 1.98, 0x8f9b82],
-        [14.01, 13.9, 7.74, 1.73, 0x565669],
+        // Back row professional office rugs: Jon, Lina, Amara, Dev
+        [5.29, 0.82, 3.42, 2.26, 0x586f73],
+        [9.29, 0.84, 3.36, 2.24, 0x916e7a],
+        [13.28, 0.84, 3.42, 2.26, 0x666d65],
+        [17.36, 0.82, 4.18, 2.48, 0x635a70],
+        // Central Conference Room grand rug
+        [6.65, 6.63, 4.65, 3.12, 0x4e6777],
+        // Kitchen dining rug
+        [16.85, 8.65, 3.65, 2.02, 0x8f9b82],
+        // Employee Lounge rug (center bottom)
+        [7.65, 13.48, 3.3, 2.99, 0x916556],
+        // Recreation Room coherent zone mats (Arcade, Console, Billiards, Chess)
+        [13.08, 12.08, 2.04, 1.84, 0x525a70],
+        [18.92, 12.08, 2.34, 1.84, 0x4b6069],
+        [13.45, 14.38, 3.1, 2.24, 0x4e5b66],
+        [18.88, 14.45, 2.94, 2.1, 0x5e546b],
     ];
     for (const [c, r, w, l, tint] of runners) {
         tile(g, c, r, w, l, 0.4, 0x594c45, 0.7);
@@ -214,9 +222,10 @@ export function drawFloor(g: Graphics) {
     }
     drawDataFloor(g);
     for (const [c, r, length] of [
-        [6.2, 0.09, 1.6],
+        [6.1, 0.09, 1.6],
         [10.1, 0.09, 1.5],
-        [18.15, 0.15, 1.6],
+        [14.1, 0.09, 1.5],
+        [18.1, 0.09, 1.6],
     ]) {
         tile(g, c, r, length, 1.25, 1, 0xffecc0, 0.16);
         tile(g, c, r + 0.08, length, 0.29, 1, 0xffecc0, 0.19);
@@ -359,7 +368,13 @@ export function drawFurniture(
             .setDepth(groundDepth(fixture.tile, layer + 0.01))
             .setInteractive({ useHandCursor: true })
             .on('pointerup', (pointer: Phaser.Input.Pointer) => {
-                if (pointer.getDistance() < 8) select(fixtureKey(fixture));
+                if (pointer.getDistance() < 8)
+                    select(
+                        fixture.kind === 'opsMonitor' &&
+                            sameTile(fixture.tile, opsMonitor)
+                            ? 'operations'
+                            : fixtureKey(fixture),
+                    );
             });
     }
     return gardenFoliage;

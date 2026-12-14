@@ -1,12 +1,12 @@
 import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
-    Building2,
     ArrowUpRight,
-    Monitor,
-    ClipboardList,
+    Building2,
     ChartNoAxesCombined,
+    ClipboardList,
     FileSpreadsheet,
+    Monitor,
     Package,
     Pencil,
     ReceiptText,
@@ -14,6 +14,7 @@ import {
     UsersRound,
     Workflow,
 } from 'lucide-react';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 
 type Props = {
@@ -38,6 +39,12 @@ type Props = {
     };
 };
 
+const roleHints: Record<string, string> = {
+    owner: 'Full workspace control & analysis',
+    staff: 'Import sales & manage catalog',
+    viewer: 'Read-only analytics & plans',
+};
+
 export default function BusinessOverview({
     business,
     editUrl,
@@ -45,36 +52,12 @@ export default function BusinessOverview({
     headquartersUrl,
     dataLinks,
 }: Props) {
-    const operations = [
+    const dataRecords = [
         {
             label: 'CSV imports',
             detail: 'Upload sales or revisit an import.',
             href: dataLinks.imports,
             Icon: FileSpreadsheet,
-        },
-        {
-            label: 'Analysis workflows',
-            detail: 'Start an analysis or watch a past run.',
-            href: dataLinks.workflows,
-            Icon: Workflow,
-        },
-        {
-            label: 'Sales analytics',
-            detail: 'Explore revenue, trends, and products.',
-            href: dataLinks.analytics,
-            Icon: ChartNoAxesCombined,
-        },
-        {
-            label: 'Revenue forecast',
-            detail: 'See projections and forecast accuracy.',
-            href: dataLinks.forecasts,
-            Icon: TrendingUp,
-        },
-        {
-            label: 'Strategic reports',
-            detail: 'Read and print published plans.',
-            href: dataLinks.reports,
-            Icon: ClipboardList,
         },
         {
             label: 'Sales records',
@@ -90,12 +73,39 @@ export default function BusinessOverview({
         },
     ];
 
+    const intelligence = [
+        {
+            label: 'Sales analytics',
+            detail: 'Explore revenue, trends, and products.',
+            href: dataLinks.analytics,
+            Icon: ChartNoAxesCombined,
+        },
+        {
+            label: 'Revenue forecast',
+            detail: 'See projections and forecast accuracy.',
+            href: dataLinks.forecasts,
+            Icon: TrendingUp,
+        },
+        {
+            label: 'Analysis workflows',
+            detail: 'Start an analysis or watch a past run.',
+            href: dataLinks.workflows,
+            Icon: Workflow,
+        },
+        {
+            label: 'Strategic reports',
+            detail: 'Read and print published plans.',
+            href: dataLinks.reports,
+            Icon: ClipboardList,
+        },
+    ];
+
     return (
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-5 py-7 md:px-8 md:py-10">
+        <div className="mx-auto flex w-full max-w-[1520px] flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
             <Head title={business.name} />
             <Link
                 href="/businesses"
-                className="flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+                className="flex w-fit items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
                 <ArrowLeft aria-hidden="true" className="size-4" />
                 All businesses
@@ -106,12 +116,19 @@ export default function BusinessOverview({
                         <Building2 aria-hidden="true" className="size-5" />
                     </span>
                     <div className="min-w-0 flex-1 basis-48">
-                        <h1 id="business-name" className="pixel-heading">
-                            {business.name}
-                        </h1>
-                        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h1 id="business-name" className="pixel-heading">
+                                {business.name}
+                            </h1>
+                            <StatusBadge
+                                label={business.role}
+                                status={business.role}
+                            />
+                        </div>
+                        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
                             <span>{business.type}</span>
                             <span
+                                className="font-mono text-xs"
                                 aria-label={
                                     'Base currency ' + business.currency_code
                                 }
@@ -123,9 +140,13 @@ export default function BusinessOverview({
                                     'Business timezone ' + business.timezone
                                 }
                             >
-                                {business.timezone}
+                                {business.timezone.replaceAll('_', ' ')}
                             </span>
-                            <span className="capitalize">{business.role}</span>
+                            {roleHints[business.role] && (
+                                <span className="text-xs">
+                                    · {roleHints[business.role]}
+                                </span>
+                            )}
                         </div>
                     </div>
                     {(editUrl || membersUrl) && (
@@ -183,36 +204,76 @@ export default function BusinessOverview({
                     </div>
                 )}
             </section>
-            <section aria-labelledby="business-data" className="space-y-3">
+            <section aria-labelledby="business-data" className="space-y-5">
                 <h2 id="business-data" className="text-lg font-semibold">
                     Business data
                 </h2>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {operations.map(({ label, detail, href, Icon }) => (
-                        <Link
-                            key={href}
-                            href={href}
-                            className="pixel-panel flex min-w-0 items-start gap-3 p-4 hover:border-primary/60 hover:bg-accent"
-                        >
-                            <span className="pixel-icon-tile">
-                                <Icon aria-hidden="true" className="size-5" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                                <span className="block font-semibold">
-                                    {label}
-                                </span>
-                                <span className="mt-1 block text-sm leading-snug text-muted-foreground">
-                                    {detail}
-                                </span>
-                            </span>
-                            <ArrowUpRight
-                                aria-hidden="true"
-                                className="mt-1 size-3.5 shrink-0 text-muted-foreground"
+                <div className="space-y-2.5">
+                    <h3 className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
+                        1 · Sales data & catalog
+                    </h3>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        {dataRecords.map(({ label, detail, href, Icon }) => (
+                            <OperationCard
+                                key={href}
+                                label={label}
+                                detail={detail}
+                                href={href}
+                                Icon={Icon}
                             />
-                        </Link>
-                    ))}
+                        ))}
+                    </div>
+                </div>
+                <div className="space-y-2.5">
+                    <h3 className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
+                        2 · Analytics, forecasting & strategy
+                    </h3>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {intelligence.map(({ label, detail, href, Icon }) => (
+                            <OperationCard
+                                key={href}
+                                label={label}
+                                detail={detail}
+                                href={href}
+                                Icon={Icon}
+                            />
+                        ))}
+                    </div>
                 </div>
             </section>
         </div>
+    );
+}
+
+function OperationCard({
+    label,
+    detail,
+    href,
+    Icon,
+}: {
+    label: string;
+    detail: string;
+    href: string;
+    Icon: typeof FileSpreadsheet;
+}) {
+    return (
+        <Link
+            href={href}
+            className="pixel-panel flex min-w-0 items-start gap-3 p-4 transition-colors hover:border-primary/60 hover:bg-accent"
+        >
+            <span className="pixel-icon-tile">
+                <Icon aria-hidden="true" className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+                <span className="block font-medium">{label}</span>
+                <span className="mt-1 block text-sm leading-snug text-muted-foreground">
+                    {detail}
+                </span>
+            </span>
+            <ArrowUpRight
+                aria-hidden="true"
+                className="mt-1 size-3.5 shrink-0 text-muted-foreground"
+            />
+        </Link>
     );
 }

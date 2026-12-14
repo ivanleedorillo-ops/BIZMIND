@@ -45,6 +45,7 @@ class AiProviderController extends Controller
             ],
             'canChangeCredential' => $this->credentialSession($request),
             'liveAllowed' => config('ai-providers.live_enabled') === true,
+            'restrictedToSynthetic' => $configuration->restrictedToSynthetic(),
             'canDiagnose' => $business !== null && $configuration->configured($provider) && $this->credentialSession($request),
             'usage' => [
                 'attempts' => (int) (clone $recent)->sum('attempts'),
@@ -118,13 +119,23 @@ class AiProviderController extends Controller
 
     private function diagnosticBusiness(ProviderConfiguration $configuration, User $actor): ?Business
     {
-        $id = (int) config('ai-providers.synthetic_business_id');
-        if ($id < 1 || ! $configuration->allowedBusiness($id)) {
+        if (config('ai-providers.live_enabled') !== true) {
             return null;
         }
-        $business = Business::query()->find($id);
+        $id = (int) config('ai-providers.synthetic_business_id');
+        if ($id > 0) {
+            if (! $configuration->allowedBusiness($id)) {
+                return null;
+            }
+            $business = Business::query()->find($id);
 
-        return $business?->roleFor($actor) === BusinessRole::Owner ? $business : null;
+            return $business?->roleFor($actor) === BusinessRole::Owner ? $business : null;
+        }
+
+        return Business::query()
+            ->whereHas('members', fn ($query) => $query->where('user_id', $actor->id)->where('role', BusinessRole::Owner->value))
+            ->orderBy('id')
+            ->first();
     }
 
     private function credentialSession(Request $request): bool

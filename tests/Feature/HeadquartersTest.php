@@ -147,6 +147,45 @@ class HeadquartersTest extends TestCase
             && $event->broadcastAs() === 'workflow.activity' && $event->broadcastWith() === []);
     }
 
+    public function test_millisecond_timing_stage_metadata_and_office_provider_modes_are_exposed_safely(): void
+    {
+        [$business, $owner, $workflow] = $this->start();
+        $engine = app(Workflows::class);
+        while ($task = $workflow->tasks()->where('status', 'queued')->orderBy('id')->first()) {
+            $engine->run($business->id, $workflow->id, $task->id);
+        }
+        $workflow->refresh();
+
+        $this->assertSame('completed', $workflow->status);
+        $this->assertNotNull($workflow->started_at_ms);
+        $this->assertNotNull($workflow->finished_at_ms);
+        $this->assertGreaterThanOrEqual($workflow->started_at_ms, $workflow->finished_at_ms);
+
+        $response = $this->actingAs($owner)
+            ->getJson(route('businesses.workflows.events', [$business, $workflow, 'hq' => 1]))
+            ->assertOk();
+
+        $payload = $response->json();
+        $this->assertSame($workflow->id, $payload['hq']['workflow_id']);
+        $this->assertSame('mock', $payload['hq']['provider']);
+        $this->assertIsInt($payload['server_time_ms']);
+        $this->assertIsInt($payload['hq']['started_at_ms']);
+        $this->assertIsInt($payload['hq']['finished_at_ms']);
+        $this->assertGreaterThan(0, count($payload['events']));
+        $this->assertIsInt($payload['events'][0]['at_ms']);
+        $this->assertSame('queued', $payload['events'][0]['stage']);
+        $this->assertIsString($payload['events'][0]['description']);
+        $this->assertSame('publishing', end($payload['events'])['stage']);
+        $this->assertIsString($payload['hq']['queue_driver']);
+        foreach ($payload['hq']['tasks'] as $task) {
+            $this->assertIsInt($task['started_at_ms']);
+            $this->assertIsInt($task['completed_at_ms']);
+            $this->assertGreaterThanOrEqual($task['started_at_ms'], $task['completed_at_ms']);
+            $this->assertArrayHasKey('request_id', $task);
+            $this->assertArrayNotHasKey('lease_token', $task);
+        }
+    }
+
     /** @return array{Business, User, AiWorkflow} */
     private function start(): array
     {

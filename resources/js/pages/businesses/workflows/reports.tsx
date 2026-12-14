@@ -1,9 +1,10 @@
 import { Link, useForm } from '@inertiajs/react';
-import { FileText } from 'lucide-react';
+import { ChevronRight, FileText } from 'lucide-react';
 import type { FormEvent } from 'react';
 import BusinessPagination from '@/components/businesses/business-pagination';
 import type { Paginated } from '@/components/businesses/business-pagination';
 import DataPage from '@/components/businesses/data-page';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { workflowTime } from '@/lib/workflow-display';
@@ -47,7 +48,10 @@ export default function ReportHistory({
                 </Button>
             }
         >
-            <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
+            <form
+                onSubmit={apply}
+                className="pixel-panel flex flex-wrap items-end gap-3 p-4"
+            >
                 <div className="space-y-2">
                     <Label htmlFor="report-mode">Provider</Label>
                     <select
@@ -56,7 +60,7 @@ export default function ReportHistory({
                         onChange={(event) =>
                             filter.setData('mode', event.target.value)
                         }
-                        className="h-9 min-w-36 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                        className="pixel-select min-w-40"
                     >
                         <option value="">All providers</option>
                         <option value="mock">Mock</option>
@@ -80,9 +84,13 @@ export default function ReportHistory({
                         <thead className="bg-muted/60">
                             <tr>
                                 <th scope="col">Plan</th>
+                                <th scope="col">Provider</th>
                                 <th scope="col">Published</th>
                                 <th scope="col">Dataset revision</th>
                                 <th scope="col">Analysis activity</th>
+                                <th scope="col" className="w-8">
+                                    <span className="sr-only">Open</span>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -94,7 +102,7 @@ export default function ReportHistory({
                                             href={report.url}
                                         >
                                             <FileText
-                                                className="size-4 shrink-0 text-muted-foreground"
+                                                className="size-4 shrink-0 text-primary"
                                                 aria-hidden="true"
                                             />
                                             {report.mode === 'mock'
@@ -102,12 +110,26 @@ export default function ReportHistory({
                                                 : 'Strategic plan'}{' '}
                                             #{report.id}
                                         </Link>
-                                        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                                        <span className="mt-1 block font-mono text-xs font-normal text-muted-foreground">
                                             {report.model}
                                         </span>
                                     </th>
-                                    <td>{workflowTime(report.published_at)}</td>
-                                    <td>{report.revision}</td>
+                                    <td>
+                                        <StatusBadge
+                                            label={
+                                                report.mode === 'openai'
+                                                    ? 'OpenAI'
+                                                    : 'Mock'
+                                            }
+                                            status={report.mode}
+                                        />
+                                    </td>
+                                    <td className="whitespace-nowrap tabular-nums">
+                                        {workflowTime(report.published_at)}
+                                    </td>
+                                    <td className="tabular-nums">
+                                        Revision {report.revision}
+                                    </td>
                                     <td>
                                         <Link
                                             href={report.workflow_url}
@@ -116,13 +138,25 @@ export default function ReportHistory({
                                             View workflow
                                         </Link>
                                     </td>
+                                    <td className="text-right">
+                                        <Link
+                                            href={report.url}
+                                            aria-label={`Open strategic plan #${report.id}`}
+                                            className="inline-flex text-muted-foreground hover:text-foreground"
+                                        >
+                                            <ChevronRight
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                        </Link>
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
                     </table>
                 </section>
             ) : (
-                <div className="pixel-panel p-5 text-sm text-muted-foreground">
+                <div className="pixel-panel border-dashed p-5 text-sm text-muted-foreground">
                     {mode
                         ? 'No published plans match this provider.'
                         : 'Published plans will appear here after an analysis completes.'}

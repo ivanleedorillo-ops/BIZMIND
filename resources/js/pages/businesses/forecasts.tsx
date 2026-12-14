@@ -1,13 +1,22 @@
 import { Link, useForm } from '@inertiajs/react';
-import { Bookmark, ChartNoAxesCombined } from 'lucide-react';
+import {
+    Bookmark,
+    CalendarRange,
+    ChartNoAxesCombined,
+    Gauge,
+    TrendingUp,
+} from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import type { FormEvent } from 'react';
 import DataPage from '@/components/businesses/data-page';
 import ForecastChart from '@/components/businesses/forecast-chart';
 import InputError from '@/components/input-error';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { EmptyState } from '@/components/ui/empty-state';
+import { TableExport } from '@/components/table-export';
 import { exactDecimal, money } from '@/lib/sales-display';
 
 type Week = { from: string; to: string };
@@ -174,7 +183,7 @@ function ForecastFilters({
                                 : (suggestedCutoffs[source] ?? latestCutoff),
                         });
                     }}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                    className="pixel-select"
                 >
                     <option value="">All sources</option>
                     {sources.map((source) => (
@@ -196,7 +205,7 @@ function ForecastFilters({
                             event.target.value as ForecastBasis,
                         )
                     }
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2"
+                    className="pixel-select"
                 >
                     <option value="auto">Automatic</option>
                     <option value="confirmed">Confirmed coverage</option>
@@ -239,95 +248,177 @@ function Projection({ forecast }: { forecast: Forecast }) {
         [data.history, data.projection],
     );
 
+    const projectedTotal = data.projection.reduce(
+        (sum, week) => sum + Number(week.value),
+        0,
+    );
+    const selectedModel = data.models.find(
+        (model) => model.model === data.model,
+    );
+
     return (
-        <section aria-labelledby="forecast-projection" className={panel}>
-            <div>
-                <h2 id="forecast-projection" className="text-lg font-semibold">
-                    Four-week projection
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                    {data.model_label} · {data.eligible_weeks} consecutive{' '}
-                    {recorded ? 'weeks with recorded sales' : 'confirmed weeks'}
-                </p>
-            </div>
-            <ForecastChart
-                points={points}
-                currency={currency}
-                hasRange={hasRange}
-                recorded={recorded}
-            />
-            <div
-                aria-label="Chart legend"
-                className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground"
-            >
-                <span className="flex items-center gap-1.5">
-                    <span
-                        aria-hidden="true"
-                        className="w-4 border-t-2 border-[#39917a]"
-                    />
-                    {recorded ? 'Recorded revenue' : 'Actual revenue'}
-                </span>
-                <span className="flex items-center gap-1.5">
-                    <span
-                        aria-hidden="true"
-                        className="w-4 border-t-2 border-dashed border-[#597cdd]"
-                    />
-                    Forecast
-                </span>
-                {hasRange && (
+        <>
+            <dl className="grid gap-3 sm:grid-cols-3">
+                <div className="pixel-panel space-y-1 p-4">
+                    <dt className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Four-week projected total</span>
+                        <TrendingUp aria-hidden="true" className="size-4" />
+                    </dt>
+                    <dd className="text-2xl font-semibold tabular-nums">
+                        {money(projectedTotal.toFixed(2), currency)}
+                    </dd>
+                    <dd className="text-xs text-muted-foreground">
+                        Sum of next {data.projection.length} projected weeks
+                    </dd>
+                </div>
+                <div className="pixel-panel space-y-1 p-4">
+                    <dt className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Selected model</span>
+                        <Gauge aria-hidden="true" className="size-4" />
+                    </dt>
+                    <dd className="text-lg font-semibold">
+                        {data.model_label ?? 'Unavailable'}
+                    </dd>
+                    <dd className="text-xs text-muted-foreground">
+                        {selectedModel
+                            ? `Holdout MAE ${money(selectedModel.mae, currency)}`
+                            : 'Lowest holdout error'}
+                    </dd>
+                </div>
+                <div className="pixel-panel space-y-1 p-4">
+                    <dt className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Usable history</span>
+                        <CalendarRange aria-hidden="true" className="size-4" />
+                    </dt>
+                    <dd className="text-2xl font-semibold tabular-nums">
+                        {data.eligible_weeks} weeks
+                    </dd>
+                    <dd className="text-xs text-muted-foreground">
+                        {recorded
+                            ? 'Recorded sales basis'
+                            : 'Confirmed coverage'}
+                    </dd>
+                </div>
+            </dl>
+            <section aria-labelledby="forecast-projection" className={panel}>
+                <div>
+                    <h2
+                        id="forecast-projection"
+                        className="text-lg font-semibold"
+                    >
+                        Four-week projection
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        {data.model_label} · {data.eligible_weeks} consecutive{' '}
+                        {recorded
+                            ? 'weeks with recorded sales'
+                            : 'confirmed weeks'}
+                    </p>
+                </div>
+                <ForecastChart
+                    points={points}
+                    currency={currency}
+                    hasRange={hasRange}
+                    recorded={recorded}
+                />
+                <div
+                    aria-label="Chart legend"
+                    className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground"
+                >
                     <span className="flex items-center gap-1.5">
                         <span
                             aria-hidden="true"
-                            className="h-2.5 w-4 rounded-sm bg-[#597cdd30]"
+                            className="w-4 border-t-2 border-[var(--chart-1)]"
                         />
-                        Historical error range
+                        {recorded ? 'Recorded revenue' : 'Actual revenue'}
                     </span>
-                )}
-            </div>
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
-                    <caption className="sr-only">
-                        Projected weekly net revenue
-                    </caption>
-                    <thead className="bg-muted/60">
-                        <tr>
-                            <th scope="col">Week</th>
-                            <th scope="col" className="text-right">
-                                Forecast
-                            </th>
-                            {hasRange && (
+                    <span className="flex items-center gap-1.5">
+                        <span
+                            aria-hidden="true"
+                            className="w-4 border-t-2 border-dashed border-[var(--chart-2)]"
+                        />
+                        Forecast
+                    </span>
+                    {hasRange && (
+                        <span className="flex items-center gap-1.5">
+                            <span
+                                aria-hidden="true"
+                                className="h-2.5 w-4 rounded-sm bg-[#597cdd30]"
+                            />
+                            Historical error range
+                        </span>
+                    )}
+                </div>
+                <div className="overflow-x-auto rounded-md border">
+                    <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
+                        <caption className="sr-only">
+                            Projected weekly net revenue
+                        </caption>
+                        <thead className="bg-muted/60">
+                            <tr>
+                                <th scope="col">Week</th>
                                 <th scope="col" className="text-right">
-                                    Historical error range
+                                    Forecast
                                 </th>
-                            )}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {data.projection.map((week) => (
-                            <tr key={week.from} className="border-b">
-                                <th scope="row" className="font-medium">
-                                    {week.from} – {week.to}
-                                </th>
-                                <td className="text-right whitespace-nowrap tabular-nums">
-                                    {money(week.value, currency)}
-                                </td>
                                 {hasRange && (
-                                    <td className="text-right whitespace-nowrap tabular-nums">
-                                        {money(week.lower, currency)} –{' '}
-                                        {money(week.upper, currency)}
-                                    </td>
+                                    <th scope="col" className="text-right">
+                                        Historical error range
+                                    </th>
                                 )}
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-            <p className="text-xs text-muted-foreground">
-                {hasRange
-                    ? `Ranges use observed errors from ${data.range_blocks} earlier four-week tests. Future revenue can fall outside these ranges.`
-                    : 'Historical error ranges are unavailable until at least eight earlier four-week tests can be calculated.'}
-            </p>
-        </section>
+                        </thead>
+                        <tbody>
+                            {data.projection.map((week) => (
+                                <tr key={week.from} className="border-t">
+                                    <th scope="row" className="font-medium">
+                                        {week.from} – {week.to}
+                                    </th>
+                                    <td className="text-right whitespace-nowrap tabular-nums">
+                                        {money(week.value, currency)}
+                                    </td>
+                                    {hasRange && (
+                                        <td className="text-right whitespace-nowrap tabular-nums">
+                                            {money(week.lower, currency)} –{' '}
+                                            {money(week.upper, currency)}
+                                        </td>
+                                    )}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <TableExport
+                        data={data.projection}
+                        columns={[
+                            { key: 'from', header: 'Week from' },
+                            { key: 'to', header: 'Week to' },
+                            {
+                                key: 'value',
+                                header: 'Forecast',
+                                render: (r) => money(r.value, currency),
+                            },
+                            {
+                                key: 'lower',
+                                header: 'Lower bound',
+                                render: (r) => money(r.lower ?? '', currency),
+                            },
+                            {
+                                key: 'upper',
+                                header: 'Upper bound',
+                                render: (r) => money(r.upper ?? '', currency),
+                            },
+                        ]}
+                        filename={`forecast-projection-${forecast.cutoff}`}
+                    />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                    {hasRange
+                        ? `Ranges use observed errors from ${data.range_blocks} earlier four-week tests. Future revenue can fall outside these ranges.`
+                        : 'Historical error ranges are unavailable until at least eight earlier four-week tests can be calculated.'}
+                </p>
+            </section>
+        </>
     );
 }
 
@@ -349,8 +440,8 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                     then refit on all {data.eligible_weeks} weeks.
                 </p>
             </div>
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+            <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
                     <caption className="sr-only">
                         Model comparison on the four-week holdout
                     </caption>
@@ -374,14 +465,17 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                     </thead>
                     <tbody>
                         {data.models.map((model) => (
-                            <tr key={model.model} className="border-b">
+                            <tr key={model.model} className="border-t">
                                 <th scope="row" className="font-medium">
-                                    {model.label}
-                                    {model.model === data.model && (
-                                        <span className="ml-2 inline-block rounded border px-1.5 text-xs font-normal">
-                                            Selected
-                                        </span>
-                                    )}
+                                    <span className="inline-flex flex-wrap items-center gap-2">
+                                        {model.label}
+                                        {model.model === data.model && (
+                                            <StatusBadge
+                                                label="Selected"
+                                                tone="success"
+                                            />
+                                        )}
+                                    </span>
                                 </th>
                                 <td className="text-right whitespace-nowrap tabular-nums">
                                     {money(model.mae, currency)}
@@ -399,12 +493,40 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                     </tbody>
                 </table>
             </div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <TableExport
+                    data={data.models}
+                    columns={[
+                        { key: 'model', header: 'Model' },
+                        { key: 'label', header: 'Label' },
+                        {
+                            key: 'mae',
+                            header: 'MAE',
+                            render: (r) => money(r.mae, currency),
+                        },
+                        {
+                            key: 'rmse',
+                            header: 'RMSE',
+                            render: (r) => money(r.rmse, currency),
+                        },
+                        {
+                            key: 'mape',
+                            header: 'MAPE',
+                            render: (r) =>
+                                r.mape === null
+                                    ? 'Unavailable'
+                                    : `${exactDecimal(r.mape)}%`,
+                        },
+                    ]}
+                    filename={`forecast-accuracy-${forecast.cutoff}`}
+                />
+            </div>
             {data.models.some((model) => model.mape === null) && (
                 <p className="text-xs text-muted-foreground">
                     MAPE is unavailable when a test week has zero revenue.
                 </p>
             )}
-            <details className="rounded-lg border p-3">
+            <details className="rounded-md border p-3">
                 <summary className="cursor-pointer text-sm font-medium">
                     Actual vs. predicted test weeks
                 </summary>
@@ -451,6 +573,13 @@ export default function RevenueForecastPage(props: Props) {
         props;
     const { data } = forecast;
     const recorded = forecast.basis === 'recorded';
+    const progressPct =
+        data.required_weeks > 0
+            ? Math.min(
+                  100,
+                  Math.round((data.eligible_weeks / data.required_weeks) * 100),
+              )
+            : 0;
 
     return (
         <DataPage
@@ -474,16 +603,27 @@ export default function RevenueForecastPage(props: Props) {
             }
         >
             <ForecastFilters key={forecast.id} {...props} />
-            <p className="text-sm text-muted-foreground">
-                {forecast.source ?? 'All sources'} · Sales through{' '}
-                {forecast.cutoff} ({forecast.timezone}) · Dataset revision{' '}
-                {forecast.revision}
-                {forecast.revision !== forecast.latest_revision &&
-                    ` · Latest revision ${forecast.latest_revision}`}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+                <p>
+                    {forecast.source ?? 'All sources'} · Sales through{' '}
+                    {forecast.cutoff} ({forecast.timezone}) · Dataset revision{' '}
+                    {forecast.revision}
+                    {forecast.revision !== forecast.latest_revision &&
+                        ` · Latest revision ${forecast.latest_revision}`}
+                </p>
+                <StatusBadge
+                    label={
+                        recorded
+                            ? 'Recorded-sales estimate'
+                            : 'Confirmed coverage'
+                    }
+                    tone={recorded ? 'warning' : 'success'}
+                    dot
+                />
+            </div>
             {recorded && (
                 <aside
-                    className="rounded-md border border-amber-600/50 bg-amber-500/10 p-4 text-sm"
+                    className="pixel-callout pixel-callout-warning text-sm"
                     aria-label="Forecast basis"
                 >
                     <p className="font-semibold">Recorded-sales estimate</p>
@@ -505,26 +645,40 @@ export default function RevenueForecastPage(props: Props) {
                     aria-labelledby="forecast-insufficient"
                     className={panel}
                 >
-                    <h2
-                        id="forecast-insufficient"
-                        className="text-lg font-semibold"
-                    >
-                        Insufficient history
-                    </h2>
-                    <p className="text-sm">
-                        {data.eligible_weeks} of {data.required_weeks} required
-                        consecutive{' '}
-                        {recorded
-                            ? 'weeks with recorded sales.'
-                            : 'confirmed weeks.'}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2
+                            id="forecast-insufficient"
+                            className="text-lg font-semibold"
+                        >
+                            Insufficient history
+                        </h2>
+                        <StatusBadge
+                            label={`${data.eligible_weeks} / ${data.required_weeks} weeks`}
+                            tone="warning"
+                        />
+                    </div>
+                    <div className="space-y-1.5">
+                        <p className="text-sm">
+                            {data.eligible_weeks} of {data.required_weeks}{' '}
+                            required consecutive{' '}
+                            {recorded
+                                ? 'weeks with recorded sales.'
+                                : 'confirmed weeks.'}
+                        </p>
+                        <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-muted">
+                            <div
+                                className="h-full bg-amber-500 transition-all"
+                                style={{ width: `${progressPct}%` }}
+                            />
+                        </div>
+                    </div>
                     {props.coverage?.lastSale && (
                         <dl className="grid gap-2 rounded-sm border bg-muted/35 p-3 text-sm sm:grid-cols-2">
                             <div>
                                 <dt className="text-muted-foreground">
                                     Recorded sales dates
                                 </dt>
-                                <dd className="font-medium">
+                                <dd className="font-medium tabular-nums">
                                     {props.coverage.firstSale} to{' '}
                                     {props.coverage.lastSale}
                                 </dd>
@@ -533,7 +687,7 @@ export default function RevenueForecastPage(props: Props) {
                                 <dt className="text-muted-foreground">
                                     Confirmed coverage through
                                 </dt>
-                                <dd className="font-medium">
+                                <dd className="font-medium tabular-nums">
                                     {props.coverage.confirmedThrough ??
                                         'No dates confirmed'}
                                 </dd>
@@ -577,14 +731,48 @@ export default function RevenueForecastPage(props: Props) {
                     </div>
                 </section>
             )}
+            {data.reason && (
+                <EmptyState
+                    variant="no-data"
+                    title="Insufficient history for forecast"
+                    description={reasons[data.reason]}
+                    action={{
+                        label: 'View CSV imports',
+                        href: importsUrl,
+                    }}
+                />
+            )}
             <details className={panel}>
                 <summary className="cursor-pointer text-sm font-medium">
                     {recorded
                         ? 'Weekly recorded sales and coverage'
                         : 'Weekly coverage and actuals'}
                 </summary>
-                <div className="mt-3 max-h-96 overflow-auto">
-                    <table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+                <div className="mt-3 max-h-96 overflow-auto rounded-md border">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <TableExport
+                            data={data.history.toReversed()}
+                            columns={[
+                                { key: 'to', header: 'Week ending' },
+                                {
+                                    key: 'confirmed_days',
+                                    header: 'Confirmed days',
+                                    render: (r) => `${r.confirmed_days} of 7`,
+                                },
+                                {
+                                    key: 'revenue',
+                                    header: 'Net revenue',
+                                    render: (r) =>
+                                        money(
+                                            r.revenue ?? '',
+                                            forecast.currency,
+                                        ),
+                                },
+                            ]}
+                            filename={`forecast-history-${forecast.cutoff}`}
+                        />
+                    </div>
+                    <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
                         <caption className="sr-only">
                             Revenue and confirmed coverage by week
                         </caption>
@@ -601,7 +789,7 @@ export default function RevenueForecastPage(props: Props) {
                         </thead>
                         <tbody>
                             {data.history.toReversed().map((week) => (
-                                <tr key={week.to} className="border-b">
+                                <tr key={week.to} className="border-t">
                                     <th scope="row" className="font-medium">
                                         {week.to}
                                     </th>

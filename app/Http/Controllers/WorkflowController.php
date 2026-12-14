@@ -16,6 +16,7 @@ use App\Services\Providers\ProviderConfiguration;
 use App\Services\Workflows\HqActivity;
 use App\Services\Workflows\WorkflowBudget;
 use App\Services\Workflows\Workflows;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -47,7 +48,8 @@ class WorkflowController extends Controller
             'sources' => $office['sources'] ?? [],
             'selectedSource' => $office['source'] ?? null,
             'importUrl' => $office === null ? null : OfficeLinks::panel($business, 'data'),
-            'modes' => $office === null ? $providers->modes($business) : ['default' => 'mock', 'live' => false],
+            'modes' => $providers->modes($business),
+            'providerStatus' => $providers->status($business),
         ];
     }
 
@@ -60,9 +62,9 @@ class WorkflowController extends Controller
             'input_import' => ['nullable', 'integer', 'min:1'],
         ]);
         $office = $request->boolean('office');
-        $workflow = $workflows->start($business, $request->user(), $office ? 'mock' : ($validated['mode'] ?? null), source: $validated['source'] ?? null, inputImportId: isset($validated['input_import']) ? (int) $validated['input_import'] : null);
+        $workflow = $workflows->start($business, $request->user(), $validated['mode'] ?? null, source: $validated['source'] ?? null, inputImportId: isset($validated['input_import']) ? (int) $validated['input_import'] : null);
         if ($office && $workflow->status === 'completed') {
-            Inertia::flash('toast', ['type' => 'success', 'message' => 'Opened the completed run for this dataset. Use Replay activity to watch the agents.']);
+            Inertia::flash('toast', ['type' => 'success', 'message' => 'Reused cached completed run for this dataset revision. Use Replay activity to review each recorded stage.']);
         }
 
         return $office
@@ -92,7 +94,7 @@ class WorkflowController extends Controller
                 'id' => $task->id, 'role' => $task->role_code->label(), 'revision' => $task->revision_number,
                 'status' => $task->status, 'attempts' => $task->attempts, 'code' => $task->failure_code,
             ]),
-            'events' => $workflow->events()->orderBy('sequence_no')->get()->map($this->event(...)),
+            'events' => $workflow->events()->orderBy('sequence_no')->get()->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)),
             'usage' => $budget->totals($workflow),
             'cancelUrl' => $workflow->isActive() && Gate::allows('runAnalysis', $business)
                 ? route('businesses.workflows.cancel', [$business, $workflow]) : null,
@@ -225,7 +227,7 @@ class WorkflowController extends Controller
             'business' => $this->business($business),
             'workflow' => $workflow === null ? null : $this->summary($business, $workflow),
             'snapshot' => $workflow === null ? null : $hq->snapshot($business, $workflow),
-            'events' => $workflow?->events()->orderBy('sequence_no')->get()->map($this->event(...)) ?? [],
+            'events' => $workflow?->events()->orderBy('sequence_no')->get()->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)) ?? [],
             'eventsUrl' => $workflow === null ? null : route('businesses.workflows.events', [$business, $workflow], absolute: false),
             'socket' => $workflow === null ? null : $hq->socket(),
             'followUrl' => $follow ? route('businesses.headquarters.current', $business, absolute: false) : null,
@@ -244,10 +246,11 @@ class WorkflowController extends Controller
         $page = $events->take(100);
 
         $payload = [
-            'events' => $page->map($this->event(...)),
+            'events' => $page->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)),
             'next_after' => $page->last()->sequence_no ?? $after,
             'has_more' => $events->count() > 100,
             'status' => $workflow->status,
+            'server_time_ms' => (int) round(microtime(true) * 1000),
         ];
         if ($includeHq) {
             $payload['hq'] = $hq->snapshot($business, $workflow->refresh());
@@ -343,20 +346,91 @@ class WorkflowController extends Controller
             'mode' => $workflow->provider, 'model' => $workflow->model, 'purpose' => $workflow->purpose,
             'failure' => $workflow->failure_code,
             'started_at' => $workflow->created_at?->toISOString(),
+            'finished_at' => $workflow->finished_at?->toISOString(),
+            'started_at_ms' => $workflow->started_at_ms ?? $workflow->created_at?->getTimestampMs(),
+            'finished_at_ms' => $workflow->finished_at_ms ?? $workflow->finished_at?->getTimestampMs(),
             'source' => $workflow->source_system,
             'url' => $office ? OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]) : route('businesses.workflows.show', [$business, $workflow]),
         ];
     }
 
     /** @return array<string, mixed> */
-    private function event(AiWorkflowEvent $event): array
+    private function event(AiWorkflowEvent $event, ?string $provider = null): array
     {
+        $atMs = $event->occurred_at_ms ?? $event->created_at->getTimestampMs();
+        $stage = match ($event->role_code) {
+            WorkflowRole::Data->value => 'data_preparation',
+            WorkflowRole::Sales->value => 'sales_analysis',
+            WorkflowRole::Marketing->value => 'marketing_analysis',
+            WorkflowRole::Review->value => 'review_synthesis',
+            WorkflowRole::Strategy->value => 'strategy_generation',
+            default => match ($event->type) {
+                'workflow_started' => 'queued',
+                'report_sent' => 'review_synthesis',
+                'report_created', 'workflow_completed' => 'publishing',
+                default => $event->status,
+            },
+        };
+
         return [
+            'workflow_id' => $event->ai_workflow_id,
             'sequence' => $event->sequence_no, 'type' => $event->type, 'status' => $event->status,
+            'stage' => $stage,
+            'description' => $this->eventDescription($event, $provider),
             'role' => $event->role_code === null ? null : WorkflowRole::from($event->role_code)->label(),
             'role_code' => $event->role_code, 'task_id' => $event->ai_task_id,
-            'code' => $event->code, 'at' => $event->created_at->toISOString(),
+            'code' => $event->code,
+            'at' => CarbonImmutable::createFromTimestampMsUTC($atMs)->format('Y-m-d\TH:i:s.v\Z'),
+            'at_ms' => $atMs,
         ];
+    }
+
+    private function eventDescription(AiWorkflowEvent $event, ?string $provider): string
+    {
+        $live = $provider === 'openai';
+
+        return match ($event->type) {
+            'workflow_started' => $live
+                ? 'Queued live OpenAI analysis run for committed sales data.'
+                : 'Queued deterministic mock analysis run for saved sales data.',
+            'task_assigned' => match ($event->role_code) {
+                WorkflowRole::Data->value => 'Queued CSV profiling, analytics, and forecast preparation.',
+                WorkflowRole::Sales->value => 'Queued sales and financial evidence analysis.',
+                WorkflowRole::Marketing->value => 'Queued marketing opportunity evaluation.',
+                WorkflowRole::Review->value => 'Queued cross-agent evidence consistency review.',
+                WorkflowRole::Strategy->value => 'Queued executive strategic plan synthesis.',
+                default => 'Queued workflow stage.',
+            },
+            'task_started', 'analysis_started' => match ($event->role_code) {
+                WorkflowRole::Data->value => 'Validating CSV metrics, coverage, and baseline forecast.',
+                WorkflowRole::Sales->value => $live
+                    ? 'Analyzing sales trends via OpenAI (waiting for AI response).'
+                    : 'Analyzing sales trends (mock provider).',
+                WorkflowRole::Marketing->value => $live
+                    ? 'Evaluating marketing options via OpenAI (waiting for AI response).'
+                    : 'Evaluating marketing options (mock provider).',
+                WorkflowRole::Strategy->value => $live
+                    ? 'Drafting strategic plan via OpenAI (waiting for AI response).'
+                    : 'Drafting strategic plan (mock provider).',
+                default => 'Running workflow stage.',
+            },
+            'meeting_started' => $live
+                ? 'Reviewing analyst findings via OpenAI (waiting for AI response).'
+                : 'Reviewing analyst findings in conference room (mock provider).',
+            'task_completed' => 'Completed stage and persisted verified outputs.',
+            'report_created' => $event->role_code === null
+                ? 'Published verified strategic plan.'
+                : 'Saved verified analyst findings.',
+            'report_sent' => 'Submitted analyst reports for cross-agent review.',
+            'revision_requested' => 'Requested evidence revision from analysts.',
+            'task_failed' => $event->status === 'waiting'
+                ? 'Stage attempt failed; scheduled automatic retry.'
+                : 'Stage failed; workflow halted without substituting mock results.',
+            'workflow_completed' => 'Analysis completed and strategic plan published.',
+            'workflow_failed' => 'Analysis failed; review diagnostics before retrying.',
+            'workflow_cancelled' => 'Analysis cancelled by business owner.',
+            default => $event->type,
+        };
     }
 
     /** @return array{name: string, url: string, workflowsUrl: string} */

@@ -83,60 +83,121 @@ export const poses = [
 export type Pose = (typeof poses)[number];
 export const characters = 'hq-characters';
 const directions: Facing[] = ['left', 'right', 'back-left', 'back-right'];
-const width = 30;
-const height = 42;
+const width = 36;
+const height = 52;
 
-const wardrobe = {
+type Wardrobe = {
+    cut: 'short' | 'swept' | 'long' | 'natural' | 'executive';
+    skin: string;
+    skinShade: string;
+    hair: string;
+    hairLight: string;
+    temple?: string;
+    glasses?: boolean;
+    blazer: string;
+    lapel: string;
+    blazerShadow: string;
+    tie: string;
+    tieShade: string;
+    trousers: string;
+    trousersLight: string;
+    tall: number;
+    build: number;
+};
+
+const wardrobe: Record<RoleCode, Wardrobe> = {
     A01: {
-        cut: 'bob',
-        fabric: '#345568',
-        light: '#507d89',
-        trim: '#8ac6ce',
+        cut: 'short',
+        skin: '#ecc09d',
+        skinShade: '#d5a27d',
+        hair: '#2f2421',
+        hairLight: '#4c3a35',
+        glasses: true,
+        blazer: '#2f4c73',
+        lapel: '#466894',
+        blazerShadow: '#223856',
+        tie: '#5e7e82',
+        tieShade: '#476367',
+        trousers: '#2b3642',
+        trousersLight: '#3c4a59',
         tall: 0,
         build: 0,
     },
     A02: {
-        cut: 'fade',
-        fabric: '#4b6557',
-        light: '#708775',
-        trim: '#d9ab6e',
+        cut: 'swept',
+        skin: '#c9956b',
+        skinShade: '#ae7a52',
+        hair: '#3e2b1f',
+        hairLight: '#5a402f',
+        blazer: '#556252',
+        lapel: '#6f7f6b',
+        blazerShadow: '#3e483c',
+        tie: '#577378',
+        tieShade: '#42595e',
+        trousers: '#30393f',
+        trousersLight: '#434e56',
         tall: 1,
         build: 1,
     },
     A03: {
-        cut: 'ponytail',
-        fabric: '#695078',
-        light: '#94729b',
-        trim: '#e7be85',
+        cut: 'long',
+        skin: '#e8bfa0',
+        skinShade: '#cf9f7d',
+        hair: '#5a3d2e',
+        hairLight: '#7a5542',
+        blazer: '#6e4d69',
+        lapel: '#8c6887',
+        blazerShadow: '#52374f',
+        tie: '#577d80',
+        tieShade: '#426164',
+        trousers: '#2d343e',
+        trousersLight: '#414a57',
         tall: 0,
         build: 0,
     },
     A04: {
         cut: 'natural',
-        fabric: '#804f49',
-        light: '#ad7464',
-        trim: '#dfb27c',
+        skin: '#ad7852',
+        skinShade: '#8f5f3d',
+        hair: '#1f2228',
+        hairLight: '#383d47',
+        blazer: '#745d4a',
+        lapel: '#927862',
+        blazerShadow: '#584536',
+        tie: '#5a7a7e',
+        tieShade: '#445e62',
+        trousers: '#2c333b',
+        trousersLight: '#3f4852',
         tall: 1,
         build: 0,
     },
     A05: {
-        cut: 'part',
-        fabric: '#394655',
-        light: '#536275',
-        trim: '#ead08b',
+        cut: 'executive',
+        skin: '#cfa281',
+        skinShade: '#b38564',
+        hair: '#343c47',
+        hairLight: '#4d5766',
+        temple: '#929ba3',
+        blazer: '#2d3845',
+        lapel: '#455466',
+        blazerShadow: '#1e2630',
+        tie: '#d2ad56',
+        tieShade: '#a6853c',
+        trousers: '#242d37',
+        trousersLight: '#35414f',
         tall: 2,
         build: 1,
     },
-} as const;
+};
 
 function characterMotion(role: RoleCode, pose: Pose) {
     const bend =
         pose === 'sit-prep'
             ? 1
             : pose === 'sit-bend'
-              ? 2
+              ? 3
               : pose === 'sit-lower'
-                ? 4
+                ? 5
                 : 0;
     const gesture = pose.startsWith('sit-') ? pose.slice(4) : pose;
     const seated =
@@ -161,11 +222,11 @@ function characterMotion(role: RoleCode, pose: Pose) {
         'walk-e',
         'walk-f',
     ].indexOf(gait);
-    const stride = [3, 2, 0, -3, -2, 0][walk] ?? 0;
+    const stride = [4, 2, 0, -4, -2, 0][walk] ?? 0;
     const bob = walk === 0 || walk === 3 || pose === 'idle-breath' ? 1 : 0;
-    const torso = 19 - wardrobe[role].tall + bob + (seated ? 5 : bend);
+    const torso = 24 - wardrobe[role].tall + bob + (seated ? 6 : bend);
     const head =
-        torso - 12 + (gesture === 'nod' ? 2 : gesture === 'surprise' ? -2 : 0);
+        torso - 14 + (gesture === 'nod' ? 2 : gesture === 'surprise' ? -2 : 0);
     const tilt = gesture === 'tilt' || pose === 'aim' ? -2 : bend;
     const high = [
         'wave',
@@ -210,24 +271,24 @@ function characterMotion(role: RoleCode, pose: Pose) {
         ].includes(gesture);
     const handX = extended
         ? gesture === 'receive'
-            ? 24
-            : 27
+            ? 28
+            : 31
         : high || gesture === 'arcade-right'
-          ? 24
+          ? 28
           : mid
-            ? 23
-            : 20;
+            ? 27
+            : 24;
     const handY = high
-        ? torso - 4
+        ? torso - 5
         : gesture === 'point' || gesture === 'speech-accent'
           ? torso + 1
           : extended
-            ? torso + 4
+            ? torso + 5
             : ['sip', 'eat', 'think', 'adjust'].includes(gesture)
               ? torso - 3
               : mid
-                ? torso + 5
-                : torso + 9 - stride;
+                ? torso + 6
+                : torso + 11 - stride;
     return {
         bend,
         gesture,
@@ -249,14 +310,28 @@ function drawCharacter(
     direction: Facing,
     pose: Pose,
 ) {
-    const station = stations.find((entry) => entry.role === role);
-    if (!station) return;
-    const { cut, fabric, light, trim, build } = wardrobe[role];
+    const style = wardrobe[role];
     const rear = direction.startsWith('back');
-    const outline = '#1b2932';
-    const shirt = '#e5dbc4';
-    const skin = station.skin;
-    const hair = station.hair;
+    const outline = '#172026';
+    const shirt = '#eef2f5';
+    const shirtShade = '#d4dde3';
+    const {
+        cut,
+        skin,
+        skinShade,
+        hair,
+        hairLight,
+        temple,
+        glasses,
+        blazer,
+        lapel,
+        blazerShadow,
+        tie,
+        tieShade,
+        trousers,
+        trousersLight,
+        build,
+    } = style;
     const {
         bend,
         gesture,
@@ -278,167 +353,303 @@ function drawCharacter(
     }
     const px = (x: number, y: number, w: number, h: number, color: string) => {
         ctx.fillStyle = color;
-        ctx.fillRect(x, y, w, h);
+        ctx.fillRect(
+            Math.round(x),
+            Math.round(y),
+            Math.round(w),
+            Math.round(h),
+        );
     };
 
-    if (cut === 'ponytail') {
-        px(6, head + 3, 5, 10, outline);
-        px(6, head + 5, 4, 7 + bob, hair);
-        px(7, head + 5, 3, 2, trim);
+    // Back hair behind shoulders for Lina's shoulder-length silhouette
+    if (cut === 'long' && !rear) {
+        px(9, head + 5, 5, 13, outline);
+        px(10, head + 6, 4, 11 + bob, hair);
+        px(11, head + 7, 1, 8, hairLight);
     }
-    if (cut === 'bob') px(8, head + 4, 5, 11, hair);
 
+    // Legs & tailored trousers + dark leather shoes anchored cleanly at y = 51
     const shoe = (x: number, bottom: number) => {
-        px(x, bottom - 2, 7, 3, outline);
-        px(x + 1, bottom - 2, 4, 1, '#526267');
+        px(x, bottom - 3, 8, 3, outline);
+        px(x + 1, bottom - 3, 5, 2, '#2a333b');
+        px(x + 2, bottom - 3, 3, 1, '#586773');
     };
-    const leftFoot = 8 - stride;
-    const rightFoot = 15 + stride;
-    px(
-        leftFoot,
-        seated ? 34 : 30 + bend,
-        seated ? 8 : 6,
-        seated ? 5 : 9 - bend,
-        outline,
-    );
+    const leftFoot = 10 - stride;
+    const rightFoot = 18 + stride;
+    const legTop = seated ? 41 : 37 + bend;
+    px(leftFoot, legTop, seated ? 9 : 7, seated ? 7 : 12 - bend, outline);
     px(
         leftFoot + 1,
-        seated ? 34 : 31,
-        seated ? 6 : 4,
-        seated ? 4 : 7,
-        '#4b5964',
+        legTop + 1,
+        seated ? 7 : 5,
+        seated ? 5 : 9 - bend,
+        trousers,
     );
-    px(rightFoot, seated ? 33 : 30, 6, walk === 2 ? 7 : 9, outline);
-    px(rightFoot + 1, seated ? 34 : 31, 4, walk === 2 ? 4 : 7, '#596772');
-    shoe(leftFoot, walk === 0 || walk === 1 ? 39 : 41);
-    shoe(rightFoot + (seated ? 1 : 0), walk === 3 || walk === 4 ? 39 : 41);
+    px(leftFoot + 2, legTop + 1, 2, seated ? 4 : 8 - bend, trousersLight);
 
-    px(9 - build, torso, 12 + build * 2, 13 - (seated ? 3 : 0), outline);
-    px(10 - build, torso + 1, 10 + build * 2, 10 - (seated ? 3 : 0), fabric);
-    px(10 - build, torso + 1, 9 + build * 2, 2, light);
-    px(11, torso + 9 - (seated ? 3 : 0), 7, 1, light);
+    px(rightFoot, legTop, 7, walk === 2 ? 9 : seated ? 7 : 12 - bend, outline);
+    px(
+        rightFoot + 1,
+        legTop + 1,
+        5,
+        walk === 2 ? 6 : seated ? 5 : 9 - bend,
+        trousersLight,
+    );
+    px(rightFoot + 4, legTop + 1, 1, seated ? 4 : 8 - bend, trousers);
+
+    shoe(leftFoot, walk === 0 || walk === 1 ? 49 : 51);
+    shoe(rightFoot + (seated ? 1 : 0), walk === 3 || walk === 4 ? 49 : 51);
+
+    // Tailored professional blazer / jacket
+    const bodyW = 14 + build * 2;
+    const bodyH = seated ? 12 : 16;
+    const bodyX = 11 - build;
+    px(bodyX, torso, bodyW, bodyH, outline);
+    px(bodyX + 1, torso + 1, bodyW - 2, bodyH - 2, blazer);
+    // Shoulder highlight & side shadow for crisp isometric shading
+    px(bodyX + 1, torso + 1, bodyW - 3, 2, lapel);
+    px(bodyX + 1, torso + 3, 2, bodyH - 4, blazerShadow);
+    px(bodyX + 2, torso + bodyH - 3, bodyW - 4, 1, blazerShadow);
+
     if (rear) {
-        px(12, torso + 1, 2, 9 - (seated ? 3 : 0), light);
-        if (role === 'A03') px(13, torso + 1, 5, 2, trim);
-        if (role === 'A05') px(11, torso + 6, 9, 1, '#2c3945');
+        // Back vent & collar trim
+        px(17, torso + 1, 2, bodyH - 4, lapel);
+        px(13, torso + bodyH - 4, 10, 1, blazerShadow);
+        if (role === 'A05') px(13, torso + 7, 10, 1, '#1a232d');
     } else {
-        px(14, torso + 1, 5, 5, shirt);
-        px(14, torso + 2, 2, 4, light);
-        px(18, torso + 1, 1, 5, light);
-        if (role === 'A02' || role === 'A05') {
-            px(16, torso + 2, 2, role === 'A05' ? 7 : 5, trim);
-            px(18, torso + 5, 1, 1, shirt);
-        } else {
-            if (role === 'A04') {
-                px(12, torso + 1, 2, 6, trim);
-                px(17, torso + 6, 2, 3, trim);
-            }
-            px(16, torso + 4, 2, 1, trim);
-            px(11, torso + 7, 3, 1, trim);
-        }
+        // White shirt V-neck, tailored notched lapels, and signature tie
+        px(16, torso + 1, 6, 7, shirt);
+        px(16, torso + 1, 1, 6, shirtShade);
+        // Left & right jacket lapels framing shirt
+        px(14, torso + 2, 2, 5, lapel);
+        px(15, torso + 5, 1, 3, lapel);
+        px(22, torso + 2, 2, 5, lapel);
+        // Tie knot & blade
+        px(18, torso + 2, 2, 2, tieShade);
+        px(18, torso + 4, 2, seated ? 4 : 6, tie);
+        px(19, torso + 4, 1, seated ? 3 : 5, tieShade);
+        // Subtle blazer button & breast pocket detail
+        px(16, torso + 9, 1, 1, blazerShadow);
+        px(12, torso + 4, 2, 1, shirtShade);
     }
 
+    // Arms & hands (with keyboard-reaching rear arms when typing at desk)
     if (rear && (pose === 'type' || pose === 'type-tap' || pose === 'mouse')) {
-        // Near forearm rises from the elbow to the desk. The far sleeve
-        // disappears behind the torso as she faces the monitor.
         const tap = pose === 'type-tap' ? 1 : 0;
-        px(20, torso + 1, 4, 6, outline);
-        px(21, torso + 1, 3, 5, fabric);
-        px(23, torso + 1, 3, 4, light);
-        px(24, torso - 3, 3, 5, light);
-        px(25, torso - 5 - tap, 3, 3, shirt);
-        px(26, torso - 7 - tap, 3, 3, skin);
+        px(24, torso + 2, 5, 7, outline);
+        px(25, torso + 2, 3, 6, blazer);
+        px(27, torso + 1, 4, 5, lapel);
+        px(28, torso - 4, 4, 6, lapel);
+        px(29, torso - 6 - tap, 3, 3, shirt);
+        px(30, torso - 9 - tap, 4, 3, skin);
         if (pose === 'mouse') {
-            px(8, torso - 2, 3, 6, fabric);
-            px(9, torso - 6, 3, 5, light);
-            px(10, torso - 9, 3, 4, skin);
+            px(9, torso - 2, 4, 7, blazer);
+            px(10, torso - 7, 4, 6, lapel);
+            px(11, torso - 10, 4, 4, skin);
         }
     } else {
-        const farHand = torso + 9 + (walk >= 0 ? stride : 0);
-        px(6 - build, torso + 2, 4, 7, outline);
-        px(7 - build, torso + 2, 2, Math.max(3, farHand - torso - 2), light);
-        px(7 - build, farHand, 2, 2, skin);
-        px(19 + build, torso + 2, 4, 6, outline);
-        px(20 + build, torso + 2, 2, 5, light);
+        const farHand = torso + 11 + (walk >= 0 ? stride : 0);
+        // Far arm
+        px(bodyX - 3, torso + 2, 4, 9, outline);
         px(
-            Math.min(21, handX),
-            Math.min(torso + 5, handY),
-            3,
-            Math.abs(handY - torso - 5) + 2,
-            fabric,
+            bodyX - 2,
+            torso + 2,
+            2,
+            Math.max(4, farHand - torso - 2),
+            blazerShadow,
         );
-        if (handX > 22) {
-            px(22, handY + 1, handX - 21, 2, outline);
-            px(22, handY, handX - 21, 1, light);
+        px(bodyX - 2, farHand - 1, 2, 1, shirt);
+        px(bodyX - 2, farHand, 2, 3, skin);
+        // Near arm
+        px(bodyX + bodyW - 1, torso + 2, 4, 8, outline);
+        px(bodyX + bodyW, torso + 2, 2, 6, lapel);
+        px(
+            Math.min(25, handX),
+            Math.min(torso + 6, handY),
+            4,
+            Math.abs(handY - torso - 6) + 2,
+            blazer,
+        );
+        if (handX > 26) {
+            px(26, handY + 1, handX - 25, 3, outline);
+            px(26, handY, handX - 25, 2, lapel);
         }
+        px(handX - 1, handY, 2, 2, shirt);
         px(handX, handY, 3, 3, skin);
-        if (role === 'A02' || role === 'A05') px(handX, handY, 2, 1, trim);
+        if (role === 'A05') px(handX, handY, 2, 1, tie);
     }
+
     if (gesture === 'fold') {
-        px(8, torso + 5, 13, 3, outline);
-        px(9, torso + 5, 10, 2, light);
-        px(15, torso + 6, 3, 2, skin);
+        px(10, torso + 6, 16, 4, outline);
+        px(11, torso + 7, 13, 2, lapel);
+        px(19, torso + 7, 3, 2, skin);
     }
     if (gesture === 'shrug' || gesture === 'surprise') {
-        px(5, torso + 3, 5, 3, light);
-        px(4, torso + 2, 3, 3, skin);
+        px(6, torso + 3, 6, 4, lapel);
+        px(5, torso + 2, 3, 3, skin);
         if (gesture === 'shrug') {
-            px(21, torso + 3, 5, 3, light);
-            px(25, torso + 2, 3, 3, skin);
+            px(25, torso + 3, 6, 4, lapel);
+            px(30, torso + 2, 3, 3, skin);
         }
     }
     if (pose === 'stretch') {
-        px(5, torso - 4, 3, 9, light);
-        px(5, torso - 6, 3, 2, skin);
+        px(6, torso - 5, 4, 11, lapel);
+        px(6, torso - 8, 3, 3, skin);
     }
 
+    // Neck connecting torso and head
+    px(15, torso - 2, 6, 3, skinShade);
+    px(16, torso - 2, 4, 2, skin);
+
+    // Expressive Head & Hair Silhouette
     ctx.save();
     ctx.translate(tilt, 0);
+    const hx = 11;
     const crown =
         cut === 'natural'
-            ? head - 3
-            : cut === 'part' || cut === 'ponytail'
+            ? head - 4
+            : cut === 'swept' || cut === 'executive'
               ? head - 2
               : head - 1;
-    px(9, head, 12, 11, outline);
-    px(11, crown, 8, 3, hair);
-    px(10, head, 10, 9, rear ? hair : skin);
-    px(10, head, 6, cut === 'fade' ? 4 : 6, hair);
-    px(15, head, 5, cut === 'part' ? 4 : 2, hair);
-    px(12, crown + 1, 5, 1, '#727071');
-    if (cut === 'natural') {
-        px(8, head + 1, 3, 6, hair);
-        px(9, crown + 2, 4, 3, hair);
-        px(17, crown + 1, 4, 4, hair);
+
+    // Head outline & base
+    px(hx - 1, head - 1, 16, 15, outline);
+    px(hx, head, 14, 13, rear ? hair : skin);
+    if (!rear) {
+        // Soft chin/cheek shading and ear on trailing side
+        px(hx, head + 10, 14, 3, skinShade);
+        px(hx + 2, head + 10, 11, 2, skin);
+        px(hx - 2, head + 6, 2, 4, outline);
+        px(hx - 1, head + 7, 2, 2, skinShade);
     }
-    if (cut === 'bob') px(9, head + 3, 4, 8, hair);
-    if (cut === 'fade') {
-        px(10, head + 3, 3, 3, '#433b38');
-        px(11, head + 3, 2, 1, '#71615a');
-    }
-    if (cut === 'part') {
-        px(15, crown + 1, 3, 1, '#9f9b91');
-        px(18, crown + 2, 1, 2, '#8e8b83');
-    }
-    if (rear) {
-        px(11, head + 2, 6, 1, '#6a6565');
-        px(17, head + 8, 3, 2, skin);
-    } else {
-        px(19, head + 5, 3, 3, skin);
-        if (cut === 'natural' || cut === 'bob') {
-            px(14, head + 4, 8, 1, outline);
-            px(16, head + 5, 1, 2, outline);
-            px(21, head + 5, 1, 2, outline);
+
+    // Hair base crown & hairstyle silhouette
+    px(hx, crown, 14, head - crown + 3, outline);
+    px(hx + 1, crown + 1, 12, head - crown + 3, hair);
+    px(hx + 3, crown + 1, 6, 2, hairLight);
+
+    if (cut === 'short') {
+        // Mira: neat short hair framing temples cleanly
+        px(hx, head, 5, 6, hair);
+        px(hx, head + 5, 3, 4, hair);
+        px(hx + 4, head, 9, 3, hair);
+        px(hx + 12, head + 1, 2, 3, hair);
+        if (rear) {
+            px(hx, head + 2, 14, 10, hair);
+            px(hx + 2, head + 3, 8, 2, hairLight);
         }
-        if (pose !== 'blink')
-            px(
-                gesture === 'tilt' || pose === 'look' ? 19 : 18,
-                head + 4,
-                gesture === 'surprise' ? 2 : 1,
-                gesture === 'laugh' ? 1 : 2,
-                outline,
-            );
-        const open = [
+    } else if (cut === 'swept') {
+        // Jon: asymmetric side-swept hair with slight front wave
+        px(hx, crown, 9, 4, hair);
+        px(hx + 1, crown + 1, 5, 2, hairLight);
+        px(hx, head, 5, 7, hair);
+        px(hx + 4, head, 10, 3, hair);
+        px(hx + 5, head + 3, 4, 1, hair);
+        if (rear) {
+            px(hx, head + 2, 14, 10, hair);
+            px(hx + 2, head + 3, 7, 2, hairLight);
+        }
+    } else if (cut === 'long') {
+        // Lina: shoulder-length chestnut hair framing face and back
+        px(hx - 1, head + 1, 4, 13, outline);
+        px(hx, head + 1, 4, 12, hair);
+        px(hx + 1, head + 3, 1, 8, hairLight);
+        px(hx + 3, head, 10, 3, hair);
+        px(hx + 12, head + 2, 3, 10, hair);
+        if (rear) {
+            px(hx - 1, head + 2, 16, 15, outline);
+            px(hx, head + 2, 14, 14, hair);
+            px(hx + 3, head + 4, 6, 3, hairLight);
+            px(hx + 2, head + 10, 10, 2, hairLight);
+        }
+    } else if (cut === 'natural') {
+        // Amara: tall sculpted natural afro crown with asymmetrical crest
+        px(hx - 2, crown + 1, 17, 6, outline);
+        px(hx - 1, crown + 2, 15, 5, hair);
+        px(hx + 2, crown, 12, 3, hair);
+        px(hx + 10, crown - 1, 5, 3, hair);
+        px(hx + 2, crown + 2, 3, 1, hairLight);
+        px(hx + 8, crown + 1, 4, 1, hairLight);
+        px(hx, head, 4, 7, hair);
+        if (rear) {
+            px(hx - 1, head + 1, 15, 11, hair);
+            px(hx + 2, head + 3, 8, 2, hairLight);
+        }
+    } else if (cut === 'executive') {
+        // Dev: neat charcoal executive hair with signature silver-gray side temples
+        px(hx, head, 5, 5, hair);
+        px(hx + 4, head, 9, 3, hair);
+        if (temple) {
+            px(hx, head + 4, 3, 4, temple);
+            px(hx + 12, head + 3, 2, 3, temple);
+        }
+        if (rear) {
+            px(hx, head + 2, 14, 10, hair);
+            px(hx + 2, head + 3, 8, 2, hairLight);
+            if (temple) {
+                px(hx, head + 5, 2, 4, temple);
+                px(hx + 12, head + 5, 2, 4, temple);
+            }
+        }
+    }
+
+    if (rear) {
+        // Clean nape visible below short cuts
+        if (cut !== 'long') px(hx + 3, head + 11, 8, 2, skinShade);
+    } else {
+        // Front / 3/4 facial features (eyebrows, 2 crisp eyes, glasses for Mira, nose, expressive mouth)
+        const lookShift = gesture === 'tilt' || pose === 'look' ? 1 : 0;
+        const browColor = cut === 'executive' ? '#2c333d' : hair;
+
+        // Eyebrows
+        px(hx + 6, head + 4, 3, 1, browColor);
+        px(hx + 11, head + 4, 2, 1, browColor);
+
+        // Eyes (blinking vs open vs laughing/surprised)
+        if (pose === 'blink') {
+            px(hx + 6, head + 6, 3, 1, outline);
+            px(hx + 11, head + 6, 2, 1, outline);
+        } else if (gesture === 'laugh') {
+            px(hx + 6, head + 6, 3, 1, outline);
+            px(hx + 11, head + 6, 2, 1, outline);
+        } else {
+            const eyeH = gesture === 'surprise' ? 3 : 2;
+            // Near eye
+            px(hx + 6 + lookShift, head + 5, 2, eyeH, outline);
+            px(hx + 6 + lookShift, head + 5, 1, 1, '#f4f7f8');
+            // Far eye (3/4 perspective)
+            px(hx + 11 + lookShift, head + 5, 2, eyeH, outline);
+            px(hx + 11 + lookShift, head + 5, 1, 1, '#f4f7f8');
+        }
+
+        // Mira's signature dark rectangular glasses
+        if (glasses) {
+            const frame = '#2e3842';
+            const glint = '#cfe4ea';
+            // Temple arm
+            px(hx + 2, head + 6, 4, 1, frame);
+            // Near lens frame
+            px(hx + 5, head + 5, 5, 1, frame);
+            px(hx + 5, head + 8, 5, 1, frame);
+            px(hx + 5, head + 5, 1, 4, frame);
+            px(hx + 9, head + 5, 1, 4, frame);
+            // Bridge
+            px(hx + 10, head + 6, 1, 1, frame);
+            // Far lens frame
+            px(hx + 11, head + 5, 4, 1, frame);
+            px(hx + 11, head + 8, 4, 1, frame);
+            px(hx + 11, head + 5, 1, 4, frame);
+            px(hx + 14, head + 5, 1, 4, frame);
+            // Crisp lens glints
+            px(hx + 8, head + 6, 1, 1, glint);
+            px(hx + 13, head + 6, 1, 1, glint);
+        }
+
+        // Subtle nose shading
+        px(hx + 10, head + 7, 1, 2, skinShade);
+
+        // Mouth / expression
+        const openMouth = [
             'speech-open',
             'speech-accent',
             'laugh',
@@ -448,19 +659,22 @@ function drawCharacter(
             'eat',
             'sip',
         ].includes(gesture);
-        px(
-            18,
-            head + 8,
-            open ? 3 : 2,
-            gesture === 'surprise' ? 3 : open ? 2 : 1,
-            '#7a4846',
-        );
-        if (gesture === 'laugh') px(18, head + 8, 3, 1, '#f0d8b5');
-        if (cut === 'ponytail' || cut === 'natural')
-            px(13, head + 8, 2, 2, trim);
+        if (gesture === 'laugh') {
+            px(hx + 7, head + 10, 5, 2, '#7d4a44');
+            px(hx + 8, head + 10, 3, 1, '#f4ead8');
+        } else if (openMouth) {
+            px(
+                hx + 8,
+                head + 10,
+                3,
+                gesture === 'surprise' || gesture === 'yawn' ? 3 : 2,
+                '#7d4a44',
+            );
+        } else {
+            px(hx + 8, head + 10, 4, 1, '#8c5a4a');
+        }
     }
     ctx.restore();
-
     ctx.restore();
 }
 
@@ -508,16 +722,148 @@ export function createCharacterAtlas(scene: Phaser.Scene) {
 
 const portraits = new Map<RoleCode, string>();
 
+// Dedicated 24x24 front-facing executive pixel-art portrait rendered at 2x (48x48)
+// matching the studio portrait sheet for crisp workforce cards and inspector headers.
+function drawPortrait(ctx: CanvasRenderingContext2D, role: RoleCode) {
+    const style = wardrobe[role];
+    const p = (x: number, y: number, w: number, h: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
+    };
+
+    // Deep pine studio background
+    p(0, 0, 24, 24, '#233633');
+    p(0, 20, 24, 4, '#1d2e2b');
+
+    // Back hair layer for Lina's shoulder-length silhouette
+    if (style.cut === 'long') {
+        p(5, 4, 14, 11, style.hair);
+        p(5, 11, 3, 5, style.hair);
+        p(16, 11, 3, 5, style.hair);
+    }
+
+    // Shoulders & tailored blazer
+    p(4, 15, 16, 7, style.blazer);
+    p(5, 14, 14, 2, style.blazer);
+    p(4, 16, 2, 5, style.blazerShadow);
+    p(18, 16, 2, 5, style.blazerShadow);
+    // Arms & hands at lower sides
+    p(4, 20, 2, 2, style.skin);
+    p(18, 20, 2, 2, style.skin);
+    // Dark trousers/shoes peeking at base
+    p(7, 22, 4, 2, style.trousers);
+    p(13, 22, 4, 2, style.trousers);
+
+    // Crisp white shirt collar & notched lapels
+    p(9, 14, 6, 4, '#eef2f5');
+    p(10, 17, 4, 2, '#dce4e9');
+    // Left & right suit lapels
+    p(7, 14, 2, 3, style.lapel);
+    p(8, 16, 2, 2, style.lapel);
+    p(15, 14, 2, 3, style.lapel);
+    p(14, 16, 2, 2, style.lapel);
+    // Subtle lapel inner fold line
+    p(8, 15, 1, 1, style.blazerShadow);
+    p(15, 15, 1, 1, style.blazerShadow);
+    // Tie knot & blade
+    p(11, 15, 2, 1, style.tieShade);
+    p(11, 16, 2, 4, style.tie);
+    p(11, 19, 2, 1, style.tieShade);
+
+    // Neck & jawline shadow
+    p(10, 13, 4, 2, style.skinShade);
+
+    // Head & ears
+    p(6, 8, 1, 3, style.skinShade);
+    p(17, 8, 1, 3, style.skinShade);
+    p(7, 6, 10, 7, style.skin);
+    p(8, 12, 8, 2, style.skin);
+    p(8, 13, 8, 1, style.skinShade);
+
+    // Hairstyle crown & sides
+    if (style.cut === 'short') {
+        // Mira: neat short espresso cut
+        p(7, 3, 10, 3, style.hair);
+        p(6, 4, 12, 3, style.hair);
+        p(8, 3, 6, 1, style.hairLight);
+        p(6, 6, 1, 2, style.hair);
+        p(17, 6, 1, 2, style.hair);
+    } else if (style.cut === 'swept') {
+        // Jon: asymmetric side-swept dark brown hair
+        p(7, 2, 9, 4, style.hair);
+        p(6, 4, 11, 3, style.hair);
+        p(9, 2, 5, 1, style.hairLight);
+        p(6, 6, 4, 2, style.hair);
+        p(16, 5, 2, 2, style.hair);
+    } else if (style.cut === 'long') {
+        // Lina: shoulder-length chestnut hair framing cheeks & shoulders
+        p(6, 3, 12, 3, style.hair);
+        p(5, 4, 14, 3, style.hair);
+        p(8, 3, 7, 1, style.hairLight);
+        p(5, 6, 2, 8, style.hair);
+        p(17, 6, 2, 8, style.hair);
+        p(6, 6, 1, 3, style.hairLight);
+    } else if (style.cut === 'natural') {
+        // Amara: tall sculpted natural afro crown with right crest
+        p(6, 2, 11, 4, style.hair);
+        p(14, 1, 4, 4, style.hair);
+        p(5, 4, 13, 3, style.hair);
+        p(8, 2, 4, 1, style.hairLight);
+        p(14, 2, 2, 1, style.hairLight);
+        p(6, 6, 1, 2, style.hair);
+        p(17, 6, 1, 2, style.hair);
+    } else if (style.cut === 'executive') {
+        // Dev: charcoal executive cut with distinctive silver-gray side temples
+        p(7, 3, 10, 3, style.hair);
+        p(6, 4, 12, 2, style.hair);
+        p(8, 3, 7, 1, style.hairLight);
+        if (style.temple) {
+            p(6, 5, 1, 3, style.temple);
+            p(17, 5, 1, 3, style.temple);
+        }
+    }
+
+    // Eyebrows & eyes
+    const brow = style.cut === 'executive' ? '#2c333d' : style.hair;
+    p(8, 7, 2, 1, brow);
+    p(14, 7, 2, 1, brow);
+    p(8, 9, 2, 1, '#1a2328');
+    p(14, 9, 2, 1, '#1a2328');
+
+    // Mira's signature dark-frame rectangular glasses
+    if (style.glasses) {
+        const frame = '#37424c';
+        // Left frame
+        p(7, 8, 4, 1, frame);
+        p(7, 10, 4, 1, frame);
+        p(7, 8, 1, 3, frame);
+        p(10, 8, 1, 3, frame);
+        // Bridge
+        p(11, 9, 2, 1, frame);
+        // Right frame
+        p(13, 8, 4, 1, frame);
+        p(13, 10, 4, 1, frame);
+        p(13, 8, 1, 3, frame);
+        p(16, 8, 1, 3, frame);
+        // Subtle lens highlight
+        p(9, 9, 1, 1, '#c8dfe6');
+        p(15, 9, 1, 1, '#c8dfe6');
+    }
+
+    // Subtle nose & composed mouth
+    p(11, 10, 2, 1, style.skinShade);
+    p(10, 12, 4, 1, '#8c5a4a');
+}
+
 export function characterPortrait(role: RoleCode) {
     const cached = portraits.get(role);
     if (cached) return cached;
     const canvas = document.createElement('canvas');
-    canvas.width = 23;
-    canvas.height = 24;
+    canvas.width = 48;
+    canvas.height = 48;
     const context = canvas.getContext('2d');
     if (!context) return '';
-    context.translate(-4, 1);
-    drawCharacter(context, role, 'right', 'idle');
+    drawPortrait(context, role);
     const url = canvas.toDataURL();
     portraits.set(role, url);
     return url;

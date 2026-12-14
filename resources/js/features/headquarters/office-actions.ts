@@ -474,7 +474,10 @@ export function officeAction(input: ActionInput): ActionFrame {
             );
         return result(
             active === 'console'
-                ? 'sit-game'
+                ? at(
+                      ['game', 'arcade-left', 'arcade-right'],
+                      Math.floor(elapsed / 210),
+                  )
                 : at(
                       ['arcade-left', 'arcade-right', 'game'],
                       Math.floor(elapsed / 180),

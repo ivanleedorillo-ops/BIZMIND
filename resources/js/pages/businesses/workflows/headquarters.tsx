@@ -1,24 +1,36 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Activity as ActivityIcon,
-    ArrowDown,
-    ArrowLeft,
     CircleAlert,
     Coffee,
     DoorOpen,
     Gamepad2,
+    Layers,
     MonitorCog,
+    PanelRightClose,
+    PanelRightOpen,
+    Pause,
     Play,
     Radio,
+    SkipForward,
     Sofa,
     Sprout,
+    UserRound,
+    Workflow as WorkflowIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
     agentState,
     stateLabel,
     taskLabel,
+    waitingDependency,
 } from '@/features/headquarters/activity';
 import type {
     Activity,
@@ -55,21 +67,27 @@ import {
     personalities,
 } from '@/features/headquarters/office-personalities';
 import { useActivity } from '@/features/headquarters/use-activity';
-import OfficeWorkspace, {
+import { workflowNotes } from '@/features/headquarters/office-work-notes';
+import {
     OfficeFileDrop,
-    OfficeNextStep,
+    OfficeNextAction,
+    OfficeUploadTrigger,
+    OfficeWorkspaceDock,
+    OfficeWorkspaceDrawer,
+    useOfficeUpload,
     workspaceDocument,
 } from '@/features/headquarters/workspace';
 import type { Workspace } from '@/features/headquarters/workspace';
-import { workflowNotes } from '@/features/headquarters/office-work-notes';
+import { cn } from '@/lib/utils';
 import {
     eventLabel,
+    formatDurationMs,
     workflowError,
+    workflowPreciseTime,
     workflowTime,
     workflowTitle,
 } from '@/lib/workflow-display';
 import type { WorkflowBusiness, WorkflowSummary } from '@/lib/workflow-display';
-import { cn } from '@/lib/utils';
 
 type Props = {
     business: WorkflowBusiness;
@@ -82,7 +100,8 @@ type Props = {
     workspace?: Workspace | null;
 };
 
-const surface = 'pixel-panel';
+type InspectorTab = 'agent' | 'activity' | 'rooms' | 'workflow';
+
 const number = new Intl.NumberFormat();
 const estimate = (micro: number) => `USD ${(micro / 1_000_000).toFixed(6)}`;
 const roomButtons = [
@@ -118,13 +137,24 @@ const stateClasses: Record<State, string> = {
     cancelled: 'text-muted-foreground',
 };
 
-export default function Headquarters(props: Props) {
+function hasPanelParam(): boolean {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
     return (
-        <HeadquartersView
-            key={props.workflow?.url ?? props.business.url}
-            {...props}
-        />
+        params.has('panel') ||
+        params.has('import') ||
+        params.has('report') ||
+        params.has('forecast') ||
+        params.has('snapshot') ||
+        params.has('sale') ||
+        window.location.hash === '#hq-workspace'
     );
+}
+
+export default function Headquarters(props: Props) {
+    // Key by business URL (not workflow URL) so starting or switching runs
+    // inside the same workspace keeps the Phaser office mounted and stateful.
+    return <HeadquartersView key={props.business.url} {...props} />;
 }
 
 function HeadquartersView({
@@ -143,6 +173,7 @@ function HeadquartersView({
         connection,
         failed,
         unavailable,
+        latencyMs,
         refresh,
     } = useActivity(eventsUrl, initial, initialEvents, socket);
     const officeUrl = workspace?.officeUrl;
@@ -176,6 +207,7 @@ function HeadquartersView({
             },
         };
     }, [activity, officeUrl, documentRunId]);
+
     const currentRun =
         workflow && snapshot
             ? {
@@ -186,6 +218,7 @@ function HeadquartersView({
                   ),
               }
             : workflow;
+
     useEffect(() => {
         if (
             workspace?.panel === 'plan' &&
@@ -195,8 +228,19 @@ function HeadquartersView({
             router.reload({ only: ['workspace'] });
         }
     }, [workspace?.panel, workspace?.content, snapshot?.documents.report]);
+
     const [selection, setSelection] = useState<Selection>('A01');
+    const [inspectorTab, setInspectorTab] = useState<InspectorTab>('agent');
+    const [inspectorOpen, setInspectorOpen] = useState(
+        () => typeof window === 'undefined' || window.innerWidth >= 1024,
+    );
+    const [dockOpen, setDockOpen] = useState(() => hasPanelParam());
+    const [dockExpanded, setDockExpanded] = useState(false);
     const [replay, setReplay] = useState<number | null>(null);
+    const [replayPaused, setReplayPaused] = useState(false);
+    const [replaySpeed, setReplaySpeed] = useState<0.25 | 0.5 | 1 | 2>(1);
+    const [liveRunAvailable, setLiveRunAvailable] = useState(false);
+    const [nowMs, setNowMs] = useState(() => Date.now());
     const [playOffice, setPlayOffice] = useState(true);
     const [life, setLife] = useState<OfficeLifeSnapshot>({});
     const [needEdit, setNeedEdit] = useState<NeedEdit | null>(null);
@@ -205,6 +249,15 @@ function HeadquartersView({
     const [visible, setVisible] = useState(
         () => typeof document === 'undefined' || !document.hidden,
     );
+
+    const uploader = useOfficeUpload(
+        workspace?.uploadUrl ?? null,
+        workspace?.uploadMaxKilobytes ?? 65536,
+        () => {
+            setDockOpen(true);
+        },
+    );
+
     const frames = useMemo(
         () => events.filter((event) => replayTypes.has(event.type)),
         [events],
@@ -238,12 +291,41 @@ function HeadquartersView({
         [scene, events, frames, snapshot, replay],
     );
     const watchNewRun =
-        followUrl &&
-        replay === null &&
-        !['queued', 'running', 'waiting', 'reviewing'].includes(
+        Boolean(followUrl) &&
+        (!['queued', 'running', 'waiting', 'reviewing'].includes(
             snapshot?.status ?? '',
-        );
+        ) ||
+            replay !== null);
     const workflowId = workflow?.id ?? null;
+
+    const runStartedMs =
+        snapshot?.started_at_ms ??
+        workflow?.started_at_ms ??
+        events[0]?.at_ms ??
+        (workflow?.started_at ? Date.parse(workflow.started_at) : null);
+    const runFinishedMs =
+        snapshot?.finished_at_ms ??
+        workflow?.finished_at_ms ??
+        (!currentRun?.active ? (events.at(-1)?.at_ms ?? null) : null);
+    const actualRunDurationMs =
+        runStartedMs !== null && runFinishedMs !== null
+            ? Math.max(0, runFinishedMs - runStartedMs)
+            : runStartedMs !== null && currentRun?.active
+              ? Math.max(0, nowMs - runStartedMs)
+              : null;
+
+    useEffect(() => {
+        if (!currentRun?.active || !visible) return;
+        const timer = window.setInterval(() => setNowMs(Date.now()), 250);
+        return () => window.clearInterval(timer);
+    }, [currentRun?.active, visible]);
+
+    function handleSelect(next: Selection) {
+        setSelection(next);
+        const isAgent = stations.some((s) => s.role === next);
+        setInspectorTab(isAgent ? 'agent' : 'rooms');
+        if (!inspectorOpen) setInspectorOpen(true);
+    }
 
     useEffect(() => {
         const update = () => setVisible(!document.hidden);
@@ -252,12 +334,19 @@ function HeadquartersView({
     }, []);
 
     useEffect(() => {
-        if (!visible || replay === null || replay >= frames.length) return;
-        const delay =
+        if (
+            !visible ||
+            replay === null ||
+            replayPaused ||
+            replay >= frames.length
+        )
+            return;
+        const baseDelay =
             frames[replay - 1]?.type === 'meeting_started' ? 7300 : 680;
+        const delay = Math.max(180, Math.round(baseDelay / replaySpeed));
         const timer = window.setTimeout(() => setReplay(replay + 1), delay);
         return () => window.clearTimeout(timer);
-    }, [frames, replay, visible]);
+    }, [frames, replay, replayPaused, replaySpeed, visible]);
 
     useEffect(() => {
         if (!watchNewRun || !followUrl || !visible) return;
@@ -283,8 +372,20 @@ function HeadquartersView({
                     workflow_id: number | null;
                 };
                 if (!controller.signal.aborted && workflow_id !== workflowId) {
+                    if (replay !== null) {
+                        setLiveRunAvailable(true);
+                        return;
+                    }
                     reloading = true;
                     router.reload({
+                        only: [
+                            'workflow',
+                            'snapshot',
+                            'events',
+                            'eventsUrl',
+                            'socket',
+                            'workspace',
+                        ],
                         onFinish: () => {
                             reloading = false;
                         },
@@ -296,13 +397,13 @@ function HeadquartersView({
                 checking = false;
             }
         }
-        const timer = window.setInterval(() => void check(followUrl), 4500);
+        const timer = window.setInterval(() => void check(followUrl), 1500);
         void check(followUrl);
         return () => {
             window.clearInterval(timer);
             controller.abort();
         };
-    }, [followUrl, visible, watchNewRun, workflowId]);
+    }, [followUrl, replay, visible, watchNewRun, workflowId]);
 
     if (unavailable || accessEnded) {
         return (
@@ -332,21 +433,180 @@ function HeadquartersView({
                   ?.sequence ?? null)
             : null;
     const selectedRoom = selection in rooms ? (selection as Room) : null;
-    const selectedAgent = stations.find(
-        (station) => station.role === selection,
-    )?.role;
+    const selectedAgent: RoleCode =
+        stations.find((station) => station.role === selection)?.role ?? 'A01';
     const status = failed
-        ? 'Reconnecting'
+        ? 'Sync: Reconnecting'
         : connection === 'live'
-          ? 'Live'
+          ? 'Sync: Live'
           : connection === 'connecting'
-            ? 'Connecting'
-            : 'Periodic updates';
+            ? 'Sync: Connecting'
+            : 'Sync: Polling';
+    const workerWaiting =
+        snapshot?.status === 'queued' &&
+        snapshot.queue_driver !== 'sync' &&
+        actualRunDurationMs !== null &&
+        actualRunDurationMs > 5000 &&
+        !snapshot.tasks.some((task) => task.status === 'running');
+
+    const latestEvent = events.at(-1);
 
     const printingPlan =
         workspace?.panel === 'plan' && Boolean(workspace.content);
+
+    const officeToolbarExtra = (
+        <>
+            {replay === null ? (
+                <>
+                    <button
+                        type="button"
+                        onClick={() => setPlayOffice(!playOffice)}
+                        aria-pressed={!playOffice}
+                        title={
+                            playOffice
+                                ? 'Pause simulated office life'
+                                : 'Resume simulated office life'
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340]"
+                    >
+                        {playOffice ? (
+                            <Pause className="size-3" aria-hidden="true" />
+                        ) : (
+                            <Play className="size-3" aria-hidden="true" />
+                        )}
+                        <span>
+                            {playOffice
+                                ? 'Pause office life'
+                                : 'Resume office life'}
+                        </span>
+                    </button>
+                    <button
+                        type="button"
+                        disabled={!frames.length}
+                        onClick={() => {
+                            setDockOpen(false);
+                            setReplayPaused(false);
+                            setLiveRunAvailable(false);
+                            setReplay(0);
+                        }}
+                        title="Replay recorded workflow activity on the office floor without rerunning AI calls"
+                        className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340] disabled:opacity-45"
+                    >
+                        <Play className="size-3" aria-hidden="true" />
+                        <span>Replay activity</span>
+                    </button>
+                </>
+            ) : (
+                <>
+                    <span className="px-1 text-xs font-medium text-[var(--office-mint)] tabular-nums">
+                        Recorded workflow replay · Replay {replay} of{' '}
+                        {frames.length}
+                        {actualRunDurationMs !== null
+                            ? ` · Actual ${formatDurationMs(actualRunDurationMs)}`
+                            : ''}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setReplayPaused((value) => !value)}
+                        aria-label={
+                            replayPaused ? 'Resume replay' : 'Pause replay'
+                        }
+                        title={replayPaused ? 'Resume replay' : 'Pause replay'}
+                        className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-1.5 py-1 text-xs hover:bg-[#254340]"
+                    >
+                        {replayPaused ? (
+                            <Play className="size-3" aria-hidden="true" />
+                        ) : (
+                            <Pause className="size-3" aria-hidden="true" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={replay >= frames.length}
+                        onClick={() => {
+                            setReplayPaused(true);
+                            setReplay((step) =>
+                                step === null
+                                    ? null
+                                    : Math.min(frames.length, step + 1),
+                            );
+                        }}
+                        aria-label="Step replay forward"
+                        title="Step forward one recorded event"
+                        className="inline-flex items-center rounded border border-[#46635d] bg-[#183330] px-1.5 py-1 text-xs hover:bg-[#254340] disabled:opacity-45"
+                    >
+                        <SkipForward className="size-3" aria-hidden="true" />
+                    </button>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-[#c7d6ce]">
+                        <span className="sr-only">Replay speed</span>
+                        <select
+                            aria-label="Replay speed"
+                            value={replaySpeed}
+                            onChange={(event) =>
+                                setReplaySpeed(
+                                    Number(event.target.value) as
+                                        | 0.25
+                                        | 0.5
+                                        | 1
+                                        | 2,
+                                )
+                            }
+                            className="rounded border border-[#46635d] bg-[#183330] px-1.5 py-0.5 text-xs text-[#f2eee3]"
+                        >
+                            <option value={0.25}>0.25×</option>
+                            <option value={0.5}>0.5×</option>
+                            <option value={1}>1×</option>
+                            <option value={2}>2×</option>
+                        </select>
+                    </label>
+                    {liveRunAvailable && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setReplay(null);
+                                setReplayPaused(false);
+                                setLiveRunAvailable(false);
+                                router.reload({
+                                    only: [
+                                        'workflow',
+                                        'snapshot',
+                                        'events',
+                                        'eventsUrl',
+                                        'socket',
+                                        'workspace',
+                                    ],
+                                });
+                            }}
+                            className="rounded border border-emerald-400/70 bg-emerald-900/70 px-2 py-1 text-xs font-medium text-emerald-100 hover:bg-emerald-800/80"
+                        >
+                            Live run started · Switch
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setReplay(null);
+                            setReplayPaused(false);
+                        }}
+                        className="rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340]"
+                    >
+                        Return to current status
+                    </button>
+                </>
+            )}
+            {workspace?.uploadUrl && (
+                <OfficeUploadTrigger
+                    uploading={uploader.uploading}
+                    progress={uploader.progress}
+                    onFiles={uploader.upload}
+                />
+            )}
+        </>
+    );
+
     const officeFloor = (
         <Office
+            fillViewport
             state={{
                 agents: scene,
                 meeting,
@@ -356,58 +616,88 @@ function HeadquartersView({
                 celebration,
                 notes,
             }}
-            onSelect={setSelection}
+            onSelect={handleSelect}
             onLife={setLife}
             needEdit={needEdit}
             suggestion={suggestion}
+            toolbarExtra={officeToolbarExtra}
+            statusNote={
+                replay !== null
+                    ? 'Recorded workflow replay'
+                    : `Office life · simulated${simulated ? '' : ' · paused'}`
+            }
         />
     );
 
     return (
-        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 md:px-7 md:py-8">
+        <div className="flex min-h-0 flex-1 flex-col bg-background lg:h-full lg:overflow-hidden">
             <Head title="AI Headquarters" />
-            <Link
-                href={
-                    workspace || followUrl
-                        ? business.url
-                        : (workflow?.url ?? business.url)
-                }
-                className={cn(
-                    'flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground',
-                    printingPlan && 'print:hidden',
-                )}
-            >
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                {workspace || followUrl ? business.name : 'Workflow activity'}
-            </Link>
+
+            {/* Compact HQ Command Bar */}
             <header
+                data-slot="hq-chrome"
                 className={cn(
-                    'pixel-panel pixel-grid flex flex-wrap items-end justify-between gap-4 p-4 md:p-5',
+                    'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-1.5 lg:px-4',
                     printingPlan && 'print:hidden',
                 )}
             >
-                <div>
-                    <h1 className="pixel-heading">AI Headquarters</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <h1 className="text-sm font-semibold tracking-tight whitespace-nowrap sm:text-base">
+                        AI Headquarters
+                    </h1>
+                    <span
+                        aria-hidden="true"
+                        className="hidden h-4 w-px bg-border sm:block"
+                    />
+                    <p className="hidden truncate text-xs text-muted-foreground sm:block">
                         {business.name}
-                        {workflow?.source && ' / ' + workflow.source}
+                        {workflow?.source && ` / ${workflow.source}`}
                         {workflow ? ` · ${workflowTitle(workflow)}` : ''}
+                        {latestEvent
+                            ? ` · ${eventLabel(latestEvent.type)}`
+                            : ''}
                     </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {workflow && (
+                        <span
+                            data-execution-mode={workflow.mode}
+                            title={
+                                workflow.mode === 'openai'
+                                    ? `Real AI inference via OpenAI (${workflow.model})`
+                                    : 'Deterministic local mock provider — no external AI API calls'
+                            }
+                            className={cn(
+                                'inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 font-mono text-[11px] font-medium',
+                                workflow.mode === 'openai'
+                                    ? 'border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                                    : 'border-amber-600/40 bg-amber-500/10 text-amber-900 dark:text-amber-200',
+                            )}
+                        >
+                            {workflow.mode === 'openai'
+                                ? 'OpenAI · Live AI'
+                                : 'Mock · Test mode'}
+                        </span>
+                    )}
                     {workflow && (
                         <span
                             data-connection={
                                 failed ? 'reconnecting' : connection
                             }
                             role="status"
-                            className="inline-flex items-center gap-2 rounded-sm border bg-card px-2.5 py-1.5 font-mono text-[11px] font-medium"
+                            title={
+                                connection === 'live' && !failed
+                                    ? 'Real-time WebSocket event stream connected'
+                                    : 'Receiving incremental workflow updates via polling'
+                            }
+                            className="inline-flex h-7 items-center gap-1.5 rounded-sm border bg-background px-2 font-mono text-[11px] font-medium"
                         >
                             <Radio
                                 className={cn(
-                                    'size-3.5',
+                                    'size-3',
                                     connection === 'live' && !failed
-                                        ? 'text-emerald-600'
+                                        ? 'text-emerald-600 dark:text-emerald-400'
                                         : 'text-muted-foreground',
                                 )}
                                 aria-hidden="true"
@@ -416,29 +706,76 @@ function HeadquartersView({
                         </span>
                     )}
                     <span
-                        className="rounded-sm border bg-card px-2.5 py-1.5 font-mono text-[11px] font-medium capitalize"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-sm border bg-background px-2 font-mono text-[11px] font-medium capitalize"
                         aria-label={
                             snapshot ? `Workflow ${snapshot.status}` : undefined
                         }
                     >
+                        {snapshot && (
+                            <span
+                                aria-hidden="true"
+                                className={cn(
+                                    'size-1.5 rounded-full',
+                                    snapshot.status === 'completed'
+                                        ? 'bg-emerald-500'
+                                        : snapshot.status === 'failed'
+                                          ? 'bg-rose-500'
+                                          : [
+                                                  'queued',
+                                                  'running',
+                                                  'reviewing',
+                                                  'waiting',
+                                              ].includes(snapshot.status)
+                                            ? 'animate-pulse bg-amber-500 motion-reduce:animate-none'
+                                            : 'bg-muted-foreground',
+                                )}
+                            />
+                        )}
                         {snapshot?.status ?? 'No analysis yet'}
+                        {actualRunDurationMs !== null && snapshot && (
+                            <span className="border-l pl-1.5 text-muted-foreground tabular-nums">
+                                {formatDurationMs(actualRunDurationMs)}
+                            </span>
+                        )}
                     </span>
-                    {!workspace && snapshot?.documents.report && (
-                        <Button asChild size="sm">
+
+                    {workspace ? (
+                        <OfficeNextAction
+                            workspace={workspace}
+                            workflow={currentRun}
+                            reportUrl={snapshot?.documents.report}
+                            onOpenWorkspace={() => setDockOpen(true)}
+                        />
+                    ) : snapshot?.documents.report ? (
+                        <Button
+                            asChild
+                            size="sm"
+                            className="h-7 px-2.5 text-xs"
+                        >
                             <Link href={snapshot.documents.report}>
                                 Open plan
                             </Link>
                         </Button>
-                    )}
-                    {workspace && (
-                        <Button asChild size="sm" variant="ghost">
-                            <a href="#hq-workspace">
-                                Workspace <ArrowDown aria-hidden="true" />
-                            </a>
+                    ) : !workflow ? (
+                        <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs"
+                        >
+                            <Link href={business.workflowsUrl}>
+                                Analysis workflows
+                            </Link>
                         </Button>
-                    )}
+                    ) : null}
+
                     {workspace?.cancelUrl && currentRun?.active && (
-                        <Button asChild size="sm" variant="outline">
+                        <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs"
+                        >
                             <Link
                                 as="button"
                                 method="post"
@@ -448,293 +785,514 @@ function HeadquartersView({
                             </Link>
                         </Button>
                     )}
-                    {!workflow && !workspace && (
-                        <Button asChild size="sm" variant="outline">
-                            <Link href={business.workflowsUrl}>
-                                Analysis workflows
-                            </Link>
+
+                    {workspace && (
+                        <Button
+                            asChild
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                        >
+                            <a
+                                href="#hq-workspace"
+                                onClick={() => {
+                                    setDockOpen((value) => !value);
+                                }}
+                            >
+                                Workspace
+                            </a>
                         </Button>
                     )}
+
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant={
+                                    inspectorOpen ? 'secondary' : 'outline'
+                                }
+                                onClick={() => setInspectorOpen(!inspectorOpen)}
+                                aria-expanded={inspectorOpen}
+                                aria-label={
+                                    inspectorOpen
+                                        ? 'Collapse inspector panel'
+                                        : 'Open inspector panel'
+                                }
+                                className="h-7 gap-1 px-2 text-xs"
+                            >
+                                {inspectorOpen ? (
+                                    <PanelRightClose className="size-3.5" />
+                                ) : (
+                                    <PanelRightOpen className="size-3.5" />
+                                )}
+                                <span className="hidden md:inline">
+                                    Inspector
+                                </span>
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            <p>
+                                {inspectorOpen
+                                    ? 'Collapse inspector to expand office floor'
+                                    : 'Open contextual inspector'}
+                            </p>
+                        </TooltipContent>
+                    </Tooltip>
                 </div>
             </header>
-            {workspace && (
-                <OfficeNextStep
-                    workspace={workspace}
-                    workflow={currentRun}
-                    reportUrl={snapshot?.documents.report}
-                />
+
+            {workerWaiting && (
+                <div
+                    role="status"
+                    className={cn(
+                        'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-950 lg:px-4 dark:text-amber-100',
+                        printingPlan && 'print:hidden',
+                    )}
+                >
+                    <p>
+                        <strong>Waiting for queue worker:</strong> This run is
+                        queued in the database driver. Start the local worker to
+                        execute stages live:{' '}
+                        <code className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]">
+                            php artisan queue:work database --queue=workflows
+                        </code>
+                    </p>
+                </div>
             )}
+
+            {/* Compact Horizontal 5-Agent Workforce Status Bar */}
             <div
+                data-slot="hq-chrome"
+                aria-label="Agent workstations"
                 className={cn(
-                    'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_21rem]',
+                    'grid shrink-0 grid-cols-2 gap-1.5 border-b bg-muted/35 px-3 py-1.5 sm:grid-cols-5 lg:px-4',
                     printingPlan && 'print:hidden',
                 )}
             >
-                <section
-                    aria-label="Office floor"
-                    className="min-w-0 space-y-3 rounded-md border border-[#344e47] bg-[#162a29] p-3 text-[#e3f1e7] shadow-[3px_3px_0_var(--surface-edge)] md:p-4"
-                >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#294543] px-1 pb-3">
-                        <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide">
-                            <span
-                                aria-hidden="true"
-                                className="size-2 bg-[var(--office-mint)]"
-                            />
-                            Office floor
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {replay === null && (
-                                <button
-                                    type="button"
-                                    onClick={() => setPlayOffice(!playOffice)}
-                                    aria-pressed={!playOffice}
-                                    className="rounded-md border border-[#45675f] px-2.5 py-1 text-xs hover:bg-[#254340]"
-                                >
-                                    {playOffice
-                                        ? 'Pause office life'
-                                        : 'Resume office life'}
-                                </button>
+                {stations.map((station) => {
+                    const activity = life[station.role]?.activity;
+                    const state = displayedState(station.role);
+                    const dependency =
+                        replay === null
+                            ? waitingDependency(station.role, snapshot)
+                            : null;
+                    const latestTask =
+                        replay === null
+                            ? snapshot?.tasks.findLast(
+                                  (task) => task.role_code === station.role,
+                              )
+                            : undefined;
+                    const isSelected = selection === station.role;
+                    const isWorking =
+                        state === 'working' || state === 'meeting';
+                    const liveTaskElapsed =
+                        isWorking && latestTask?.started_at_ms != null
+                            ? formatDurationMs(
+                                  Math.max(0, nowMs - latestTask.started_at_ms),
+                              )
+                            : null;
+                    const statusText =
+                        state === 'idle' && dependency
+                            ? 'Waiting'
+                            : stateLabel(state);
+
+                    return (
+                        <button
+                            key={station.role}
+                            type="button"
+                            data-agent-role={station.role}
+                            data-work-state={state}
+                            onClick={() => handleSelect(station.role)}
+                            aria-pressed={isSelected}
+                            className={cn(
+                                'relative flex min-w-0 items-center gap-2 overflow-hidden rounded-sm border px-2 py-1.5 text-left transition-colors',
+                                isSelected
+                                    ? 'border-primary bg-card shadow-[inset_3px_0_0_var(--primary)]'
+                                    : 'border-border/80 bg-card/80 hover:border-primary/40 hover:bg-card',
                             )}
-                            {replay === null ? (
-                                <button
-                                    type="button"
-                                    disabled={!frames.length}
-                                    onClick={() => setReplay(0)}
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-[#45675f] px-2.5 py-1 text-xs hover:bg-[#254340] disabled:opacity-45"
-                                >
-                                    <Play
-                                        className="size-3"
-                                        aria-hidden="true"
-                                    />{' '}
-                                    Replay activity
-                                </button>
-                            ) : (
-                                <>
-                                    <span className="text-xs text-[#a7c5b8]">
-                                        Replay {replay} of {frames.length}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setReplay(null)}
-                                        className="rounded-md border border-[#45675f] px-2.5 py-1 text-xs hover:bg-[#254340]"
-                                    >
-                                        Return to current status
-                                    </button>
-                                </>
-                            )}
-                        </div>
-                    </div>
-                    <p className="px-1 text-xs text-[#a7c5b8]">
-                        {replay !== null
-                            ? 'Recorded workflow replay'
-                            : `Office life · simulated${simulated ? '' : ' · paused'}`}
-                    </p>
-                    {workspace?.uploadUrl ? (
-                        <OfficeFileDrop
-                            url={workspace.uploadUrl}
-                            maxKilobytes={workspace.uploadMaxKilobytes}
-                            dataUrl={workspace.links.data}
                         >
-                            {officeFloor}
-                        </OfficeFileDrop>
-                    ) : (
-                        officeFloor
-                    )}
-                    <div
-                        aria-label="Agent workstations"
-                        className="grid gap-1.5 sm:grid-cols-5"
-                    >
-                        {stations.map((station) => {
-                            const activity = life[station.role]?.activity;
-                            const state = displayedState(station.role);
-                            return (
-                                <button
-                                    key={station.role}
-                                    type="button"
-                                    data-agent-role={station.role}
-                                    data-work-state={state}
-                                    onClick={() => setSelection(station.role)}
-                                    aria-pressed={selection === station.role}
-                                    className={cn(
-                                        'flex items-start gap-2 rounded-sm border px-2 py-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-[#c3e7d1]',
-                                        selection === station.role
-                                            ? 'border-[#759a89] bg-[#294641]'
-                                            : 'border-[#304b47] bg-[#192f2e] hover:bg-[#223d39]',
-                                    )}
-                                >
-                                    <span
-                                        aria-hidden="true"
-                                        className="mt-1 size-2 shrink-0"
-                                        style={{
-                                            backgroundColor: station.color,
-                                        }}
-                                    />
-                                    <span>
-                                        <span className="block leading-tight font-medium">
+                            {isWorking && (
+                                <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-emerald-500/80 motion-reduce:animate-none"
+                                />
+                            )}
+                            <AgentPortrait
+                                role={station.role}
+                                className="size-8 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                        <span
+                                            aria-hidden="true"
+                                            className={cn(
+                                                'size-2 shrink-0 rounded-xs',
+                                                isWorking &&
+                                                    'animate-pulse motion-reduce:animate-none',
+                                            )}
+                                            style={{
+                                                backgroundColor: station.color,
+                                            }}
+                                        />
+                                        <span className="truncate text-xs font-semibold">
                                             {personalities[station.role].name}
                                         </span>
-                                        <span className="mt-0.5 block text-[11px] leading-tight text-[#a7c5b8]">
-                                            {station.department}
-                                        </span>
-                                        <span className="mt-1 block text-[11px] leading-tight text-[#a7c5b8]">
-                                            {stateLabel(state)}
-                                        </span>
-                                        {simulated &&
-                                            !officeDutyStates.has(state) &&
-                                            activity && (
-                                                <span
-                                                    data-simulated-activity={
-                                                        activity
-                                                    }
-                                                    className="mt-1 block text-[11px] leading-tight text-emerald-200"
-                                                >
-                                                    {activities[activity].label}
-                                                </span>
-                                            )}
                                     </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                </section>
-                <aside
-                    aria-label="Office inspector"
-                    className={cn(surface, 'min-w-0 space-y-4 p-4')}
-                >
-                    <h2 className="border-b pb-2 text-sm font-semibold">
-                        Office inspector
-                    </h2>
-                    <div className="flex flex-wrap gap-2 border-b pb-3">
-                        <RoomButton
-                            title="Conference"
-                            icon={DoorOpen}
-                            selected={selection === 'conference'}
-                            onClick={() => setSelection('conference')}
-                        />
-                        <RoomButton
-                            title="Operations"
-                            icon={MonitorCog}
-                            selected={selection === 'operations'}
-                            onClick={() => setSelection('operations')}
-                        />
-                        {roomButtons.map(({ room, name, icon }) => (
-                            <RoomButton
-                                key={room}
-                                title={name}
-                                icon={icon}
-                                selected={selection === room}
-                                onClick={() => setSelection(room)}
-                            />
-                        ))}
-                        <label className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
-                            <span>Go to room</span>
-                            <select
-                                className="min-w-0 rounded-md border bg-background px-2 py-1.5 text-foreground"
-                                value={selectedRoom ?? ''}
-                                onChange={(event) =>
-                                    setSelection(event.target.value as Room)
-                                }
-                            >
-                                <option value="" disabled>
-                                    Choose a room
-                                </option>
-                                {roomIds.map((room) => (
-                                    <option key={room} value={room}>
-                                        {rooms[room].title}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </div>
-                    {selection === 'operations' && snapshot && workflow ? (
-                        <Operations snapshot={snapshot} workflow={workflow} />
-                    ) : selection === 'conference' && snapshot ? (
-                        <Conference
-                            snapshot={snapshot}
-                            meeting={meeting}
-                            events={events}
-                        />
-                    ) : selection.startsWith('object:') ? (
-                        <ObjectInspector
-                            selection={selection}
-                            life={replay === null ? life : {}}
-                            back={setSelection}
-                        />
-                    ) : selectedRoom ? (
-                        <RoomInspector
-                            room={selectedRoom}
-                            life={replay === null ? life : {}}
-                            inspect={setSelection}
-                        />
-                    ) : selectedAgent ? (
-                        <AgentInspector
-                            role={selectedAgent}
-                            snapshot={snapshot}
-                            events={events}
-                            state={displayedState(selectedAgent)}
-                            life={
-                                replay === null
-                                    ? life[selectedAgent]
-                                    : undefined
-                            }
-                            simulated={
-                                simulated &&
-                                !officeDutyStates.has(
-                                    displayedState(selectedAgent),
-                                )
-                            }
-                            editNeed={setNeedEdit}
-                            suggest={setSuggestion}
-                        />
-                    ) : (
-                        <div>
-                            <h2 className="text-lg font-semibold">
-                                {selection === 'conference'
-                                    ? 'Conference room'
-                                    : 'Operations console'}
-                            </h2>
-                            <p className="text-sm text-muted-foreground">
-                                No analysis run yet.
-                            </p>
-                        </div>
-                    )}
-                </aside>
+                                    <span
+                                        className={cn(
+                                            'shrink-0 text-[11px] font-medium tabular-nums',
+                                            state === 'idle' && dependency
+                                                ? 'text-amber-700 dark:text-amber-300'
+                                                : stateClasses[state],
+                                        )}
+                                    >
+                                        {liveTaskElapsed
+                                            ? `${statusText} · ${liveTaskElapsed}`
+                                            : statusText}
+                                    </span>
+                                </div>
+                                <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+                                    <span className="truncate">
+                                        {isWorking
+                                            ? taskLabel(
+                                                  station.role,
+                                                  state,
+                                                  latestTask?.code,
+                                                  snapshot?.provider,
+                                              )
+                                            : dependency
+                                              ? dependency
+                                              : station.department}
+                                    </span>
+                                    {simulated &&
+                                        !officeDutyStates.has(state) &&
+                                        !dependency &&
+                                        activity && (
+                                            <span
+                                                data-simulated-activity={
+                                                    activity
+                                                }
+                                                className="hidden shrink-0 truncate rounded-xs bg-muted px-1 text-[10px] text-foreground/80 xl:inline"
+                                            >
+                                                {activities[activity].label}
+                                            </span>
+                                        )}
+                                </div>
+                            </div>
+                        </button>
+                    );
+                })}
             </div>
-            {workspace && (
-                <OfficeWorkspace workspace={workspace} workflow={currentRun} />
-            )}
-            <section
-                aria-labelledby="hq-activity"
-                className={cn(
-                    surface,
-                    'p-4 md:px-5',
-                    printingPlan && 'print:hidden',
-                )}
+
+            {/* Main Viewport Workspace: Dominant Office Floor + Collapsible Contextual Inspector + Overlay Workspace Drawer */}
+            <div
+                id="hq-workspace"
+                tabIndex={-1}
+                aria-label="Business workspace"
+                className="relative flex min-h-0 flex-1 flex-col lg:overflow-hidden"
             >
-                <div className="flex items-center justify-between gap-3 border-b pb-3">
-                    <h2
-                        id="hq-activity"
-                        className="flex items-center gap-2 font-semibold"
+                <div
+                    className={cn(
+                        'flex min-h-0 flex-1 flex-col gap-2 p-2 lg:flex-row lg:overflow-hidden lg:px-3 lg:py-2',
+                        printingPlan && 'print:hidden',
+                    )}
+                >
+                    <section
+                        aria-label="Office floor"
+                        className="flex min-h-0 min-w-0 flex-1 flex-col"
                     >
-                        <ActivityIcon
-                            className="size-4 text-muted-foreground"
-                            aria-hidden="true"
-                        />{' '}
-                        Workflow history
-                    </h2>
-                    {failed && (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={refresh}
+                        {workspace?.uploadUrl ? (
+                            <OfficeFileDrop
+                                uploading={uploader.uploading}
+                                message={uploader.message}
+                                dataUrl={workspace.links.data}
+                                onFiles={uploader.upload}
+                                onOpenData={() => setDockOpen(true)}
+                            >
+                                {officeFloor}
+                            </OfficeFileDrop>
+                        ) : (
+                            officeFloor
+                        )}
+                    </section>
+
+                    {/* Collapsible Contextual Inspector */}
+                    {inspectorOpen && (
+                        <aside
+                            aria-label="Office inspector"
+                            className="flex min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-md border bg-card lg:h-full lg:w-[320px] xl:w-[348px]"
                         >
-                            Refresh activity
-                        </Button>
+                            <div
+                                role="tablist"
+                                aria-label="Inspector views"
+                                className="grid shrink-0 grid-cols-4 border-b bg-muted/40 p-1 text-xs"
+                            >
+                                {(
+                                    [
+                                        ['agent', 'Agent', UserRound],
+                                        ['activity', 'Activity', ActivityIcon],
+                                        ['rooms', 'Rooms', Layers],
+                                        ['workflow', 'Workflow', WorkflowIcon],
+                                    ] as const
+                                ).map(([id, label, Icon]) => {
+                                    const active = inspectorTab === id;
+                                    return (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={active}
+                                            onClick={() => setInspectorTab(id)}
+                                            className={cn(
+                                                'flex items-center justify-center gap-1 rounded-sm px-1.5 py-1.5 font-medium transition-colors',
+                                                active
+                                                    ? 'bg-card text-foreground shadow-xs'
+                                                    : 'text-muted-foreground hover:text-foreground',
+                                            )}
+                                        >
+                                            <Icon
+                                                aria-hidden="true"
+                                                className="size-3.5 shrink-0"
+                                            />
+                                            <span className="truncate">
+                                                {label}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1 border-b bg-muted/20 px-2 py-1 text-xs">
+                                <RoomButton
+                                    title="Conference"
+                                    icon={DoorOpen}
+                                    selected={
+                                        inspectorTab === 'rooms' &&
+                                        selection === 'conference'
+                                    }
+                                    onClick={() => {
+                                        setSelection('conference');
+                                        setInspectorTab('rooms');
+                                    }}
+                                />
+                                <RoomButton
+                                    title="Operations"
+                                    icon={MonitorCog}
+                                    selected={
+                                        inspectorTab === 'rooms' &&
+                                        selection === 'operations'
+                                    }
+                                    onClick={() => {
+                                        setSelection('operations');
+                                        setInspectorTab('rooms');
+                                    }}
+                                />
+                            </div>
+
+                            <div className="hq-scroll min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+                                {inspectorTab === 'agent' && (
+                                    <AgentInspector
+                                        role={selectedAgent}
+                                        snapshot={snapshot}
+                                        events={events}
+                                        state={displayedState(selectedAgent)}
+                                        life={
+                                            replay === null
+                                                ? life[selectedAgent]
+                                                : undefined
+                                        }
+                                        simulated={
+                                            simulated &&
+                                            !officeDutyStates.has(
+                                                displayedState(selectedAgent),
+                                            )
+                                        }
+                                        editNeed={setNeedEdit}
+                                        suggest={setSuggestion}
+                                        onOpenDocument={() => setDockOpen(true)}
+                                    />
+                                )}
+
+                                {inspectorTab === 'activity' && (
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between gap-2 border-b pb-2">
+                                            <h2 className="text-sm font-semibold">
+                                                Workflow activity
+                                            </h2>
+                                            {failed && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-7 px-2 text-xs"
+                                                    onClick={refresh}
+                                                >
+                                                    Refresh activity
+                                                </Button>
+                                            )}
+                                        </div>
+                                        <ActivityList
+                                            events={events}
+                                            showTime
+                                        />
+                                    </div>
+                                )}
+
+                                {inspectorTab === 'rooms' && (
+                                    <div className="space-y-3">
+                                        <div className="flex flex-wrap gap-1.5 border-b pb-3">
+                                            {roomButtons.map(
+                                                ({ room, name, icon }) => (
+                                                    <RoomButton
+                                                        key={room}
+                                                        title={name}
+                                                        icon={icon}
+                                                        selected={
+                                                            selection === room
+                                                        }
+                                                        onClick={() =>
+                                                            setSelection(room)
+                                                        }
+                                                    />
+                                                ),
+                                            )}
+                                            <label className="mt-1 flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
+                                                <span>Go to room</span>
+                                                <select
+                                                    className="pixel-select h-8 w-auto min-w-36 px-2 text-xs"
+                                                    value={selectedRoom ?? ''}
+                                                    onChange={(event) =>
+                                                        setSelection(
+                                                            event.target
+                                                                .value as Room,
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="" disabled>
+                                                        Choose a room
+                                                    </option>
+                                                    {roomIds.map((room) => (
+                                                        <option
+                                                            key={room}
+                                                            value={room}
+                                                        >
+                                                            {rooms[room].title}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        </div>
+
+                                        {selection === 'conference' &&
+                                        snapshot ? (
+                                            <Conference
+                                                snapshot={snapshot}
+                                                meeting={meeting}
+                                                events={events}
+                                                onOpenDocument={() =>
+                                                    setDockOpen(true)
+                                                }
+                                            />
+                                        ) : selection === 'operations' &&
+                                          snapshot &&
+                                          workflow ? (
+                                            <Operations
+                                                snapshot={snapshot}
+                                                workflow={workflow}
+                                                actualDurationMs={
+                                                    actualRunDurationMs
+                                                }
+                                                latencyMs={latencyMs}
+                                                onOpenDocument={() =>
+                                                    setDockOpen(true)
+                                                }
+                                            />
+                                        ) : selection.startsWith('object:') ? (
+                                            <ObjectInspector
+                                                selection={selection}
+                                                life={
+                                                    replay === null ? life : {}
+                                                }
+                                                back={setSelection}
+                                            />
+                                        ) : selectedRoom ? (
+                                            <RoomInspector
+                                                room={selectedRoom}
+                                                life={
+                                                    replay === null ? life : {}
+                                                }
+                                                inspect={setSelection}
+                                            />
+                                        ) : (
+                                            <div className="space-y-2">
+                                                <h2 className="text-base font-semibold">
+                                                    {selection === 'conference'
+                                                        ? 'Conference room'
+                                                        : selection ===
+                                                            'operations'
+                                                          ? 'Operations console'
+                                                          : 'Office spaces'}
+                                                </h2>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {selection ===
+                                                        'conference' ||
+                                                    selection === 'operations'
+                                                        ? 'No analysis run yet. Start an analysis run from the workspace dock to inspect review rounds and telemetry.'
+                                                        : 'Choose a room above or click directly on any room or fixture on the office floor.'}
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {inspectorTab === 'workflow' && (
+                                    <WorkflowInspector
+                                        snapshot={snapshot}
+                                        workflow={currentRun}
+                                        actualDurationMs={actualRunDurationMs}
+                                        latencyMs={latencyMs}
+                                        displayedState={displayedState}
+                                        onSelectAgent={(role) => {
+                                            setSelection(role);
+                                            setInspectorTab('agent');
+                                        }}
+                                        onOpenDocument={() => setDockOpen(true)}
+                                        onOpenRuns={() => setDockOpen(true)}
+                                        runsUrl={workspace?.links.runs ?? null}
+                                    />
+                                )}
+                            </div>
+                        </aside>
                     )}
                 </div>
-                <ActivityList events={events} tall />
-            </section>
+
+                {/* Expandable Workspace Overlay Drawer inside the middle stage */}
+                {workspace && (
+                    <OfficeWorkspaceDrawer
+                        workspace={workspace}
+                        workflow={currentRun}
+                        open={dockOpen}
+                        expanded={dockExpanded}
+                        onOpenChange={setDockOpen}
+                        onExpandedChange={setDockExpanded}
+                        onWorkflowStarted={() => {
+                            setDockOpen(false);
+                            setInspectorTab('workflow');
+                            if (!inspectorOpen) setInspectorOpen(true);
+                        }}
+                    />
+                )}
+
+                {/* Compact Bottom Business Workspace Dock */}
+                {workspace && (
+                    <OfficeWorkspaceDock
+                        workspace={workspace}
+                        open={dockOpen}
+                        onOpenChange={setDockOpen}
+                    />
+                )}
+            </div>
         </div>
     );
 }
@@ -757,8 +1315,9 @@ function RoomButton({
             variant={selected ? 'secondary' : 'outline'}
             aria-pressed={selected}
             onClick={onClick}
+            className="h-7 gap-1 px-2 text-xs"
         >
-            <Icon aria-hidden="true" className="size-4" /> {title}
+            <Icon aria-hidden="true" className="size-3.5" /> {title}
         </Button>
     );
 }
@@ -799,6 +1358,13 @@ function replayStates(events: Activity[]): Record<RoleCode, State> {
 
 function duration(task: Task | undefined, events: Activity[]): string {
     if (!task) return '—';
+    if (
+        task.started_at_ms != null &&
+        task.completed_at_ms != null &&
+        task.completed_at_ms >= task.started_at_ms
+    ) {
+        return formatDurationMs(task.completed_at_ms - task.started_at_ms);
+    }
     const history = events.filter((event) => event.task_id === task.id);
     const start = history.findLast((event) => event.type === 'task_started');
     const end = history.findLast(
@@ -806,18 +1372,18 @@ function duration(task: Task | undefined, events: Activity[]): string {
             event.type === 'task_completed' || event.type === 'task_failed',
     );
     if (!start || !end || end.sequence < start.sequence) return '—';
-    const seconds = Math.max(
-        0,
-        (Date.parse(end.at) - Date.parse(start.at)) / 1000,
-    );
-    return seconds < 1
-        ? '< 1 second'
-        : seconds < 60
-          ? `${Math.floor(seconds)} s`
-          : `${Math.floor(seconds / 60)} min ${Math.floor(seconds % 60)} s`;
+    const startMs = start.at_ms ?? Date.parse(start.at);
+    const endMs = end.at_ms ?? Date.parse(end.at);
+    return formatDurationMs(Math.max(0, endMs - startMs));
 }
 
-function Documents({ documents }: { documents: Snapshot['documents'] }) {
+function Documents({
+    documents,
+    onOpen,
+}: {
+    documents: Snapshot['documents'];
+    onOpen?: () => void;
+}) {
     const links = [
         ['Sales analytics', documents.analytics],
         ['Revenue forecast', documents.forecast],
@@ -828,15 +1394,18 @@ function Documents({ documents }: { documents: Snapshot['documents'] }) {
     );
 
     return (
-        <div className="space-y-2 text-sm">
-            <h3 className="font-medium">Workflow documents</h3>
+        <div className="space-y-1.5 text-xs">
+            <h3 className="font-semibold">Workflow documents</h3>
             {available.length ? (
-                <ul className="space-y-1.5">
+                <ul className="flex flex-wrap gap-1.5">
                     {available.map(([label, href]) => (
                         <li key={href}>
                             <Link
                                 href={href}
-                                className="text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+                                preserveState
+                                preserveScroll
+                                onClick={onOpen}
+                                className="inline-flex items-center rounded-sm border bg-muted/40 px-2 py-1 font-medium transition-colors hover:border-primary/50 hover:bg-accent"
                             >
                                 {label}
                             </Link>
@@ -844,7 +1413,7 @@ function Documents({ documents }: { documents: Snapshot['documents'] }) {
                     ))}
                 </ul>
             ) : (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-muted-foreground">
                     Documents appear when their tasks finish.
                 </p>
             )}
@@ -861,6 +1430,7 @@ function AgentInspector({
     simulated,
     editNeed,
     suggest,
+    onOpenDocument,
 }: {
     role: RoleCode;
     snapshot: Snapshot | null;
@@ -870,6 +1440,7 @@ function AgentInspector({
     simulated: boolean;
     editNeed: (edit: NeedEdit) => void;
     suggest: (suggestion: OfficeSuggestion) => void;
+    onOpenDocument: () => void;
 }) {
     const station = stations.find((item) => item.role === role);
     if (!station) return null;
@@ -880,29 +1451,35 @@ function AgentInspector({
 
     return (
         <>
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-2.5">
                 <AgentPortrait role={role} />
-                <div className="space-y-1">
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <span
-                            className="size-2.5 rounded-sm"
+                            className="size-2 shrink-0 rounded-xs"
                             style={{ backgroundColor: station.color }}
                         />
-                        {station.department}
+                        <span className="truncate">{station.department}</span>
                     </p>
-                    <h2 className="text-lg leading-tight font-semibold">
+                    <h2 className="text-base leading-tight font-semibold">
                         {station.name}
                     </h2>
                     <p
                         className={cn(
-                            'text-sm font-medium',
+                            'text-xs font-medium',
                             stateClasses[state],
                         )}
                     >
-                        {taskLabel(role, state, latest?.code)}
+                        {taskLabel(
+                            role,
+                            state,
+                            latest?.code,
+                            snapshot?.provider,
+                            waitingDependency(role, snapshot),
+                        )}
                     </p>
                     {life && (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-[11px] text-muted-foreground">
                             {life.location
                                 ? rooms[life.location].title
                                 : 'Hallway'}
@@ -914,48 +1491,68 @@ function AgentInspector({
                     )}
                 </div>
             </div>
-            <p className="text-sm text-muted-foreground">{station.task}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+                {station.task}
+            </p>
             {role === 'A01' && snapshot?.input_file && (
-                <div className="rounded-sm border bg-muted p-3 text-sm">
-                    <p className="font-medium">Input file</p>
-                    <p className="mt-1 break-all">{snapshot.input_file.name}</p>
+                <div className="rounded-sm border bg-muted/45 p-2.5 text-xs">
+                    <p className="font-semibold">Input file</p>
+                    <p className="mt-0.5 break-all">
+                        {snapshot.input_file.name}
+                    </p>
                     {snapshot.input_file.rows !== null && (
-                        <p className="mt-0.5 text-xs text-muted-foreground">
+                        <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                             {number.format(snapshot.input_file.rows)} validated
                             records
                         </p>
                     )}
                 </div>
             )}
-            <dl className="grid grid-cols-2 gap-3 border-y py-3 text-sm">
+            <dl className="grid grid-cols-2 gap-2 border-y py-2 text-xs">
                 <div>
-                    <dt className="text-xs text-muted-foreground">
+                    <dt className="text-[11px] text-muted-foreground">
                         Latest duration
                     </dt>
-                    <dd className="mt-1 font-medium">
+                    <dd className="mt-0.5 font-medium tabular-nums">
                         {duration(latest, history)}
                     </dd>
                 </div>
                 <div>
-                    <dt className="text-xs text-muted-foreground">
+                    <dt className="text-[11px] text-muted-foreground">
                         Completed tasks
                     </dt>
-                    <dd className="mt-1 font-medium">
+                    <dd className="mt-0.5 font-medium tabular-nums">
                         {
                             tasks.filter((task) => task.status === 'completed')
                                 .length
                         }
                     </dd>
                 </div>
+                {latest?.request_id && (
+                    <div className="col-span-2">
+                        <dt className="text-[11px] text-muted-foreground">
+                            Provider request ID
+                        </dt>
+                        <dd className="mt-0.5 truncate font-mono text-[11px]">
+                            {latest.request_id}
+                        </dd>
+                    </div>
+                )}
             </dl>
             {latest?.code && (
-                <p className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+                <p className="flex items-start gap-1.5 rounded-sm border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
                     <CircleAlert
-                        className="size-4 shrink-0"
+                        className="mt-0.5 size-3.5 shrink-0"
                         aria-hidden="true"
                     />
                     {workflowError(latest.code)}
                 </p>
+            )}
+            {snapshot && (
+                <Documents
+                    documents={snapshot.documents}
+                    onOpen={onOpenDocument}
+                />
             )}
             <PersonalityInspector
                 role={role}
@@ -964,12 +1561,200 @@ function AgentInspector({
                 editNeed={editNeed}
                 suggest={suggest}
             />
-            {snapshot && <Documents documents={snapshot.documents} />}
-            <div className="border-t pt-3">
-                <h3 className="text-sm font-medium">Agent activity</h3>
+            <div className="border-t pt-2.5">
+                <h3 className="text-xs font-semibold">Agent activity</h3>
                 <ActivityList events={history.slice(-4)} />
             </div>
         </>
+    );
+}
+
+function WorkflowInspector({
+    snapshot,
+    workflow,
+    actualDurationMs,
+    latencyMs,
+    displayedState,
+    onSelectAgent,
+    onOpenDocument,
+    onOpenRuns,
+    runsUrl,
+}: {
+    snapshot: Snapshot | null;
+    workflow: WorkflowSummary | null;
+    actualDurationMs: number | null;
+    latencyMs: number | null;
+    displayedState: (role: RoleCode) => State;
+    onSelectAgent: (role: RoleCode) => void;
+    onOpenDocument: () => void;
+    onOpenRuns: () => void;
+    runsUrl: string | null;
+}) {
+    if (!snapshot || !workflow) {
+        return (
+            <div className="space-y-3">
+                <div>
+                    <h2 className="text-base font-semibold">
+                        Workflow overview
+                    </h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        No analysis run yet. Commit sales data and start an
+                        analysis run to observe live agent execution, review
+                        rounds, and usage metrics.
+                    </p>
+                </div>
+                {runsUrl && (
+                    <Button
+                        asChild
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                    >
+                        <Link
+                            href={runsUrl + '#hq-workspace'}
+                            preserveState
+                            preserveScroll
+                            onClick={onOpenRuns}
+                        >
+                            Open analysis runs
+                        </Link>
+                    </Button>
+                )}
+            </div>
+        );
+    }
+
+    const completedCount = snapshot.tasks.filter(
+        (task) => task.status === 'completed',
+    ).length;
+    const failedCount = snapshot.tasks.filter(
+        (task) => task.status === 'failed',
+    ).length;
+
+    return (
+        <div className="space-y-3">
+            <div className="flex items-start justify-between gap-2">
+                <div>
+                    <h2 className="text-base font-semibold">
+                        {workflowTitle(workflow)}
+                    </h2>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        Revision {workflow.revision} · {workflow.model}
+                    </p>
+                </div>
+                <StatusBadge
+                    label={snapshot.status}
+                    status={snapshot.status}
+                    dot
+                    pulse={workflow.active}
+                />
+            </div>
+
+            {workflow.failure && (
+                <p
+                    role="alert"
+                    className="rounded-sm border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive"
+                >
+                    {workflowError(workflow.failure)}
+                </p>
+            )}
+
+            <div className="space-y-1.5 border-y py-2.5">
+                <h3 className="text-xs font-semibold">Agent stages</h3>
+                <ul className="space-y-1">
+                    {stations.map((station) => {
+                        const st = displayedState(station.role);
+                        return (
+                            <li key={station.role}>
+                                <button
+                                    type="button"
+                                    onClick={() => onSelectAgent(station.role)}
+                                    className="flex w-full items-center justify-between gap-2 rounded-sm px-1.5 py-1 text-left text-xs transition-colors hover:bg-muted/60"
+                                >
+                                    <span className="flex min-w-0 items-center gap-2">
+                                        <span
+                                            aria-hidden="true"
+                                            className="size-2 shrink-0 rounded-xs"
+                                            style={{
+                                                backgroundColor: station.color,
+                                            }}
+                                        />
+                                        <span className="truncate font-medium">
+                                            {personalities[station.role].name} ·{' '}
+                                            {station.department}
+                                        </span>
+                                    </span>
+                                    <StatusBadge
+                                        label={stateLabel(st)}
+                                        status={st}
+                                    />
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ul>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-sm border bg-muted/25 p-2">
+                    <dt className="text-[11px] text-muted-foreground">
+                        Actual duration
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums">
+                        {formatDurationMs(actualDurationMs)}
+                    </dd>
+                </div>
+                <div className="rounded-sm border bg-muted/25 p-2">
+                    <dt className="text-[11px] text-muted-foreground">
+                        Sync latency
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums">
+                        {latencyMs !== null ? `${latencyMs} ms` : '—'}
+                    </dd>
+                </div>
+                <div className="rounded-sm border bg-muted/25 p-2">
+                    <dt className="text-[11px] text-muted-foreground">
+                        Completed / Failed
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums">
+                        {number.format(completedCount)} /{' '}
+                        {number.format(failedCount)}
+                    </dd>
+                </div>
+                <div className="rounded-sm border bg-muted/25 p-2">
+                    <dt className="text-[11px] text-muted-foreground">
+                        Review rounds
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums">
+                        {snapshot.review_round} of 2
+                    </dd>
+                </div>
+                <div className="rounded-sm border bg-muted/25 p-2">
+                    <dt className="text-[11px] text-muted-foreground">
+                        Provider attempts
+                    </dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums">
+                        {number.format(snapshot.usage.attempts)}
+                    </dd>
+                </div>
+                <div className="rounded-sm border bg-muted/25 p-2">
+                    <dt className="text-[11px] text-muted-foreground">
+                        {workflow.mode === 'mock'
+                            ? 'Simulated cost'
+                            : 'Estimated cost'}
+                    </dt>
+                    <dd className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums">
+                        {estimate(
+                            workflow.mode === 'mock'
+                                ? snapshot.usage.simulated_microusd
+                                : snapshot.usage.estimated_microusd,
+                        )}
+                    </dd>
+                </div>
+            </dl>
+
+            <Documents documents={snapshot.documents} onOpen={onOpenDocument} />
+        </div>
     );
 }
 
@@ -977,23 +1762,25 @@ function Conference({
     snapshot,
     meeting,
     events,
+    onOpenDocument,
 }: {
     snapshot: Snapshot;
     meeting: boolean;
     events: Activity[];
+    onOpenDocument: () => void;
 }) {
     const review = snapshot.disposition;
     return (
         <>
             <div>
-                <h2 className="text-lg font-semibold">Conference room</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <h2 className="text-base font-semibold">Conference room</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
                     {meeting ? 'Analyst review in progress' : 'Analyst review'}
                 </p>
             </div>
-            <div className="border-b pb-3">
-                <h3 className="text-sm font-medium">Review participants</h3>
-                <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+            <div className="border-b pb-2.5">
+                <h3 className="text-xs font-semibold">Review participants</h3>
+                <ul className="mt-1.5 space-y-1 text-xs text-muted-foreground">
                     {stations
                         .filter((station) => meetingRoles.has(station.role))
                         .map((station) => (
@@ -1001,35 +1788,43 @@ function Conference({
                         ))}
                 </ul>
             </div>
-            <dl className="grid grid-cols-2 gap-3 text-sm">
+            <dl className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                    <dt className="text-xs text-muted-foreground">
+                    <dt className="text-[11px] text-muted-foreground">
                         Revision rounds
                     </dt>
-                    <dd>{snapshot.review_round} of 2</dd>
+                    <dd className="font-medium tabular-nums">
+                        {snapshot.review_round} of 2
+                    </dd>
                 </div>
                 <div>
-                    <dt className="text-xs text-muted-foreground">
+                    <dt className="text-[11px] text-muted-foreground">
                         Accepted findings
                     </dt>
-                    <dd>{review?.accepted.length ?? '—'}</dd>
+                    <dd className="font-medium tabular-nums">
+                        {review?.accepted.length ?? '—'}
+                    </dd>
                 </div>
                 <div>
-                    <dt className="text-xs text-muted-foreground">
+                    <dt className="text-[11px] text-muted-foreground">
                         Rejected findings
                     </dt>
-                    <dd>{review?.rejected.length ?? '—'}</dd>
+                    <dd className="font-medium tabular-nums">
+                        {review?.rejected.length ?? '—'}
+                    </dd>
                 </div>
                 <div>
-                    <dt className="text-xs text-muted-foreground">
+                    <dt className="text-[11px] text-muted-foreground">
                         Unresolved roles
                     </dt>
-                    <dd>{review?.unresolved_roles.length ?? '—'}</dd>
+                    <dd className="font-medium tabular-nums">
+                        {review?.unresolved_roles.length ?? '—'}
+                    </dd>
                 </div>
             </dl>
-            <Documents documents={snapshot.documents} />
-            <div className="border-t pt-3">
-                <h3 className="text-sm font-medium">Review activity</h3>
+            <Documents documents={snapshot.documents} onOpen={onOpenDocument} />
+            <div className="border-t pt-2.5">
+                <h3 className="text-xs font-semibold">Review activity</h3>
                 <ActivityList
                     events={events
                         .filter((event) =>
@@ -1049,11 +1844,23 @@ function Conference({
 function Operations({
     snapshot,
     workflow,
+    actualDurationMs,
+    latencyMs,
+    onOpenDocument,
 }: {
     snapshot: Snapshot;
     workflow: WorkflowSummary;
+    actualDurationMs: number | null;
+    latencyMs: number | null;
+    onOpenDocument: () => void;
 }) {
     const rows = [
+        [
+            'Execution mode',
+            workflow.mode === 'mock' ? 'Mock (deterministic)' : 'OpenAI (live)',
+        ],
+        ['Actual duration', formatDurationMs(actualDurationMs)],
+        ['Measured sync latency', latencyMs !== null ? `${latencyMs} ms` : '—'],
         [
             'Completed tasks',
             number.format(
@@ -1089,59 +1896,88 @@ function Operations({
     return (
         <>
             <div>
-                <h2 className="text-lg font-semibold">Operations console</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <h2 className="text-base font-semibold">Operations console</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
                     {workflowTitle(workflow)} · {workflow.model}
                 </p>
             </div>
-            <dl className="divide-y border-y text-sm">
+            <dl className="divide-y border-y text-xs">
                 {rows.map(([label, value]) => (
                     <div
                         key={label}
-                        className="flex flex-wrap justify-between gap-2 py-2"
+                        className="flex flex-wrap justify-between gap-2 py-1.5"
                     >
                         <dt className="text-muted-foreground">{label}</dt>
                         <dd className="font-medium tabular-nums">{value}</dd>
                     </div>
                 ))}
             </dl>
-            <Documents documents={snapshot.documents} />
+            <Documents documents={snapshot.documents} onOpen={onOpenDocument} />
         </>
     );
 }
 
 function ActivityList({
     events,
-    tall = false,
+    showTime = false,
 }: {
     events: Activity[];
-    tall?: boolean;
+    showTime?: boolean;
 }) {
+    const colorByRole = new Map(stations.map((s) => [s.role, s.color]));
     return events.length ? (
-        <ol className={cn('divide-y', tall && 'max-h-[25rem] overflow-auto')}>
-            {[...events].reverse().map((event) => (
-                <li
-                    key={event.sequence}
-                    className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2.5 text-xs"
-                >
-                    <div>
-                        <p className="font-medium">{eventLabel(event.type)}</p>
-                        {event.role && (
-                            <p className="mt-0.5 text-muted-foreground">
-                                {event.role}
-                            </p>
+        <ol className="divide-y">
+            {[...events].reverse().map((event) => {
+                const roleColor = event.role_code
+                    ? colorByRole.get(event.role_code)
+                    : undefined;
+                return (
+                    <li
+                        key={event.sequence}
+                        className="flex items-start justify-between gap-x-3 gap-y-1 py-2 text-xs"
+                    >
+                        <div className="flex min-w-0 items-start gap-2">
+                            <span
+                                aria-hidden="true"
+                                className="mt-1.5 size-2 shrink-0 rounded-xs"
+                                style={{
+                                    backgroundColor:
+                                        roleColor ?? 'var(--muted-foreground)',
+                                }}
+                            />
+                            <div className="min-w-0">
+                                <p className="font-medium">
+                                    {eventLabel(event.type)}
+                                </p>
+                                {event.role && (
+                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                        {event.role}
+                                    </p>
+                                )}
+                                {event.description && (
+                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                        {event.description}
+                                    </p>
+                                )}
+                                {event.code && (
+                                    <p className="mt-0.5 text-[11px] text-destructive">
+                                        {workflowError(event.code)}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                        {showTime && (
+                            <time
+                                dateTime={event.at}
+                                title={workflowTime(event.at)}
+                                className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
+                            >
+                                {workflowPreciseTime(event.at)}
+                            </time>
                         )}
-                    </div>
-                    {tall && (
-                        <time
-                            dateTime={event.at}
-                            className="text-muted-foreground"
-                        >
-                            {workflowTime(event.at)}
-                        </time>
-                    )}
-                </li>
-            ))}
+                    </li>
+                );
+            })}
         </ol>
     ) : (
         <p className="py-2 text-xs text-muted-foreground">
