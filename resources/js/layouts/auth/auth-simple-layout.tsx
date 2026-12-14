@@ -37,21 +37,23 @@ export default function AuthSimpleLayout({
                     </section>
                 </div>
             </div>
-            <aside className="hidden items-center border-l border-[#344956] bg-[var(--office-frame)] px-6 py-12 text-[var(--office-ink)] lg:flex xl:px-12">
+            <aside className="hidden items-center border-l border-[#29493f] bg-[var(--office-frame)] px-6 py-12 text-[var(--office-ink)] lg:flex xl:px-12">
                 <figure className="mx-auto w-full max-w-2xl">
-                    <img
-                        src="/images/office-preview.webp"
-                        alt=""
-                        width={1336}
-                        height={740}
-                        className="block w-full [image-rendering:pixelated]"
-                    />
+                    <div className="overflow-hidden rounded-md border border-white/15 bg-[#132924] shadow-lg">
+                        <img
+                            src="/images/bizmind-workforce-portrait.webp"
+                            alt="BIZMIND AI workforce team: Mira, Jon, Dev, Lina, and Amara"
+                            width={1344}
+                            height={756}
+                            className="block w-full object-cover"
+                        />
+                    </div>
                     <figcaption className="mt-5 flex items-center justify-center gap-2 font-mono text-xs tracking-wide text-[var(--office-mint)]">
                         <span
                             aria-hidden="true"
-                            className="size-2 bg-current"
+                            className="size-2 rounded-xs bg-current"
                         />
-                        AI Headquarters
+                        BIZMIND AI Workforce · Five Specialized Agents
                     </figcaption>
                 </figure>
             </aside>

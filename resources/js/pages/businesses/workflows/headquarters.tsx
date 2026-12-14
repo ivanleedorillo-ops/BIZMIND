@@ -4,21 +4,22 @@ import {
     CircleAlert,
     Coffee,
     DoorOpen,
+    FastForward,
     Gamepad2,
     Layers,
+    Loader2,
     MonitorCog,
     PanelRightClose,
     PanelRightOpen,
     Pause,
     Play,
     Radio,
-    SkipForward,
     Sofa,
     Sprout,
     UserRound,
     Workflow as WorkflowIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -69,6 +70,10 @@ import {
 import { useActivity } from '@/features/headquarters/use-activity';
 import { workflowNotes } from '@/features/headquarters/office-work-notes';
 import {
+    buildStageBeats,
+    consumeWorkflowStarted,
+} from '@/features/headquarters/workflow-stage';
+import {
     OfficeFileDrop,
     OfficeNextAction,
     OfficeUploadTrigger,
@@ -117,15 +122,6 @@ const idleAgents: Record<RoleCode, State> = {
     A04: 'idle',
     A05: 'idle',
 };
-const replayTypes = new Set([
-    'task_assigned',
-    'task_started',
-    'meeting_started',
-    'task_completed',
-    'task_failed',
-    'workflow_cancelled',
-    'workflow_failed',
-]);
 const stateClasses: Record<State, string> = {
     idle: 'text-muted-foreground',
     queued: 'text-amber-700 dark:text-amber-300',
@@ -149,6 +145,65 @@ function hasPanelParam(): boolean {
         params.has('sale') ||
         window.location.hash === '#hq-workspace'
     );
+}
+
+function physicalStatus(
+    role: RoleCode,
+    state: State,
+    actor: OfficeLifeStatus | undefined,
+    isFinalBriefing: boolean,
+): { inPosition: boolean; badge: string; detail: string | null } {
+    const station = stations.find((item) => item.role === role);
+    if (!station) {
+        return { inPosition: true, badge: stateLabel(state), detail: null };
+    }
+    const inOffice =
+        actor !== undefined &&
+        actor.location === station.room &&
+        actor.posture >= 1;
+    const inConference =
+        actor !== undefined &&
+        actor.location === 'conference' &&
+        actor.posture >= 1;
+
+    if (state === 'working') {
+        if (actor && !inOffice) {
+            return {
+                inPosition: false,
+                badge: 'Heading to office',
+                detail: `Walking to ${rooms[station.room].title}`,
+            };
+        }
+        return { inPosition: true, badge: stateLabel(state), detail: null };
+    }
+    if (state === 'meeting') {
+        if (actor && !inConference) {
+            return {
+                inPosition: false,
+                badge: 'Joining meeting',
+                detail: 'Heading to Conference room',
+            };
+        }
+        if (isFinalBriefing) {
+            return {
+                inPosition: true,
+                badge: 'Briefing',
+                detail:
+                    role === 'A05'
+                        ? 'Presenting published plan'
+                        : 'All-hands briefing',
+            };
+        }
+        return { inPosition: true, badge: stateLabel(state), detail: null };
+    }
+    if (state === 'queued' && actor && !inOffice) {
+        return {
+            inPosition: false,
+            badge: 'On the way',
+            detail: `Heading to ${rooms[station.room].title}`,
+        };
+    }
+    return { inPosition: true, badge: stateLabel(state), detail: null };
 }
 
 export default function Headquarters(props: Props) {
@@ -236,10 +291,6 @@ function HeadquartersView({
     );
     const [dockOpen, setDockOpen] = useState(() => hasPanelParam());
     const [dockExpanded, setDockExpanded] = useState(false);
-    const [replay, setReplay] = useState<number | null>(null);
-    const [replayPaused, setReplayPaused] = useState(false);
-    const [replaySpeed, setReplaySpeed] = useState<0.25 | 0.5 | 1 | 2>(1);
-    const [liveRunAvailable, setLiveRunAvailable] = useState(false);
     const [nowMs, setNowMs] = useState(() => Date.now());
     const [playOffice, setPlayOffice] = useState(true);
     const [life, setLife] = useState<OfficeLifeSnapshot>({});
@@ -249,6 +300,29 @@ function HeadquartersView({
     const [visible, setVisible] = useState(
         () => typeof document === 'undefined' || !document.hidden,
     );
+    const [presentingRunId, setPresentingRunId] = useState<number | null>(
+        () => {
+            if (!workflow?.id) return null;
+            const startedRecently = consumeWorkflowStarted();
+            const activeStart = [
+                'queued',
+                'running',
+                'waiting',
+                'reviewing',
+            ].includes(initial?.status ?? workflow.status);
+            if (activeStart || startedRecently) return workflow.id;
+            return null;
+        },
+    );
+    const [stageIndex, setStageIndex] = useState(0);
+    const [startSignal, setStartSignal] = useState(0);
+    const justStartedRef = useRef(false);
+    const lastSeenRunIdRef = useRef<number | null>(workflow?.id ?? null);
+    const beatStartedAtRef = useRef<number>(Date.now());
+    const beatSettledAtRef = useRef<number | null>(null);
+    const beatIdRef = useRef<string | null>(null);
+    const lifeRef = useRef<OfficeLifeSnapshot>(life);
+    lifeRef.current = life;
 
     const uploader = useOfficeUpload(
         workspace?.uploadUrl ?? null,
@@ -258,10 +332,6 @@ function HeadquartersView({
         },
     );
 
-    const frames = useMemo(
-        () => events.filter((event) => replayTypes.has(event.type)),
-        [events],
-    );
     const states = useMemo(
         () =>
             snapshot
@@ -275,27 +345,119 @@ function HeadquartersView({
                 : idleAgents,
         [snapshot],
     );
+    const stageBeats = useMemo(
+        () => buildStageBeats(events, snapshot),
+        [events, snapshot],
+    );
+    const workflowTerminalError =
+        snapshot?.status === 'failed' || snapshot?.status === 'cancelled';
+
+    // Activate choreographed live office presentation whenever a new run begins
+    useEffect(() => {
+        const id = workflow?.id ?? null;
+        if (id === null) return;
+        const switchedRun = lastSeenRunIdRef.current !== id;
+        lastSeenRunIdRef.current = id;
+        const activeNow = [
+            'queued',
+            'running',
+            'waiting',
+            'reviewing',
+        ].includes(snapshot?.status ?? workflow?.status ?? '');
+        const startedRecently = switchedRun ? consumeWorkflowStarted() : false;
+        if (
+            (switchedRun &&
+                (activeNow || startedRecently || justStartedRef.current)) ||
+            (!switchedRun && justStartedRef.current)
+        ) {
+            justStartedRef.current = false;
+            setPresentingRunId(id);
+            setStageIndex(0);
+            beatStartedAtRef.current = Date.now();
+            beatSettledAtRef.current = null;
+            beatIdRef.current = null;
+        }
+    }, [workflow?.id, workflow?.status, snapshot?.status, startSignal]);
+
+    // Stop visual presentation immediately on real failure or cancellation
+    useEffect(() => {
+        if (workflowTerminalError && presentingRunId !== null) {
+            setPresentingRunId(null);
+        }
+    }, [workflowTerminalError, presentingRunId]);
+
+    const presenting =
+        presentingRunId !== null &&
+        presentingRunId === (workflow?.id ?? null) &&
+        !workflowTerminalError &&
+        stageBeats.length > 0;
+    const clampedStageIndex = presenting
+        ? Math.min(stageIndex, stageBeats.length - 1)
+        : 0;
+    const activeBeat = presenting ? stageBeats[clampedStageIndex] : null;
+
+    // Advance smoothly through each Start -> Mid -> End beat once focus agents physically arrive & sit down
+    useEffect(() => {
+        if (!presenting || !activeBeat || !visible) return;
+        if (beatIdRef.current !== activeBeat.id) {
+            beatIdRef.current = activeBeat.id;
+            beatStartedAtRef.current = Date.now();
+            beatSettledAtRef.current = null;
+        }
+        const reduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const timer = window.setInterval(() => {
+            const now = Date.now();
+            const currentLife = lifeRef.current;
+            const settled = activeBeat.focusRoles.every((role) => {
+                const actor = currentLife[role];
+                if (!actor || actor.posture < 1) return false;
+                if (activeBeat.meeting) return actor.location === 'conference';
+                const station = stations.find((s) => s.role === role);
+                return station ? actor.location === station.room : false;
+            });
+            if (settled && beatSettledAtRef.current === null) {
+                beatSettledAtRef.current = now;
+            }
+            const holdDone = reduced
+                ? now - beatStartedAtRef.current >= 400
+                : (beatSettledAtRef.current !== null &&
+                      now - beatSettledAtRef.current >=
+                          activeBeat.settledHoldMs) ||
+                  now - beatStartedAtRef.current >= activeBeat.maxWaitMs;
+
+            if (!holdDone || !activeBeat.backendDone) return;
+
+            if (clampedStageIndex + 1 < stageBeats.length) {
+                setStageIndex(clampedStageIndex + 1);
+            } else if (snapshot?.status === 'completed') {
+                setPresentingRunId(null);
+            }
+        }, 120);
+        return () => window.clearInterval(timer);
+    }, [
+        presenting,
+        activeBeat,
+        visible,
+        clampedStageIndex,
+        stageBeats.length,
+        snapshot?.status,
+    ]);
+
     const scene = useMemo(
-        () =>
-            replay === null ? states : replayStates(frames.slice(0, replay)),
-        [frames, replay, states],
+        () => (activeBeat ? activeBeat.agents : states),
+        [activeBeat, states],
     );
-    const notes = useMemo(
-        () =>
-            workflowNotes(
-                scene,
-                replay === null ? events : frames.slice(0, replay),
-                snapshot,
-                replay !== null,
-            ),
-        [scene, events, frames, snapshot, replay],
-    );
+    const notes = useMemo(() => {
+        if (activeBeat) return activeBeat.notes;
+        return workflowNotes(scene, events, snapshot);
+    }, [scene, events, snapshot, activeBeat]);
     const watchNewRun =
         Boolean(followUrl) &&
-        (!['queued', 'running', 'waiting', 'reviewing'].includes(
+        !['queued', 'running', 'waiting', 'reviewing'].includes(
             snapshot?.status ?? '',
-        ) ||
-            replay !== null);
+        );
     const workflowId = workflow?.id ?? null;
 
     const runStartedMs =
@@ -334,21 +496,6 @@ function HeadquartersView({
     }, []);
 
     useEffect(() => {
-        if (
-            !visible ||
-            replay === null ||
-            replayPaused ||
-            replay >= frames.length
-        )
-            return;
-        const baseDelay =
-            frames[replay - 1]?.type === 'meeting_started' ? 7300 : 680;
-        const delay = Math.max(180, Math.round(baseDelay / replaySpeed));
-        const timer = window.setTimeout(() => setReplay(replay + 1), delay);
-        return () => window.clearTimeout(timer);
-    }, [frames, replay, replayPaused, replaySpeed, visible]);
-
-    useEffect(() => {
         if (!watchNewRun || !followUrl || !visible) return;
         const controller = new AbortController();
         let checking = false;
@@ -372,10 +519,6 @@ function HeadquartersView({
                     workflow_id: number | null;
                 };
                 if (!controller.signal.aborted && workflow_id !== workflowId) {
-                    if (replay !== null) {
-                        setLiveRunAvailable(true);
-                        return;
-                    }
                     reloading = true;
                     router.reload({
                         only: [
@@ -403,7 +546,7 @@ function HeadquartersView({
             window.clearInterval(timer);
             controller.abort();
         };
-    }, [followUrl, replay, visible, watchNewRun, workflowId]);
+    }, [followUrl, visible, watchNewRun, workflowId]);
 
     if (unavailable || accessEnded) {
         return (
@@ -423,15 +566,18 @@ function HeadquartersView({
         );
     }
 
-    const meeting = scene.A04 === 'meeting';
+    const meeting = activeBeat ? activeBeat.meeting : scene.A04 === 'meeting';
+    const meetingParticipantSet = activeBeat?.meetingParticipants
+        ? new Set(activeBeat.meetingParticipants)
+        : meetingRoles;
+    const isFinalBriefing = Boolean(activeBeat?.celebrate);
     const displayedState = (role: RoleCode) =>
-        meeting && meetingRoles.has(role) ? 'meeting' : scene[role];
-    const simulated = playOffice && !failed && replay === null;
-    const celebration =
-        replay === null
-            ? (events.findLast((event) => event.type === 'workflow_completed')
-                  ?.sequence ?? null)
-            : null;
+        meeting && meetingParticipantSet.has(role) ? 'meeting' : scene[role];
+    const simulated = playOffice && !failed && !presenting;
+    const celebration = !presenting
+        ? (events.findLast((event) => event.type === 'workflow_completed')
+              ?.sequence ?? null)
+        : null;
     const selectedRoom = selection in rooms ? (selection as Room) : null;
     const selectedAgent: RoleCode =
         stations.find((station) => station.role === selection)?.role ?? 'A01';
@@ -456,144 +602,26 @@ function HeadquartersView({
 
     const officeToolbarExtra = (
         <>
-            {replay === null ? (
-                <>
-                    <button
-                        type="button"
-                        onClick={() => setPlayOffice(!playOffice)}
-                        aria-pressed={!playOffice}
-                        title={
-                            playOffice
-                                ? 'Pause simulated office life'
-                                : 'Resume simulated office life'
-                        }
-                        className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340]"
-                    >
-                        {playOffice ? (
-                            <Pause className="size-3" aria-hidden="true" />
-                        ) : (
-                            <Play className="size-3" aria-hidden="true" />
-                        )}
-                        <span>
-                            {playOffice
-                                ? 'Pause office life'
-                                : 'Resume office life'}
-                        </span>
-                    </button>
-                    <button
-                        type="button"
-                        disabled={!frames.length}
-                        onClick={() => {
-                            setDockOpen(false);
-                            setReplayPaused(false);
-                            setLiveRunAvailable(false);
-                            setReplay(0);
-                        }}
-                        title="Replay recorded workflow activity on the office floor without rerunning AI calls"
-                        className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340] disabled:opacity-45"
-                    >
-                        <Play className="size-3" aria-hidden="true" />
-                        <span>Replay activity</span>
-                    </button>
-                </>
-            ) : (
-                <>
-                    <span className="px-1 text-xs font-medium text-[var(--office-mint)] tabular-nums">
-                        Recorded workflow replay · Replay {replay} of{' '}
-                        {frames.length}
-                        {actualRunDurationMs !== null
-                            ? ` · Actual ${formatDurationMs(actualRunDurationMs)}`
-                            : ''}
-                    </span>
-                    <button
-                        type="button"
-                        onClick={() => setReplayPaused((value) => !value)}
-                        aria-label={
-                            replayPaused ? 'Resume replay' : 'Pause replay'
-                        }
-                        title={replayPaused ? 'Resume replay' : 'Pause replay'}
-                        className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-1.5 py-1 text-xs hover:bg-[#254340]"
-                    >
-                        {replayPaused ? (
-                            <Play className="size-3" aria-hidden="true" />
-                        ) : (
-                            <Pause className="size-3" aria-hidden="true" />
-                        )}
-                    </button>
-                    <button
-                        type="button"
-                        disabled={replay >= frames.length}
-                        onClick={() => {
-                            setReplayPaused(true);
-                            setReplay((step) =>
-                                step === null
-                                    ? null
-                                    : Math.min(frames.length, step + 1),
-                            );
-                        }}
-                        aria-label="Step replay forward"
-                        title="Step forward one recorded event"
-                        className="inline-flex items-center rounded border border-[#46635d] bg-[#183330] px-1.5 py-1 text-xs hover:bg-[#254340] disabled:opacity-45"
-                    >
-                        <SkipForward className="size-3" aria-hidden="true" />
-                    </button>
-                    <label className="inline-flex items-center gap-1 text-[11px] text-[#c7d6ce]">
-                        <span className="sr-only">Replay speed</span>
-                        <select
-                            aria-label="Replay speed"
-                            value={replaySpeed}
-                            onChange={(event) =>
-                                setReplaySpeed(
-                                    Number(event.target.value) as
-                                        | 0.25
-                                        | 0.5
-                                        | 1
-                                        | 2,
-                                )
-                            }
-                            className="rounded border border-[#46635d] bg-[#183330] px-1.5 py-0.5 text-xs text-[#f2eee3]"
-                        >
-                            <option value={0.25}>0.25×</option>
-                            <option value={0.5}>0.5×</option>
-                            <option value={1}>1×</option>
-                            <option value={2}>2×</option>
-                        </select>
-                    </label>
-                    {liveRunAvailable && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setReplay(null);
-                                setReplayPaused(false);
-                                setLiveRunAvailable(false);
-                                router.reload({
-                                    only: [
-                                        'workflow',
-                                        'snapshot',
-                                        'events',
-                                        'eventsUrl',
-                                        'socket',
-                                        'workspace',
-                                    ],
-                                });
-                            }}
-                            className="rounded border border-emerald-400/70 bg-emerald-900/70 px-2 py-1 text-xs font-medium text-emerald-100 hover:bg-emerald-800/80"
-                        >
-                            Live run started · Switch
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setReplay(null);
-                            setReplayPaused(false);
-                        }}
-                        className="rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340]"
-                    >
-                        Return to current status
-                    </button>
-                </>
-            )}
+            <button
+                type="button"
+                onClick={() => setPlayOffice(!playOffice)}
+                aria-pressed={!playOffice}
+                title={
+                    playOffice
+                        ? 'Pause simulated office life'
+                        : 'Resume simulated office life'
+                }
+                className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340]"
+            >
+                {playOffice ? (
+                    <Pause className="size-3" aria-hidden="true" />
+                ) : (
+                    <Play className="size-3" aria-hidden="true" />
+                )}
+                <span>
+                    {playOffice ? 'Pause office life' : 'Resume office life'}
+                </span>
+            </button>
             {workspace?.uploadUrl && (
                 <OfficeUploadTrigger
                     uploading={uploader.uploading}
@@ -610,9 +638,12 @@ function HeadquartersView({
             state={{
                 agents: scene,
                 meeting,
+                meetingParticipants: activeBeat?.meetingParticipants,
+                presentingRole: activeBeat?.presentingRole ?? null,
+                workTransfers: activeBeat?.transfers,
+                workCelebration: activeBeat?.celebrate,
                 selection,
                 enabled: simulated,
-                replay: replay !== null,
                 celebration,
                 notes,
             }}
@@ -622,8 +653,8 @@ function HeadquartersView({
             suggestion={suggestion}
             toolbarExtra={officeToolbarExtra}
             statusNote={
-                replay !== null
-                    ? 'Recorded workflow replay'
+                presenting && activeBeat
+                    ? `Live workflow · ${activeBeat.label}`
                     : `Office life · simulated${simulated ? '' : ' · paused'}`
             }
         />
@@ -664,20 +695,24 @@ function HeadquartersView({
                         <span
                             data-execution-mode={workflow.mode}
                             title={
-                                workflow.mode === 'openai'
-                                    ? `Real AI inference via OpenAI (${workflow.model})`
-                                    : 'Deterministic local mock provider — no external AI API calls'
+                                workflow.mode === 'gemini'
+                                    ? `Real AI inference via Google Gemini (${workflow.model})`
+                                    : workflow.mode === 'openai'
+                                      ? `Real AI inference via OpenAI (${workflow.model})`
+                                      : 'Deterministic local mock provider — no external AI API calls'
                             }
                             className={cn(
                                 'inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 font-mono text-[11px] font-medium',
-                                workflow.mode === 'openai'
+                                workflow.mode !== 'mock'
                                     ? 'border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
                                     : 'border-amber-600/40 bg-amber-500/10 text-amber-900 dark:text-amber-200',
                             )}
                         >
-                            {workflow.mode === 'openai'
-                                ? 'OpenAI · Live AI'
-                                : 'Mock · Test mode'}
+                            {workflow.mode === 'gemini'
+                                ? 'Gemini · Live AI'
+                                : workflow.mode === 'openai'
+                                  ? 'OpenAI · Live AI'
+                                  : 'Mock · Test mode'}
                         </span>
                     )}
                     {workflow && (
@@ -871,23 +906,29 @@ function HeadquartersView({
                 )}
             >
                 {stations.map((station) => {
-                    const activity = life[station.role]?.activity;
+                    const actor = life[station.role];
+                    const activity = actor?.activity;
                     const state = displayedState(station.role);
-                    const dependency =
-                        replay === null
-                            ? waitingDependency(station.role, snapshot)
-                            : null;
-                    const latestTask =
-                        replay === null
-                            ? snapshot?.tasks.findLast(
-                                  (task) => task.role_code === station.role,
-                              )
-                            : undefined;
+                    const physical = physicalStatus(
+                        station.role,
+                        state,
+                        actor,
+                        isFinalBriefing,
+                    );
+                    const dependency = !presenting
+                        ? waitingDependency(station.role, snapshot)
+                        : null;
+                    const latestTask = snapshot?.tasks.findLast(
+                        (task) => task.role_code === station.role,
+                    );
                     const isSelected = selection === station.role;
                     const isWorking =
-                        state === 'working' || state === 'meeting';
+                        (state === 'working' || state === 'meeting') &&
+                        physical.inPosition;
                     const liveTaskElapsed =
-                        isWorking && latestTask?.started_at_ms != null
+                        isWorking &&
+                        latestTask?.started_at_ms != null &&
+                        latestTask.completed_at_ms == null
                             ? formatDurationMs(
                                   Math.max(0, nowMs - latestTask.started_at_ms),
                               )
@@ -895,7 +936,20 @@ function HeadquartersView({
                     const statusText =
                         state === 'idle' && dependency
                             ? 'Waiting'
-                            : stateLabel(state);
+                            : physical.badge;
+                    const subtitleText =
+                        physical.detail !== null
+                            ? physical.detail
+                            : isWorking
+                              ? taskLabel(
+                                    station.role,
+                                    state,
+                                    latestTask?.code,
+                                    snapshot?.provider,
+                                )
+                              : dependency
+                                ? dependency
+                                : station.department;
 
                     return (
                         <button
@@ -903,6 +957,9 @@ function HeadquartersView({
                             type="button"
                             data-agent-role={station.role}
                             data-work-state={state}
+                            data-in-position={
+                                physical.inPosition ? 'true' : 'false'
+                            }
                             onClick={() => handleSelect(station.role)}
                             aria-pressed={isSelected}
                             className={cn(
@@ -943,7 +1000,8 @@ function HeadquartersView({
                                     <span
                                         className={cn(
                                             'shrink-0 text-[11px] font-medium tabular-nums',
-                                            state === 'idle' && dependency
+                                            !physical.inPosition ||
+                                                (state === 'idle' && dependency)
                                                 ? 'text-amber-700 dark:text-amber-300'
                                                 : stateClasses[state],
                                         )}
@@ -955,16 +1013,7 @@ function HeadquartersView({
                                 </div>
                                 <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
                                     <span className="truncate">
-                                        {isWorking
-                                            ? taskLabel(
-                                                  station.role,
-                                                  state,
-                                                  latestTask?.code,
-                                                  snapshot?.provider,
-                                              )
-                                            : dependency
-                                              ? dependency
-                                              : station.department}
+                                        {subtitleText}
                                     </span>
                                     {simulated &&
                                         !officeDutyStates.has(state) &&
@@ -985,6 +1034,78 @@ function HeadquartersView({
                     );
                 })}
             </div>
+
+            {/* Live Start -> Mid -> End Progress Strip while subagents execute office & conference workflow */}
+            {presenting && activeBeat && (
+                <div
+                    role="status"
+                    data-workflow-choreography="active"
+                    data-workflow-phase={activeBeat.phase}
+                    className={cn(
+                        'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-emerald-600/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-950 lg:px-4 dark:text-emerald-100',
+                        printingPlan && 'print:hidden',
+                    )}
+                >
+                    <div className="flex min-w-0 items-center gap-2">
+                        <Loader2
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 animate-spin text-emerald-600 motion-reduce:animate-none dark:text-emerald-400"
+                        />
+                        <div
+                            aria-label="Workflow phases"
+                            className="hidden items-center gap-1 md:flex"
+                        >
+                            {(['start', 'mid', 'end'] as const).map(
+                                (phaseKey, idx) => {
+                                    const order = { start: 0, mid: 1, end: 2 };
+                                    const currentOrder =
+                                        order[activeBeat.phase];
+                                    const isCurrent =
+                                        activeBeat.phase === phaseKey;
+                                    const isPast = idx < currentOrder;
+                                    return (
+                                        <span
+                                            key={phaseKey}
+                                            className={cn(
+                                                'rounded-xs px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase',
+                                                isCurrent
+                                                    ? 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-emerald-950'
+                                                    : isPast
+                                                      ? 'bg-emerald-600/20 text-emerald-900 dark:text-emerald-200'
+                                                      : 'bg-background/60 text-muted-foreground',
+                                            )}
+                                        >
+                                            {phaseKey}
+                                        </span>
+                                    );
+                                },
+                            )}
+                        </div>
+                        <span className="font-semibold whitespace-nowrap">
+                            Stage {clampedStageIndex + 1} of{' '}
+                            {Math.max(stageBeats.length, 6)}
+                        </span>
+                        <span className="truncate font-medium">
+                            {activeBeat.label}
+                        </span>
+                        <span className="hidden text-[11px] text-emerald-900/75 lg:inline dark:text-emerald-200/80">
+                            {currentRun?.active
+                                ? '· AI analyzing live…'
+                                : '· AI ready · live office walkthrough'}
+                        </span>
+                    </div>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPresentingRunId(null)}
+                        className="h-6 gap-1 border-emerald-700/30 bg-background/80 px-2 text-[11px]"
+                    >
+                        <FastForward aria-hidden="true" className="size-3" />
+                        Skip animation
+                    </Button>
+                </div>
+            )}
 
             {/* Main Viewport Workspace: Dominant Office Floor + Collapsible Contextual Inspector + Overlay Workspace Drawer */}
             <div
@@ -1097,11 +1218,8 @@ function HeadquartersView({
                                         snapshot={snapshot}
                                         events={events}
                                         state={displayedState(selectedAgent)}
-                                        life={
-                                            replay === null
-                                                ? life[selectedAgent]
-                                                : undefined
-                                        }
+                                        life={life[selectedAgent]}
+                                        isFinalBriefing={isFinalBriefing}
                                         simulated={
                                             simulated &&
                                             !officeDutyStates.has(
@@ -1211,17 +1329,13 @@ function HeadquartersView({
                                         ) : selection.startsWith('object:') ? (
                                             <ObjectInspector
                                                 selection={selection}
-                                                life={
-                                                    replay === null ? life : {}
-                                                }
+                                                life={life}
                                                 back={setSelection}
                                             />
                                         ) : selectedRoom ? (
                                             <RoomInspector
                                                 room={selectedRoom}
-                                                life={
-                                                    replay === null ? life : {}
-                                                }
+                                                life={life}
                                                 inspect={setSelection}
                                             />
                                         ) : (
@@ -1253,6 +1367,8 @@ function HeadquartersView({
                                         actualDurationMs={actualRunDurationMs}
                                         latencyMs={latencyMs}
                                         displayedState={displayedState}
+                                        life={life}
+                                        isFinalBriefing={isFinalBriefing}
                                         onSelectAgent={(role) => {
                                             setSelection(role);
                                             setInspectorTab('agent');
@@ -1277,6 +1393,8 @@ function HeadquartersView({
                         onOpenChange={setDockOpen}
                         onExpandedChange={setDockExpanded}
                         onWorkflowStarted={() => {
+                            justStartedRef.current = true;
+                            setStartSignal((value) => value + 1);
                             setDockOpen(false);
                             setInspectorTab('workflow');
                             if (!inspectorOpen) setInspectorOpen(true);
@@ -1320,40 +1438,6 @@ function RoomButton({
             <Icon aria-hidden="true" className="size-3.5" /> {title}
         </Button>
     );
-}
-
-function replayStates(events: Activity[]): Record<RoleCode, State> {
-    const states: Record<RoleCode, State> = {
-        A01: 'idle',
-        A02: 'idle',
-        A03: 'idle',
-        A04: 'idle',
-        A05: 'idle',
-    };
-    for (const event of events) {
-        const role = event.role_code;
-        if (
-            event.type === 'workflow_cancelled' ||
-            event.type === 'workflow_failed'
-        ) {
-            for (const { role: code } of stations) {
-                if (
-                    ['queued', 'working', 'meeting', 'waiting'].includes(
-                        states[code],
-                    )
-                )
-                    states[code] = 'cancelled';
-            }
-        }
-        if (role === null) continue;
-        if (event.type === 'task_assigned') states[role] = 'queued';
-        if (event.type === 'task_started') states[role] = 'working';
-        if (event.type === 'meeting_started') states[role] = 'meeting';
-        if (event.type === 'task_completed') states[role] = 'complete';
-        if (event.type === 'task_failed')
-            states[role] = event.status === 'waiting' ? 'waiting' : 'error';
-    }
-    return states;
 }
 
 function duration(task: Task | undefined, events: Activity[]): string {
@@ -1427,6 +1511,7 @@ function AgentInspector({
     state,
     events,
     life,
+    isFinalBriefing,
     simulated,
     editNeed,
     suggest,
@@ -1437,6 +1522,7 @@ function AgentInspector({
     state: State;
     events: Activity[];
     life?: OfficeLifeStatus;
+    isFinalBriefing: boolean;
     simulated: boolean;
     editNeed: (edit: NeedEdit) => void;
     suggest: (suggestion: OfficeSuggestion) => void;
@@ -1448,6 +1534,7 @@ function AgentInspector({
         snapshot?.tasks.filter((task) => task.role_code === role) ?? [];
     const latest = tasks.at(-1);
     const history = events.filter((event) => event.role_code === role);
+    const physical = physicalStatus(role, state, life, isFinalBriefing);
 
     return (
         <>
@@ -1467,16 +1554,19 @@ function AgentInspector({
                     <p
                         className={cn(
                             'text-xs font-medium',
-                            stateClasses[state],
+                            !physical.inPosition
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : stateClasses[state],
                         )}
                     >
-                        {taskLabel(
-                            role,
-                            state,
-                            latest?.code,
-                            snapshot?.provider,
-                            waitingDependency(role, snapshot),
-                        )}
+                        {physical.detail ??
+                            taskLabel(
+                                role,
+                                state,
+                                latest?.code,
+                                snapshot?.provider,
+                                waitingDependency(role, snapshot),
+                            )}
                     </p>
                     {life && (
                         <p className="text-[11px] text-muted-foreground">
@@ -1575,6 +1665,8 @@ function WorkflowInspector({
     actualDurationMs,
     latencyMs,
     displayedState,
+    life,
+    isFinalBriefing,
     onSelectAgent,
     onOpenDocument,
     onOpenRuns,
@@ -1585,6 +1677,8 @@ function WorkflowInspector({
     actualDurationMs: number | null;
     latencyMs: number | null;
     displayedState: (role: RoleCode) => State;
+    life: OfficeLifeSnapshot;
+    isFinalBriefing: boolean;
     onSelectAgent: (role: RoleCode) => void;
     onOpenDocument: () => void;
     onOpenRuns: () => void;
@@ -1659,11 +1753,32 @@ function WorkflowInspector({
                 </p>
             )}
 
+            {snapshot.input_file && (
+                <div className="rounded-sm border bg-muted/45 p-2.5 text-xs">
+                    <p className="font-semibold">Input file</p>
+                    <p className="mt-0.5 break-all">
+                        {snapshot.input_file.name}
+                    </p>
+                    {snapshot.input_file.rows !== null && (
+                        <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                            {number.format(snapshot.input_file.rows)} validated
+                            records
+                        </p>
+                    )}
+                </div>
+            )}
+
             <div className="space-y-1.5 border-y py-2.5">
                 <h3 className="text-xs font-semibold">Agent stages</h3>
                 <ul className="space-y-1">
                     {stations.map((station) => {
                         const st = displayedState(station.role);
+                        const physical = physicalStatus(
+                            station.role,
+                            st,
+                            life[station.role],
+                            isFinalBriefing,
+                        );
                         return (
                             <li key={station.role}>
                                 <button
@@ -1685,8 +1800,10 @@ function WorkflowInspector({
                                         </span>
                                     </span>
                                     <StatusBadge
-                                        label={stateLabel(st)}
-                                        status={st}
+                                        label={physical.badge}
+                                        status={
+                                            physical.inPosition ? st : 'queued'
+                                        }
                                     />
                                 </button>
                             </li>
@@ -1857,7 +1974,11 @@ function Operations({
     const rows = [
         [
             'Execution mode',
-            workflow.mode === 'mock' ? 'Mock (deterministic)' : 'OpenAI (live)',
+            workflow.mode === 'mock'
+                ? 'Mock (deterministic)'
+                : workflow.mode === 'gemini'
+                  ? 'Gemini (live AI)'
+                  : 'OpenAI (live AI)',
         ],
         ['Actual duration', formatDurationMs(actualDurationMs)],
         ['Measured sync latency', latencyMs !== null ? `${latencyMs} ms` : '—'],

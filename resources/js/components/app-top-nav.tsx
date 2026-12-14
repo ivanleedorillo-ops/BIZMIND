@@ -60,12 +60,10 @@ import { edit as editProfile } from '@/routes/profile';
 import type { BreadcrumbItem } from '@/types';
 import type { NavBusiness } from '@/types/global';
 
-const appearanceOrder: Appearance[] = ['light', 'dark', 'system'];
 const appearanceMeta: Record<Appearance, { label: string; Icon: typeof Sun }> =
     {
-        light: { label: 'Light theme', Icon: Sun },
-        dark: { label: 'Dark theme', Icon: Moon },
-        system: { label: 'System theme', Icon: Monitor },
+        light: { label: 'Light mode', Icon: Sun },
+        dark: { label: 'Dark mode', Icon: Moon },
     };
 
 export function AppTopNav({
@@ -129,10 +127,7 @@ export function AppTopNav({
                 `/businesses/${effectiveBusinessId}/reports`,
             ));
 
-    const nextAppearance =
-        appearanceOrder[
-            (appearanceOrder.indexOf(appearance) + 1) % appearanceOrder.length
-        ];
+    const nextAppearance: Appearance = appearance === 'dark' ? 'light' : 'dark';
     const { label: themeLabel, Icon: ThemeIcon } = appearanceMeta[appearance];
 
     const dataItems = useMemo(() => {
@@ -448,7 +443,7 @@ export function AppTopNav({
                             <button
                                 type="button"
                                 aria-label="Switch business"
-                                className="inline-flex h-8 max-w-[11rem] items-center gap-1.5 rounded-sm border border-sidebar-border bg-sidebar-accent/45 px-2.5 text-xs font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent sm:max-w-[14rem]"
+                                className="inline-flex h-8 max-w-[8.25rem] min-w-0 items-center gap-1.5 rounded-sm border border-sidebar-border bg-sidebar-accent/45 px-2 text-xs font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent sm:max-w-[14rem] sm:px-2.5"
                             >
                                 <Building2
                                     aria-hidden="true"
@@ -724,6 +719,7 @@ export function AppTopNav({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
+                                    data-theme-toggle={appearance}
                                     onClick={() =>
                                         updateAppearance(nextAppearance)
                                     }

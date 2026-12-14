@@ -6,12 +6,18 @@ import InputError from '@/components/input-error';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { markWorkflowStarted } from '@/features/headquarters/workflow-stage';
 import { workflowTime, workflowTitle } from '@/lib/workflow-display';
-import type { WorkflowBusiness, WorkflowSummary } from '@/lib/workflow-display';
+import type {
+    WorkflowBusiness,
+    WorkflowMode,
+    WorkflowSummary,
+} from '@/lib/workflow-display';
 
 export type ProviderReadiness = {
     live: boolean;
-    default: 'mock' | 'openai';
+    default: WorkflowMode;
+    available?: WorkflowMode[];
     configured: boolean;
     live_enabled: boolean;
     has_credential: boolean;
@@ -19,6 +25,22 @@ export type ProviderReadiness = {
     model: string;
     model_label: string;
     reason: string | null;
+    openai?: {
+        live: boolean;
+        model: string;
+        model_label: string;
+        reason: string | null;
+    };
+    gemini?: {
+        live: boolean;
+        live_enabled: boolean;
+        has_credential: boolean;
+        credential_source: 'database' | 'env' | null;
+        model: string;
+        model_label: string;
+        free_tier: boolean;
+        reason: string | null;
+    };
 };
 
 export default function WorkflowIndex({
@@ -48,9 +70,13 @@ export default function WorkflowIndex({
         next_page_url: string | null;
     };
     startUrl: string | null;
-    modes: { default: 'mock' | 'openai'; live: boolean };
+    modes: { default: WorkflowMode; live: boolean };
 }) {
-    const start = useForm({
+    const start = useForm<{
+        mode: WorkflowMode;
+        source: string;
+        workflow: string;
+    }>({
         mode: modes.default,
         source: selectedSource ?? '',
         workflow: '',
@@ -59,6 +85,7 @@ export default function WorkflowIndex({
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (startUrl) {
+            markWorkflowStarted();
             start.post(startUrl, {
                 onSuccess: () => {
                     onStarted?.();
@@ -67,7 +94,18 @@ export default function WorkflowIndex({
         }
     }
 
-    const usingOpenAi = start.data.mode === 'openai' && modes.live;
+    const availableModes: WorkflowMode[] =
+        providerStatus?.available ??
+        (modes.live ? [modes.default, 'mock'] : ['mock']);
+    const hasGemini = availableModes.includes('gemini');
+    const hasOpenAi = availableModes.includes('openai');
+    const submitLabel = start.processing
+        ? 'Starting analysis'
+        : start.data.mode === 'gemini' && hasGemini
+          ? 'Start Gemini analysis'
+          : start.data.mode === 'openai' && hasOpenAi
+            ? 'Start OpenAI analysis'
+            : 'Start mock analysis';
 
     return (
         <DataPage
@@ -76,11 +114,11 @@ export default function WorkflowIndex({
             description={
                 modes.live
                     ? embedded
-                        ? 'Choose a sales source and provider mode, then watch agents execute live on the office floor.'
-                        : 'Run live OpenAI or deterministic mock analysis on committed sales CSV data and review past strategic plans.'
+                        ? 'Choose a sales source and AI provider, then watch agents execute live on the office floor.'
+                        : 'Run live Gemini, OpenAI, or deterministic mock analysis on committed sales CSV data and review past strategic plans.'
                     : embedded
-                      ? 'Live OpenAI is not currently active for this business. Runs started here use the deterministic mock provider (no external AI calls or charges).'
-                      : 'Live OpenAI is not currently active. Runs started here use the deterministic mock provider and are explicitly labeled Mock.'
+                      ? 'No live AI provider is currently active. Runs started here use the deterministic mock provider (no external AI calls or charges).'
+                      : 'No live AI provider is currently active. Runs started here use the deterministic mock provider and are explicitly labeled Mock.'
             }
             back={{ href: business.url, label: business.name }}
             actions={
@@ -120,23 +158,37 @@ export default function WorkflowIndex({
                                 <select
                                     id="analysis-mode"
                                     value={start.data.mode}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
+                                        const val = event.target.value;
                                         start.setData(
                                             'mode',
-                                            event.target.value === 'openai'
-                                                ? 'openai'
-                                                : 'mock',
-                                        )
-                                    }
+                                            val === 'gemini'
+                                                ? 'gemini'
+                                                : val === 'openai'
+                                                  ? 'openai'
+                                                  : 'mock',
+                                        );
+                                    }}
                                     className="pixel-select w-auto"
                                 >
-                                    <option value="openai">
-                                        OpenAI ·{' '}
-                                        {providerStatus?.restricted_to_synthetic
-                                            ? 'synthetic data'
-                                            : (providerStatus?.model_label ??
-                                              'live AI')}
-                                    </option>
+                                    {hasGemini && (
+                                        <option value="gemini">
+                                            Gemini ·{' '}
+                                            {providerStatus?.gemini
+                                                ?.model_label ??
+                                                'Live AI (Free tier)'}
+                                        </option>
+                                    )}
+                                    {hasOpenAi && (
+                                        <option value="openai">
+                                            OpenAI ·{' '}
+                                            {providerStatus?.restricted_to_synthetic
+                                                ? 'synthetic data'
+                                                : (providerStatus?.openai
+                                                      ?.model_label ??
+                                                  'live AI')}
+                                        </option>
+                                    )}
                                     <option value="mock">
                                         Mock · test mode
                                     </option>
@@ -150,11 +202,7 @@ export default function WorkflowIndex({
                                 (embedded && currentRun?.active)
                             }
                         >
-                            {start.processing
-                                ? 'Starting analysis'
-                                : usingOpenAi
-                                  ? 'Start OpenAI analysis'
-                                  : 'Start mock analysis'}
+                            {submitLabel}
                         </Button>
                         <InputError
                             className="w-full"

@@ -193,6 +193,7 @@ export class OfficeBubbles {
                 height: entry.height,
                 priority:
                     (cue.actual ? 20 : 0) +
+                    (cue.kind === 'achievement' ? 4 : 0) +
                     (selected === actor.role ? 5 : 0) +
                     (cue.kind === 'thought' ? 0 : 2) +
                     Math.min(1, cue.elapsed / cue.duration),
@@ -218,6 +219,13 @@ export class OfficeBubbles {
             if (!laidOut.some(({ id }) => id === role)) {
                 entry.node.dataset.visible = 'false';
             }
+        }
+    }
+
+    hideRole(role: RoleCode) {
+        const entry = this.bubbles.get(role);
+        if (entry) {
+            entry.node.dataset.visible = 'false';
         }
     }
 

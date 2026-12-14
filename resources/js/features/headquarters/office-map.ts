@@ -229,7 +229,7 @@ export const opsMonitor: Tile = [3, 6];
 export const kitchenCounterRow = 6;
 export const kitchenDiningTable: Tile = [18, 9];
 export const loungeTelevision: Tile = [7, 15];
-export const loungeSofa: Tile = [9, 14];
+export const loungeSofa: Tile = [11, 14];
 export const gardenBench: Tile = [5, 14];
 export const operations: Tile = [2, 8];
 export const building: Bounds = [0, 0, columns, rows];
@@ -364,7 +364,7 @@ export const fixtures: readonly Fixture[] = [
     { kind: 'sofa', tile: loungeSofa, room: 'lounge', depth: 2 },
     { kind: 'shelf', tile: [7, 13], room: 'lounge' },
     { kind: 'shelf', tile: [11, 12], room: 'lounge' },
-    { kind: 'table', tile: [10, 14], room: 'lounge' },
+    { kind: 'table', tile: [9, 15], room: 'lounge' },
     { kind: 'tv', tile: loungeTelevision, room: 'lounge' },
     { kind: 'arcade', tile: [13, 12], room: 'recreation' },
     { kind: 'arcade', tile: [14, 12], room: 'recreation' },
@@ -431,8 +431,8 @@ export const sharedSpots = {
             { tile: [8, 6], face: [6, 6] },
         ],
         [
-            { tile: [11, 14], face: [12, 13] },
-            { tile: [12, 13], face: [11, 14] },
+            { tile: [10, 13], face: [11, 13] },
+            { tile: [11, 13], face: [10, 13] },
         ],
         [
             { tile: [3, 13], face: [4, 13] },
@@ -517,8 +517,8 @@ export const activitySpots: Record<
         { tile: [19, 13], face: [20, 12] },
     ],
     tv: [
-        { tile: [8, 15], face: loungeTelevision },
-        { tile: [8, 14], face: loungeTelevision },
+        { tile: [10, 15], face: loungeTelevision },
+        { tile: [10, 14], face: loungeTelevision },
     ],
     water: [
         { tile: [1, 14], face: [1, 15] },
@@ -526,8 +526,8 @@ export const activitySpots: Record<
         { tile: [3, 14], face: [3, 15] },
     ],
     rest: [
-        { tile: [8, 14], face: loungeSofa },
-        { tile: [8, 15], face: [9, 15] },
+        { tile: [10, 14], face: loungeSofa },
+        { tile: [10, 15], face: [11, 15] },
         { tile: [4, 14], face: gardenBench },
         { tile: [4, 15], face: [5, 15] },
         ...sofaApproaches,
@@ -581,8 +581,8 @@ export function extraSocialSpot(
         case 'chat':
             if (sameTile(first.tile, [6, 6]))
                 return { tile: [7, 8], face: [7, 7] };
-            if (sameTile(first.tile, [11, 14]))
-                return { tile: [12, 15], face: first.tile };
+            if (sameTile(first.tile, [10, 13]))
+                return { tile: [12, 13], face: first.tile };
             return undefined;
         case 'coffee':
             return { tile: [19, 8], face: [19, 7] };
@@ -1123,28 +1123,28 @@ export const meetingSeats: readonly Seat[] = [
     {
         tile: [10, 7],
         face: [9, 7],
-        position: [10.27, 7.47],
+        position: [10.3, 7.47],
         height: 2,
         kind: 'meeting',
     },
     {
         tile: [10, 8],
         face: [9, 8],
-        position: [10.27, 8.48],
+        position: [10.3, 8.48],
         height: 2,
         kind: 'meeting',
     },
     {
         tile: [9, 9],
         face: [9, 8],
-        position: [9.49, 9.25],
+        position: [9.49, 9.28],
         height: 2,
         kind: 'meeting',
     },
     {
         tile: [8, 9],
         face: [8, 8],
-        position: [8.48, 9.25],
+        position: [8.48, 9.28],
         height: 2,
         kind: 'meeting',
     },
@@ -1160,15 +1160,15 @@ export const seats: readonly Seat[] = [
         kind: 'sofa',
     })),
     {
-        tile: [10, 15],
-        face: [10, 14],
-        position: [10.5, 15.5],
+        tile: [9, 16],
+        face: [9, 15],
+        position: [9.5, 16.5],
         height: 2,
         kind: 'lounge',
     },
     {
         tile: [8, 16],
-        face: [7, 16],
+        face: [8, 15],
         position: [8.5, 16.5],
         height: 2,
         kind: 'lounge',

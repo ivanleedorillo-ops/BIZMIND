@@ -191,8 +191,8 @@ export function drawFloor(g: Graphics) {
         [6.65, 6.63, 4.65, 3.12, 0x4e6777],
         // Kitchen dining rug
         [16.85, 8.65, 3.65, 2.02, 0x8f9b82],
-        // Employee Lounge rug (center bottom)
-        [7.65, 13.48, 3.3, 2.99, 0x916556],
+        // Employee Lounge rug (framing TV, coffee table, 3-seater sofa, and matching chairs)
+        [7.72, 13.52, 4.12, 3.04, 0x916556],
         // Recreation Room coherent zone mats (Arcade, Console, Billiards, Chess)
         [13.08, 12.08, 2.04, 1.84, 0x525a70],
         [18.92, 12.08, 2.34, 1.84, 0x4b6069],
@@ -274,21 +274,54 @@ export function drawFurniture(
     for (const seat of seats) {
         if (sameTile(seat.tile, dataStudio.workstation.approach))
             drawDataChair(add(dataStudio.workstation.seat, -0.06));
-        else if (seat.kind !== 'sofa' && seat.kind !== 'bench')
-            drawChair(
-                add(seat.position, -0.06),
-                seat.tile,
-                seat.face,
-                seat.kind,
-                seat.position,
-            );
+        else if (seat.kind !== 'sofa' && seat.kind !== 'bench') {
+            const dc = seat.face[0] - seat.tile[0];
+            const dr = seat.face[1] - seat.tile[1];
+            const side = Math.abs(dc) > Math.abs(dr);
+            const flip = side ? dc > 0 : dr > 0;
+            const splitNearBack =
+                !flip &&
+                (seat.kind === 'meeting' ||
+                    seat.kind === 'lounge' ||
+                    seat.kind === 'dining' ||
+                    seat.kind === 'game');
+            if (splitNearBack) {
+                drawChair(
+                    add(seat.position, -0.06),
+                    seat.tile,
+                    seat.face,
+                    seat.kind,
+                    seat.position,
+                    'base',
+                );
+                drawChair(
+                    add(seat.position, 0.18),
+                    seat.tile,
+                    seat.face,
+                    seat.kind,
+                    seat.position,
+                    'back',
+                );
+            } else {
+                drawChair(
+                    add(seat.position, -0.06),
+                    seat.tile,
+                    seat.face,
+                    seat.kind,
+                    seat.position,
+                    'all',
+                );
+            }
+        }
     }
     const [c, r] = conference;
-    drawConferenceTable(add(conference, 3.35), conference);
+    // Center-plane depth (8+7+2.25 = 17.25) cleanly places far-side seat (Mira 15.25)
+    // behind the tabletop while keeping all four near-side seats (17.84..18.86) in front.
+    drawConferenceTable(add(conference, 2.25), conference);
     const meeting = project(c + 0.82, r + 0.8, 22);
     scene.add
         .zone(meeting.x, meeting.y, 83, 42)
-        .setDepth(groundDepth(conference, 3.37))
+        .setDepth(groundDepth(conference, 2.27))
         .setInteractive({ useHandCursor: true })
         .on('pointerup', (pointer: Phaser.Input.Pointer) => {
             if (pointer.getDistance() < 8) select('conference');
@@ -351,15 +384,40 @@ export function drawFurniture(
                     depth > 1
                         ? [partC + 0.24, partR + 0.5]
                         : [partC + 0.5, partR + 0.23];
-                const part = add(anchor, -0.04);
-                if (fixture.kind === 'sofa')
-                    drawSofaPart(part, partC, partR, i === 0, i === count - 1);
-                else
-                    drawBenchPart(part, partC, partR, i === 0, i === count - 1);
+                if (fixture.kind === 'sofa') {
+                    // Split sofa base (behind seated legs) and rear backrest (cradling back, clear of head)
+                    drawSofaPart(
+                        add(anchor, -0.06),
+                        partC,
+                        partR,
+                        i === 0,
+                        i === count - 1,
+                        'base',
+                    );
+                    drawSofaPart(
+                        add(anchor, 0.22),
+                        partC,
+                        partR,
+                        i === 0,
+                        i === count - 1,
+                        'back',
+                    );
+                } else {
+                    drawBenchPart(
+                        add(anchor, -0.04),
+                        partC,
+                        partR,
+                        i === 0,
+                        i === count - 1,
+                    );
+                }
             }
         } else {
             if (fixture.kind === 'shelf')
                 g.setDepth(groundDepth(bookcaseAt(fixture.tile).ground));
+            else if (fixture.kind === 'table')
+                // Center-plane table depth keeps near-side dining & lounge chairs cleanly in front
+                g.setDepth(groundDepth(fixture.tile, span > 1 ? 1.85 : 1.5));
             drawFixture(g, fixture.kind, c, r, span, depth);
         }
         const p = project(c + span / 2, r + depth / 2, 13);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     Expand,
@@ -124,7 +124,7 @@ export default function Office({
             renderer.current?.suggest(suggestion.role, suggestion.activity);
     }, [suggestion]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         latest.current = {
             ...state,
             wallMode,

@@ -7,6 +7,7 @@ import {
     ShieldCheck,
     UserCheck,
 } from 'lucide-react';
+import AppLogo from '@/components/app-logo';
 import DataPage from '@/components/businesses/data-page';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
@@ -179,6 +180,12 @@ export default function StrategicPlan({
                     </div>
                 }
             >
+                <div className="hidden items-center justify-between border-b pb-3 print:flex">
+                    <AppLogo variant="mono" size="sm" />
+                    <span className="font-mono text-xs text-muted-foreground">
+                        {business.name} · Revision {workflow.revision}
+                    </span>
+                </div>
                 {latestRevision !== undefined &&
                     latestRevision > workflow.revision && (
                         <aside className="pixel-callout pixel-callout-warning flex flex-wrap items-center justify-between gap-3 text-sm">

@@ -24,10 +24,15 @@ type Settings = {
     budget: Record<Limit, number | string>;
 };
 type Props = {
+    adapter?: 'openai' | 'gemini';
     settings: Settings;
-    models: Record<string, { label: string; reasoning: string[] }>;
+    models: Record<
+        string,
+        { label: string; reasoning: string[]; free_tier?: boolean }
+    >;
     limits: Record<Limit, number>;
     credential: { last_four: string; rotated_at: string } | null;
+    envCredentialLastFour?: string | null;
     canChangeCredential: boolean;
     liveAllowed: boolean;
     restrictedToSynthetic?: boolean;
@@ -43,6 +48,8 @@ type Props = {
         credential: string;
         diagnostic: string;
         security: string;
+        openai?: string;
+        gemini?: string;
     };
 };
 
@@ -98,10 +105,12 @@ function NumberField({
 }
 
 export default function AiProviders({
+    adapter = 'openai',
     settings,
     models,
     limits,
     credential,
+    envCredentialLastFour = null,
     canChangeCredential,
     liveAllowed,
     restrictedToSynthetic = false,
@@ -109,11 +118,14 @@ export default function AiProviders({
     usage,
     urls,
 }: Props) {
+    const isGemini = adapter === 'gemini';
+    const providerLabel = isGemini ? 'Google Gemini' : 'OpenAI';
     const form = useForm<Settings>(settings);
     const secret = useForm({ api_key: '' });
     const revoke = useForm({});
     const diagnostic = useForm({ workflow: '' });
     const reasoning = models[form.data.model]?.reasoning ?? [];
+    const isFreeTier = Boolean(models[form.data.model]?.free_tier);
 
     function save(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -132,11 +144,41 @@ export default function AiProviders({
         <DataPage
             title="AI configuration"
             description={
-                restrictedToSynthetic
-                    ? 'Set the Mode A provider and model for future analyses. Live access is currently restricted to the configured synthetic business ID.'
-                    : 'Set the Mode A provider and model for future analyses. When live requests are enabled, authorized businesses can run OpenAI analysis on committed CSV datasets.'
+                isGemini
+                    ? 'Configure Google Gemini (including Free tier models like Gemini 2.5 Flash) for live CSV business analysis.'
+                    : restrictedToSynthetic
+                      ? 'Set the Mode A provider and model for future analyses. Live access is currently restricted to the configured synthetic business ID.'
+                      : 'Set the Mode A provider and model for future analyses. When live requests are enabled, authorized businesses can run OpenAI analysis on committed CSV datasets.'
             }
             back={{ href: '/dashboard', label: 'Overview' }}
+            actions={
+                urls.openai && urls.gemini ? (
+                    <div
+                        role="tablist"
+                        aria-label="AI providers"
+                        className="inline-flex items-center gap-1 rounded-sm border bg-muted/40 p-1"
+                    >
+                        <Button
+                            asChild
+                            size="sm"
+                            variant={isGemini ? 'default' : 'ghost'}
+                            className="h-7 px-2.5 text-xs"
+                        >
+                            <Link href={urls.gemini}>
+                                Google Gemini (Free tier)
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            size="sm"
+                            variant={!isGemini ? 'default' : 'ghost'}
+                            className="h-7 px-2.5 text-xs"
+                        >
+                            <Link href={urls.openai}>OpenAI</Link>
+                        </Button>
+                    </div>
+                ) : undefined
+            }
         >
             <dl className="grid gap-3 sm:grid-cols-4">
                 <div className="pixel-panel space-y-1 p-3.5">
@@ -145,7 +187,7 @@ export default function AiProviders({
                     </dt>
                     <dd className="font-semibold">
                         {settings.enabled && settings.mode_a_default
-                            ? 'OpenAI'
+                            ? providerLabel
                             : 'Mock provider'}
                     </dd>
                 </div>
@@ -163,8 +205,10 @@ export default function AiProviders({
                     </dt>
                     <dd className="font-mono text-sm font-semibold">
                         {credential
-                            ? `•••• ${credential.last_four}`
-                            : 'Not configured'}
+                            ? `•••• ${credential.last_four} (DB)`
+                            : envCredentialLastFour
+                              ? `•••• ${envCredentialLastFour} (.env)`
+                              : 'Not configured'}
                     </dd>
                 </div>
                 <div className="pixel-panel space-y-1 p-3.5">
@@ -178,12 +222,15 @@ export default function AiProviders({
             </dl>
             <div className="grid items-start gap-4 lg:grid-cols-[1.3fr_1fr]">
                 <form
-                    aria-labelledby="openai-settings"
+                    aria-labelledby="provider-settings-heading"
                     onSubmit={save}
                     className={panel}
                 >
-                    <h2 id="openai-settings" className="text-lg font-semibold">
-                        OpenAI settings
+                    <h2
+                        id="provider-settings-heading"
+                        className="text-lg font-semibold"
+                    >
+                        {providerLabel} settings
                     </h2>
                     <div className="space-y-2 text-sm">
                         <label className="flex items-center gap-2">
@@ -201,7 +248,7 @@ export default function AiProviders({
                                 }}
                                 className="accent-primary"
                             />
-                            Enable OpenAI
+                            Enable {providerLabel}
                         </label>
                         <label className="flex items-center gap-2">
                             <input
@@ -216,7 +263,7 @@ export default function AiProviders({
                                 }
                                 className="accent-primary"
                             />
-                            Use OpenAI as Mode A default
+                            Use {providerLabel} as Mode A default
                         </label>
                         <InputError
                             message={
@@ -284,7 +331,7 @@ export default function AiProviders({
                             id="provider-tokens"
                             label="Maximum output tokens"
                             min={128}
-                            max={1000}
+                            max={isGemini ? 2048 : 1000}
                             value={form.data.max_output_tokens}
                             onChange={(value) =>
                                 form.setData('max_output_tokens', value)
@@ -295,7 +342,7 @@ export default function AiProviders({
                             id="provider-timeout"
                             label="Timeout per request (seconds)"
                             min={5}
-                            max={18}
+                            max={isGemini ? 45 : 18}
                             value={form.data.timeout_seconds}
                             onChange={(value) =>
                                 form.setData('timeout_seconds', value)
@@ -306,7 +353,7 @@ export default function AiProviders({
                             id="provider-retries"
                             label="Retry limit"
                             min={0}
-                            max={1}
+                            max={isGemini ? 2 : 1}
                             value={form.data.retry_limit}
                             onChange={(value) =>
                                 form.setData('retry_limit', value)
@@ -316,7 +363,9 @@ export default function AiProviders({
                     </div>
                     <fieldset className="grid gap-3 border-t pt-3 sm:grid-cols-2">
                         <legend className="pr-2 font-medium">
-                            Spending limits in micro-USD
+                            {isGemini && isFreeTier
+                                ? 'Spending limits (Free tier = USD 0.000000)'
+                                : 'Spending limits in micro-USD'}
                         </legend>
                         {(Object.keys(limitLabels) as Limit[]).map((key) => (
                             <NumberField
@@ -333,7 +382,11 @@ export default function AiProviders({
                                     })
                                 }
                                 error={form.errors[`budget.${key}`]}
-                                detail={`Effective limit ${usd(limits[key])}`}
+                                detail={
+                                    isGemini && isFreeTier
+                                        ? 'Free tier model (no spend required)'
+                                        : `Effective limit ${usd(limits[key])}`
+                                }
                             />
                         ))}
                         <InputError message={form.errors.budget} />
@@ -354,22 +407,35 @@ export default function AiProviders({
                 </form>
                 <div className="space-y-4">
                     <section
-                        aria-labelledby="openai-credential"
+                        aria-labelledby="provider-credential-heading"
                         className={panel}
                     >
                         <h2
-                            id="openai-credential"
+                            id="provider-credential-heading"
                             className="text-lg font-semibold"
                         >
                             API credential
                         </h2>
                         {credential ? (
                             <p className="text-sm">
-                                Key ending in{' '}
+                                Encrypted DB key ending in{' '}
                                 <span className="font-mono">
                                     {credential.last_four}
                                 </span>{' '}
                                 · {workflowTime(credential.rotated_at)}
+                            </p>
+                        ) : envCredentialLastFour ? (
+                            <p className="text-sm">
+                                Active local{' '}
+                                <code className="font-mono text-xs">
+                                    GEMINI_API_KEY
+                                </code>{' '}
+                                ending in{' '}
+                                <span className="font-mono">
+                                    {envCredentialLastFour}
+                                </span>{' '}
+                                from{' '}
+                                <code className="font-mono text-xs">.env</code>.
                             </p>
                         ) : (
                             <p className="text-sm text-muted-foreground">
@@ -380,12 +446,15 @@ export default function AiProviders({
                             <>
                                 <form onSubmit={rotate} className="space-y-2">
                                     <Label htmlFor="provider-api-key">
-                                        New OpenAI API key
+                                        New {providerLabel} API key
                                     </Label>
                                     <Input
                                         id="provider-api-key"
                                         type="password"
                                         autoComplete="new-password"
+                                        placeholder={
+                                            isGemini ? 'AIza...' : 'sk-...'
+                                        }
                                         spellCheck={false}
                                         required
                                         value={secret.data.api_key}
@@ -417,7 +486,7 @@ export default function AiProviders({
                                         onClick={() => {
                                             if (
                                                 window.confirm(
-                                                    'Revoke the stored OpenAI credential? Queued tasks pinned to this key will stop.',
+                                                    `Revoke the stored ${providerLabel} credential? Queued tasks pinned to this key will stop.`,
                                                 )
                                             )
                                                 revoke.delete(urls.credential, {
@@ -431,8 +500,8 @@ export default function AiProviders({
                             </>
                         ) : (
                             <p className="text-sm text-muted-foreground">
-                                Key changes require two-factor authentication
-                                and a secure session.{' '}
+                                Key changes in the UI require two-factor
+                                authentication and a secure session.{' '}
                                 <Link
                                     href={urls.security}
                                     className="underline underline-offset-4"
@@ -454,13 +523,13 @@ export default function AiProviders({
                         </h2>
                         {!liveAllowed ? (
                             <p className="text-sm text-muted-foreground">
-                                Live requests are disabled for this
-                                installation.
+                                Live {providerLabel} requests are disabled for
+                                this installation.
                             </p>
                         ) : (
                             <p className="text-sm text-muted-foreground">
-                                The diagnostic sends a fixed synthetic request
-                                and uses the approved budget.
+                                Sends a single structured JSON test request to{' '}
+                                {providerLabel} without exposing business rows.
                             </p>
                         )}
                         {canDiagnose && (
@@ -480,7 +549,7 @@ export default function AiProviders({
                             id="provider-usage"
                             className="text-lg font-semibold"
                         >
-                            OpenAI usage · last 30 days
+                            {providerLabel} usage · last 30 days
                         </h2>
                         <dl className="grid gap-2 text-sm">
                             <div className="flex justify-between gap-3">

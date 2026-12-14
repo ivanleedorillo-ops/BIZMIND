@@ -48,6 +48,7 @@ const statusToneMap: Record<string, Tone> = {
     idle: 'neutral',
     mock: 'neutral',
     openai: 'info',
+    gemini: 'success',
 };
 
 export function toneForStatus(status: string | null | undefined): Tone {

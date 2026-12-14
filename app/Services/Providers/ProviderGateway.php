@@ -19,8 +19,11 @@ final class ProviderGateway
         }
         $provider = $this->configuration->enabledProvider($workflow);
         $settings = $workflow->provider_settings;
-        $credential = $provider?->credentials()->whereNull('revoked_at')->whereNotNull('secret')->find($workflow->ai_credential_id);
-        if ($settings === null || $credential?->secret === null) {
+        $secret = $workflow->ai_credential_id !== null
+            ? $provider?->credentials()->whereNull('revoked_at')->whereNotNull('secret')->find($workflow->ai_credential_id)?->secret
+            : ($workflow->provider === 'gemini' ? $this->configuration->geminiEnvKey() : null);
+
+        if ($provider === null || $settings === null || $secret === null) {
             return new WorkflowProviderResult(null, 0, 0, 'provider_disabled');
         }
         $maySend = fn () => $this->configuration->enabledProvider($workflow) !== null
@@ -28,8 +31,18 @@ final class ProviderGateway
             && $workflow->tasks()->whereKey($task->id)->where('status', 'running')
                 ->where('lease_token', $task->lease_token)->where('lease_until', '>', now())->exists();
 
+        if ($workflow->provider === 'gemini') {
+            return (new GeminiWorkflowProvider(
+                $secret,
+                $settings['max_output_tokens'],
+                $settings['timeout_seconds'],
+                $settings['reasoning_effort'],
+                $maySend,
+            ))->run($request);
+        }
+
         return (new OpenAiWorkflowProvider(
-            $credential->secret, $settings['max_output_tokens'], $settings['timeout_seconds'], $settings['reasoning_effort'], $maySend,
+            $secret, $settings['max_output_tokens'], $settings['timeout_seconds'], $settings['reasoning_effort'], $maySend,
         ))->run($request);
     }
 }

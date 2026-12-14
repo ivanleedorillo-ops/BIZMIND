@@ -281,6 +281,8 @@ type ActionInput = Pick<
     time: number;
     animate: boolean;
     reactions: boolean;
+    presentingRole?: RoleCode | null;
+    transferRole?: 'giver' | 'receiver' | null;
 };
 
 const at = (frames: readonly Pose[], beat: number) =>
@@ -353,15 +355,27 @@ export function officeAction(input: ActionInput): ActionFrame {
     if (phase === 'business') {
         if (!settled || posture < 1) return result('look', 'approach');
         const beat = Math.floor(input.workElapsed / 490);
-        if (state === 'meeting')
+        if (state === 'meeting') {
+            if (input.transferRole === 'giver')
+                return result('sit-offer', 'action', true, 'document');
+            if (input.transferRole === 'receiver')
+                return result('sit-receive', 'action', true);
+            const isPresenter = (input.presentingRole ?? 'A04') === role;
             return result(
-                role === 'A04'
-                    ? at(['present', 'sit-tilt', 'sit-read', 'sit-nod'], beat)
-                    : at(['listen', 'sit-nod', 'sit-read', 'sit-page'], beat),
+                isPresenter
+                    ? at(['present', 'sit-talk', 'sit-tilt', 'sit-page'], beat)
+                    : at(['listen', 'sit-nod', 'write', 'sit-read'], beat),
                 'action',
                 true,
-                beat % 4 === 2 ? 'document' : undefined,
+                isPresenter
+                    ? beat % 3 === 1
+                        ? 'tablet'
+                        : 'document'
+                    : beat % 4 === 2
+                      ? 'pen'
+                      : undefined,
             );
+        }
         if (state === 'working') {
             const pose = animate ? at(work[role], beat) : 'type';
             return result(
@@ -376,6 +390,17 @@ export function officeAction(input: ActionInput): ActionFrame {
             );
         }
         return result(state === 'waiting' ? 'sit-tilt' : 'sit', 'prepare');
+    }
+    if (!active && posture >= 1 && state === 'complete') {
+        return result(
+            animate
+                ? at(
+                      ['sit', 'sit-nod', 'sit', 'sit-tilt'],
+                      Math.floor(time / 900),
+                  )
+                : 'sit',
+            'idle',
+        );
     }
 
     if (active === 'read') {

@@ -223,6 +223,7 @@ export function drawChair(
     face: Tile = [c, r - 1],
     kind: Seating = 'office',
     position: Tile = [c + 0.5, r + 0.5],
+    layer: 'all' | 'base' | 'back' = 'all',
 ) {
     const dc = face[0] - c;
     const dr = face[1] - r;
@@ -249,40 +250,72 @@ export function drawChair(
         kind === 'game'
             ? [0x716384, 0x413a56, 0x524967]
             : upholstered
-              ? [0xc68b72, 0x885b58, 0xa36f6b]
+              ? [0xc5866e, 0x865349, 0xa5695c]
               : kind === 'dining'
                 ? [0xd5c69c, 0x8d775d, 0xad9975]
                 : jade;
-    tile(g, x + 0.22, y + 0.23, 0.59, 0.58, 0, 0x373433, 0.25);
-    if (task) {
-        part(0.19, 0.446, 0.62, 0.092, 1, 2, frame);
-        part(0.455, 0.19, 0.09, 0.62, 1, 2, frame);
-        part(0.447, 0.407, 0.117, 0.13, 2, 6, frame);
-        for (const [u, v] of [
-            [0.19, 0.45],
-            [0.735, 0.45],
-            [0.46, 0.19],
-            [0.46, 0.74],
-        ])
-            part(u, v, 0.075, 0.077, 0, 2, graphite);
-    } else {
-        for (const u of [0.27, 0.66])
-            for (const v of [0.27, 0.63]) part(u, v, 0.071, 0.07, 0, 8, frame);
+    const cushionLight: Palette = upholstered
+        ? [0xd39880, 0x945f55, 0xb5796a]
+        : cushion;
+
+    const drawBase = layer === 'all' || layer === 'base';
+    const drawBack = layer === 'all' || layer === 'back';
+
+    if (drawBase) {
+        tile(g, x + 0.18, y + 0.19, 0.65, 0.64, 0, 0x373433, 0.25);
+        if (task) {
+            part(0.19, 0.446, 0.62, 0.092, 1, 2, frame);
+            part(0.455, 0.19, 0.09, 0.62, 1, 2, frame);
+            part(0.447, 0.407, 0.117, 0.13, 2, 6, frame);
+            for (const [u, v] of [
+                [0.19, 0.45],
+                [0.735, 0.45],
+                [0.46, 0.19],
+                [0.46, 0.74],
+            ])
+                part(u, v, 0.075, 0.077, 0, 2, graphite);
+        } else if (upholstered) {
+            // Tapered walnut legs + solid upholstered lounge plinth matching the 3-seater sofa
+            for (const u of [0.2, 0.73])
+                for (const v of [0.22, 0.71])
+                    part(u, v, 0.072, 0.072, 0, 4, walnut);
+            part(0.16, 0.17, 0.68, 0.66, 4, 4, walnut);
+            part(0.17, 0.17, 0.66, 0.64, 7.5, 4.5, cushion);
+            // Plush sculpted seat cushion with subtle lip
+            part(0.22, 0.19, 0.56, 0.5, 11.5, 2.8, cushionLight);
+        } else {
+            for (const u of [0.27, 0.66])
+                for (const v of [0.27, 0.63])
+                    part(u, v, 0.071, 0.07, 0, 8, frame);
+        }
+        if (!upholstered) {
+            part(0.227, 0.22, 0.54, 0.52, 7, 4, cushion);
+        }
     }
-    part(0.227, 0.22, 0.54, 0.52, 7, 4, cushion);
-    if (kind === 'dining') {
-        for (const u of [0.25, 0.68])
-            part(u, 0.69, 0.065, 0.071, 11, 13, frame);
-        for (const z of [15, 21]) part(0.246, 0.69, 0.503, 0.08, z, 2, oak);
-    } else {
-        const top = kind === 'game' ? 26 : 21;
-        part(0.227, 0.683, 0.54, 0.106, 10, top - 10, frame);
-        part(0.257, 0.666, 0.48, 0.076, 12, top - 14, cushion);
-        if (task || upholstered)
-            for (const u of [0.205, 0.727]) {
-                part(u, 0.38, 0.069, 0.092, 9, 5, frame);
-                part(u, 0.31, 0.07, 0.3, 14, 2, cushion);
+
+    if (drawBack) {
+        if (kind === 'dining') {
+            for (const u of [0.25, 0.68])
+                part(u, 0.69, 0.065, 0.071, 11, 13, frame);
+            for (const z of [15, 21]) part(0.246, 0.69, 0.503, 0.08, z, 2, oak);
+        } else if (upholstered) {
+            // Matching tailored lounge armchair backrest & rounded padded armrests
+            part(0.16, 0.68, 0.68, 0.16, 11, 13, cushion);
+            part(0.21, 0.62, 0.58, 0.11, 13, 9.5, cushionLight);
+            for (const u of [0.15, 0.75]) {
+                part(u, 0.2, 0.1, 0.62, 10, 7.5, cushion);
+                part(u + 0.01, 0.22, 0.08, 0.56, 17, 1.8, cushionLight);
             }
+        } else {
+            const top = kind === 'game' ? 26 : 21;
+            part(0.227, 0.683, 0.54, 0.106, 10, top - 10, frame);
+            part(0.257, 0.666, 0.48, 0.076, 12, top - 14, cushion);
+            if (task)
+                for (const u of [0.205, 0.727]) {
+                    part(u, 0.38, 0.069, 0.092, 9, 5, frame);
+                    part(u, 0.31, 0.07, 0.3, 14, 2, cushion);
+                }
+        }
     }
 }
 
@@ -396,11 +429,18 @@ export function drawSofaPart(
     r: number,
     start: boolean,
     end: boolean,
+    layer: 'all' | 'base' | 'back' = 'all',
 ) {
     const lounge = roomAt([c, r]) === 'lounge';
-    const fabric: Palette = lounge ? [0xc3917c, 0x895f58, 0xad7466] : jade;
-    const origin = start ? 0.065 : 0;
-    const span = 1 - origin - (end ? 0.065 : 0);
+    const fabric: Palette = lounge ? [0xc5866e, 0x865349, 0xa5695c] : jade;
+    const cushionTop: Palette = lounge
+        ? [0xd39880, 0x945f55, 0xb5796a]
+        : [0x93b2a7, 0x54776e, 0x76988f];
+    const accentPillow: Palette = lounge
+        ? [0xe3d1ae, 0xa59272, 0xc7b491]
+        : [0xd9c7a3, 0x978566, 0xbaaa86];
+    const origin = start ? 0.05 : 0;
+    const span = 1 - origin - (end ? 0.05 : 0);
     const part = (
         u: number,
         v: number,
@@ -413,20 +453,83 @@ export function drawSofaPart(
         if (lounge) box(g, c + v, r + origin + u, length, width, z, h, mat);
         else box(g, c + origin + u, r + v, width, length, z, h, mat);
     };
-    part(0.063, 0.18, span - 0.126, 0.62, 0, 3, walnut);
-    part(0, 0.105, span, 0.791, 3, 7, fabric);
-    part(0.025, 0.151, span - 0.05, 0.502, 10, 3, fabric);
-    part(0, 0.668, span, 0.229, 10, 15, fabric);
-    part(0.03, 0.65, span - 0.06, 0.052, 13, 10, fabric);
-    const face = front(
-        lounge ? 'column' : 'row',
-        (lounge ? c : r) + 0.9,
-        (lounge ? r : c) + origin,
-    );
-    trim(g, face, 22, fabric[2], 0.04, span - 0.046);
-    trim(g, face, 8, 0xbba590, 0.06, span - 0.058);
-    if (start) part(0, 0.23, 0.14, 0.6, 10, 8, fabric);
-    if (end) part(span - 0.14, 0.23, 0.14, 0.6, 10, 8, fabric);
+
+    const drawBase = layer === 'all' || layer === 'base';
+    const drawBack = layer === 'all' || layer === 'back';
+
+    if (drawBase) {
+        // Tapered walnut legs + clean timber plinth base
+        if (start) {
+            part(0.06, 0.14, 0.08, 0.08, 0, 4, walnut);
+            part(0.06, 0.78, 0.08, 0.08, 0, 4, walnut);
+        }
+        if (end) {
+            part(span - 0.14, 0.14, 0.08, 0.08, 0, 4, walnut);
+            part(span - 0.14, 0.78, 0.08, 0.08, 0, 4, walnut);
+        }
+        part(0, 0.12, span, 0.76, 3.5, 3, walnut);
+        // Upholstered lower frame
+        part(0, 0.1, span, 0.8, 6, 4.5, fabric);
+        // Sculpted 3-seater cushions (each 1-tile half gets clean cushion seams forming 3 balanced seats across the 2-tile sofa)
+        const insetStart = start ? 0.13 : 0.02;
+        const insetEnd = end ? 0.13 : 0.02;
+        const usable = span - insetStart - insetEnd;
+        const midSplit = start ? usable * 0.64 : usable * 0.36;
+        part(insetStart, 0.12, midSplit - 0.02, 0.56, 10, 3.5, cushionTop);
+        part(
+            insetStart + midSplit + 0.015,
+            0.12,
+            usable - midSplit - 0.015,
+            0.56,
+            10,
+            3.5,
+            cushionTop,
+        );
+        // Subtle front welt trim
+        const seatFront = front(
+            lounge ? 'column' : 'row',
+            (lounge ? c : r) + 0.1,
+            (lounge ? r : c) + origin,
+        );
+        trim(g, seatFront, 9.5, fabric[0], 0.05, span - 0.05);
+    }
+
+    if (drawBack) {
+        // Tailored backrest structure + sculpted tufted back cushions
+        part(0, 0.69, span, 0.21, 10, 14.5, fabric);
+        const insetStart = start ? 0.13 : 0.02;
+        const insetEnd = end ? 0.13 : 0.02;
+        const usable = span - insetStart - insetEnd;
+        const midSplit = start ? usable * 0.64 : usable * 0.36;
+        part(insetStart, 0.63, midSplit - 0.02, 0.12, 13, 10, cushionTop);
+        part(
+            insetStart + midSplit + 0.015,
+            0.63,
+            usable - midSplit - 0.015,
+            0.12,
+            13,
+            10,
+            cushionTop,
+        );
+        // Rear architectural trim along the outer back panel
+        const face = front(
+            lounge ? 'column' : 'row',
+            (lounge ? c : r) + 0.902,
+            (lounge ? r : c) + origin,
+        );
+        trim(g, face, 23, fabric[0], 0.04, span - 0.04);
+        trim(g, face, 14, walnut[0], 0.06, span - 0.06);
+        // Sculpted padded armrests + throw pillow on the corner end
+        if (start) {
+            part(0, 0.14, 0.13, 0.74, 10, 8, fabric);
+            part(0.01, 0.16, 0.11, 0.68, 17.5, 2, cushionTop);
+            part(0.14, 0.52, 0.14, 0.15, 13.5, 6.5, accentPillow);
+        }
+        if (end) {
+            part(span - 0.13, 0.14, 0.13, 0.74, 10, 8, fabric);
+            part(span - 0.12, 0.16, 0.11, 0.68, 17.5, 2, cushionTop);
+        }
+    }
 }
 
 export function drawBenchPart(

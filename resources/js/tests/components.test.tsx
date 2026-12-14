@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import AppearanceToggleTab from '@/components/appearance-tabs';
+import { TableExport } from '@/components/table-export';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { initializeTheme } from '@/hooks/use-appearance';
 import { EmptyState } from '@/components/ui/empty-state';
 import {
     Skeleton,
@@ -212,5 +217,68 @@ describe('toneForStatus', () => {
         expect(toneForStatus('COMPLETED')).toBe('success');
         expect(toneForStatus('Completed')).toBe('success');
         expect(toneForStatus('completed')).toBe('success');
+    });
+});
+
+describe('TableExport dropdown', () => {
+    it('stays closed by default and on hover until explicitly clicked', () => {
+        render(
+            <TableExport
+                data={[{ sku: 'SKU001', revenue: 120 }]}
+                columns={[
+                    { key: 'sku', header: 'SKU' },
+                    { key: 'revenue', header: 'Revenue' },
+                ]}
+                filename="sales"
+            />,
+        );
+        const trigger = screen.getByRole('button', { name: /export/i });
+        expect(trigger).toBeInTheDocument();
+        expect(screen.queryByText('Download CSV')).not.toBeInTheDocument();
+        expect(screen.queryByText('Download JSON')).not.toBeInTheDocument();
+
+        // Hovering must not open the dropdown
+        fireEvent.mouseEnter(trigger);
+        fireEvent.pointerEnter(trigger);
+        expect(screen.queryByText('Download CSV')).not.toBeInTheDocument();
+        expect(screen.queryByText('Download JSON')).not.toBeInTheDocument();
+    });
+});
+
+describe('Two-mode Light and Dark appearance', () => {
+    beforeEach(() => {
+        localStorage.clear();
+        document.cookie = 'appearance=;path=/;max-age=0';
+        document.documentElement.classList.remove('dark');
+    });
+
+    it('migrates legacy system preference to light and excludes System option', () => {
+        localStorage.setItem('appearance', 'system');
+        initializeTheme();
+        expect(localStorage.getItem('appearance')).toBe('light');
+        expect(document.documentElement.classList.contains('dark')).toBe(false);
+
+        render(
+            <TooltipProvider>
+                <AppearanceToggleTab />
+                <ThemeToggle />
+            </TooltipProvider>,
+        );
+        expect(screen.queryByText(/system/i)).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Light' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Dark' }),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
+        expect(localStorage.getItem('appearance')).toBe('dark');
+        expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+        const toggle = screen.getByRole('button', { name: /Dark mode/i });
+        fireEvent.click(toggle);
+        expect(localStorage.getItem('appearance')).toBe('light');
+        expect(document.documentElement.classList.contains('dark')).toBe(false);
     });
 });

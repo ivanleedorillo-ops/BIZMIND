@@ -1,5 +1,31 @@
 # BIZMIND tasks
 
+## Brand identity, landing & overview redesign, office rendering fixes, and UI bug fixes
+
+- [x] Create original BIZMIND connected-grid "B" monogram brand suite (`public/favicon.svg`, `public/images/app-icon.png`, `public/images/brand/*`) and integrate across nav, landing, auth, report print header, and favicon (`app-logo-icon.tsx`, `app-logo.tsx`, `app.blade.php`, `auth-simple-layout.tsx`, `workflows/report.tsx`).
+- [x] Generate original 5-agent 2D pixel-art group portrait (`bizmind-workforce-portrait.webp`) and 5 matching individual portraits (`public/images/agents/*.webp`); replace old landing office screenshot and redesign `landing.tsx`.
+- [x] Generate separate isometric working-environment banner (`bizmind-overview-banner.webp`) and replace oversized decorative `BIZMIND` text on `businesses/show.tsx` (plus responsive mobile header polish in `show.tsx` and `app-top-nav.tsx`).
+- [x] Redesign Employee Lounge 3-seater sofa, matching lounge armchairs, and room orientation facing coffee table & TV (`office-interior-art.ts`, `office-art.ts`, `office-map.ts`, `office-life.ts`).
+- [x] Fix Conference table (`2.25`) and Kitchen dining table (`1.85`) depth sorting, add split `'base'`/`'back'` multilayer near-facing chairs across the office, and eliminate floating/moving ambient pixels near TV stand, arcade floor, and Dev's office (`office-art.ts`, `office-interior-art.ts`, `office-map.ts`, `office-scene.ts`).
+- [x] Rebuild `TableExport` and `ColumnVisibility` (`table-export.tsx`) with Radix UI `<DropdownMenu modal={false}>` so Export stays strictly closed on load/hover and opens/closes reliably on click, Escape, outside click, and CSV/JSON export.
+- [x] Remove `System` theme option and Monitor theme icon across backend and frontend (`HandleAppearance.php`, `app.blade.php`, `use-appearance.tsx`, `theme-toggle.tsx`, `appearance-tabs.tsx`, `app-top-nav.tsx`), safely migrating legacy `'system'` values to `'light'`.
+- [x] Verify with `vp check`, `tsc --noEmit`, 29 Vitest tests, 26 `office-life` tests, `vp build`, Pint, 129 Laravel SQLite tests, and headless Chrome visual/functional/responsive QA across Light/Dark and mobile/desktop viewports.
+
+## Live Start → Mid → End office workflow & replay removal
+
+- [x] Build rich Start → Mid → End live choreography (`workflow-stage.ts`, `office-life.ts`, `office-actions.ts`, `office-scene.ts`) with dataset handoffs, multi-turn Conference Room reviews with animated across-table `document` transfers (`sit-offer`/`sit-receive`) and active presenter animations, revision walk-backs, and a 5-agent All-Hands Executive Briefing celebration around the Conference table.
+- [x] Enforce strict physical-location gating in Phaser and React (`office-scene.ts`, `office.tsx`, `office-bubbles.ts`, `headquarters.tsx`) so agents never say they are analyzing/reviewing or display work bubbles while walking outside their office or Conference chair (`Heading to office` / `On the way` / `Joining meeting` until physically seated).
+- [x] Completely remove the Replay UI, controls, and state (`headquarters.tsx`, `office-life.ts`, `office-scene.ts`, `office-work-notes.ts`, `use-activity.ts`, `landing.tsx`) to focus purely on live execution.
+- [x] Update Gemini Free Tier default to Google's active `gemini-3.5-flash-lite` model, configure Windows PHP CA bundle, and verify live Google Gemini run (`#23`, 4 real Google request IDs, `$0.00`).
+- [x] Verify with `vp check`, `tsc --noEmit`, 27 Vitest tests, 25 `office-life` tests, `vp build`, and strict Chrome Start → Mid → End QA (`prematureViolationsCount: 0`, `replayCompletelyRemoved: true`, `maxOverflowPx: 0`, 0 console errors).
+
+## Google Gemini Free Tier provider
+
+- [x] Add `GeminiModels` (Free tier `gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-flash-lite-latest`, `gemini-flash-latest`) and `GeminiWorkflowProvider` (`v1beta` `generateContent` with structured JSON `responseSchema`, `thinkingConfig`, `x-goog-api-key` header, and `429` retry / error mapping).
+- [x] Wire Gemini into `ProviderConfiguration`, `ProviderSettings`, `ProviderGateway`, `WorkflowBudget` (zero-cost free-tier settlement), `AiProviderController` (`?provider=gemini`), and `WorkflowController`.
+- [x] Update Admin AI configuration, Analysis runs, Strategic reports, and AI Headquarters UI for Gemini (`Gemini · Live AI`), OpenAI, and Mock.
+- [x] Verify with `GeminiProviderTest`, full SQLite & MariaDB suites, Pint, `vp check`, `tsc`, Vitest, `office-life`, and `vp build`.
+
 ## Recreation room correction & live AI execution observability
 
 - [x] Audit Recreation Room clutter, unwanted console-side chairs, all 11 HQ rooms, and the verified root cause of the 1.19 s `Mock analysis #17` run.

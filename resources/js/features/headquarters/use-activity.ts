@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { csrfHeaders } from '@/lib/csrf';
 import type { Activity, Snapshot, Socket } from './activity';
 
-type Replay = {
+type EventsPage = {
     events: Activity[];
     next_after: number;
     has_more: boolean;
@@ -101,12 +101,12 @@ export function useActivity(
                     ? LIVE_RECONCILE_MS
                     : ACTIVE_POLL_MS;
             timer = window.setTimeout(() => {
-                if (!document.hidden) void replay();
+                if (!document.hidden) void fetchEvents();
                 else scheduleNext();
             }, interval);
         }
 
-        async function replay() {
+        async function fetchEvents() {
             if (revoked || controller.signal.aborted) return;
             if (pending) {
                 requestedAgain = true;
@@ -131,9 +131,10 @@ export function useActivity(
                         setSnapshot(null);
                         return;
                     }
-                    if (!response.ok) throw new Error('Replay request failed.');
+                    if (!response.ok)
+                        throw new Error('Activity sync request failed.');
                     const receivedAt = Date.now();
-                    const page: Replay = await response.json();
+                    const page: EventsPage = await response.json();
                     if (controller.signal.aborted) return;
                     const additions = page.events.filter(
                         (event) => event.sequence > cursor.current,
@@ -165,20 +166,20 @@ export function useActivity(
                 pending = false;
                 if (requestedAgain && !controller.signal.aborted && !revoked) {
                     requestedAgain = false;
-                    void replay();
+                    void fetchEvents();
                 } else {
                     scheduleNext();
                 }
             }
         }
 
-        reconcile.current = () => void replay();
+        reconcile.current = () => void fetchEvents();
         const checkVisible = () => {
-            if (!document.hidden) void replay();
+            if (!document.hidden) void fetchEvents();
         };
         document.addEventListener('visibilitychange', checkVisible);
         window.addEventListener('online', checkVisible);
-        void replay();
+        void fetchEvents();
 
         return () => {
             controller.abort();

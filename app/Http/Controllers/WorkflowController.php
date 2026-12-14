@@ -57,7 +57,7 @@ class WorkflowController extends Controller
     {
         Gate::authorize('runAnalysis', $business);
         $validated = $request->validate([
-            'mode' => ['nullable', 'in:mock,openai'],
+            'mode' => ['nullable', 'in:mock,openai,gemini'],
             'source' => ['nullable', 'regex:'.ImportOptions::IDENTIFIER],
             'input_import' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -316,7 +316,7 @@ class WorkflowController extends Controller
     public function reports(Request $request, Business $business): Response
     {
         Gate::authorize('view', $business);
-        $filter = $request->validate(['mode' => ['nullable', 'in:mock,openai']]);
+        $filter = $request->validate(['mode' => ['nullable', 'in:mock,openai,gemini']]);
         $mode = $filter['mode'] ?? null;
         $reports = $business->reports()
             ->with('workflow:id,data_revision,provider,model')
@@ -387,11 +387,15 @@ class WorkflowController extends Controller
 
     private function eventDescription(AiWorkflowEvent $event, ?string $provider): string
     {
-        $live = $provider === 'openai';
+        $providerName = match ($provider) {
+            'openai' => 'OpenAI',
+            'gemini' => 'Gemini',
+            default => null,
+        };
 
         return match ($event->type) {
-            'workflow_started' => $live
-                ? 'Queued live OpenAI analysis run for committed sales data.'
+            'workflow_started' => $providerName !== null
+                ? "Queued live {$providerName} analysis run for committed sales data."
                 : 'Queued deterministic mock analysis run for saved sales data.',
             'task_assigned' => match ($event->role_code) {
                 WorkflowRole::Data->value => 'Queued CSV profiling, analytics, and forecast preparation.',
@@ -403,19 +407,19 @@ class WorkflowController extends Controller
             },
             'task_started', 'analysis_started' => match ($event->role_code) {
                 WorkflowRole::Data->value => 'Validating CSV metrics, coverage, and baseline forecast.',
-                WorkflowRole::Sales->value => $live
-                    ? 'Analyzing sales trends via OpenAI (waiting for AI response).'
+                WorkflowRole::Sales->value => $providerName !== null
+                    ? "Analyzing sales trends via {$providerName} (waiting for AI response)."
                     : 'Analyzing sales trends (mock provider).',
-                WorkflowRole::Marketing->value => $live
-                    ? 'Evaluating marketing options via OpenAI (waiting for AI response).'
+                WorkflowRole::Marketing->value => $providerName !== null
+                    ? "Evaluating marketing options via {$providerName} (waiting for AI response)."
                     : 'Evaluating marketing options (mock provider).',
-                WorkflowRole::Strategy->value => $live
-                    ? 'Drafting strategic plan via OpenAI (waiting for AI response).'
+                WorkflowRole::Strategy->value => $providerName !== null
+                    ? "Drafting strategic plan via {$providerName} (waiting for AI response)."
                     : 'Drafting strategic plan (mock provider).',
                 default => 'Running workflow stage.',
             },
-            'meeting_started' => $live
-                ? 'Reviewing analyst findings via OpenAI (waiting for AI response).'
+            'meeting_started' => $providerName !== null
+                ? "Reviewing analyst findings via {$providerName} (waiting for AI response)."
                 : 'Reviewing analyst findings in conference room (mock provider).',
             'task_completed' => 'Completed stage and persisted verified outputs.',
             'report_created' => $event->role_code === null

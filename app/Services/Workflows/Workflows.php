@@ -76,7 +76,11 @@ final class Workflows
             $cutoffs = $diagnostic ? [] : $this->forecasts->suggestedCutoffs($business, $this->analytics->sources($business));
             $cutoff = $cutoffs[$source ?? ''] ?? $this->forecasts->latestClosedWeek($business);
             $pin = $this->configuration->pin($business, $mode, $diagnostic);
-            $version = $pin['provider'] === 'mock' ? self::VERSION : 'openai-workflow-v1';
+            $version = match ($pin['provider']) {
+                'mock' => self::VERSION,
+                'gemini' => 'gemini-workflow-v1',
+                default => 'openai-workflow-v1',
+            };
             $fingerprintInput = [
                 $business->data_revision, $business->currency_code, $business->timezone,
                 $cutoff, $version, $pin['provider'], $pin['model'],

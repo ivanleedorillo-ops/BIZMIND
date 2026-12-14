@@ -45,8 +45,8 @@ import type { ActivityName, Need, Needs } from './office-personalities';
 export type OfficeInput = {
     agents: Record<RoleCode, State>;
     meeting: boolean;
+    meetingParticipants?: readonly RoleCode[];
     enabled: boolean;
-    replay: boolean;
     celebration: number | null;
     dialogue?: DialogueSettings;
 };
@@ -226,7 +226,6 @@ export class OfficeLife {
     private visualClock = 0;
     private sinceDecision = 0;
     private enabled = true;
-    private replay = false;
     private celebration: { sequence: number; until: number } | null = null;
     private lastGathering: number | null = null;
     private dialogue = defaultDialogue;
@@ -250,8 +249,6 @@ export class OfficeLife {
         if (this.dialogue.social === 'off')
             for (const session of this.conversations)
                 this.interrupt(session.members[0]);
-        const entersReplay = input.replay && !this.replay;
-        this.replay = input.replay;
         if (
             input.celebration !== null &&
             this.celebration?.sequence !== input.celebration
@@ -266,16 +263,19 @@ export class OfficeLife {
             }
         }
 
+        const participants = input.meetingParticipants
+            ? new Set(input.meetingParticipants)
+            : meetingRoles;
+
         for (const agent of this.agents) {
             const { station } = agent;
-            const attending = input.meeting && meetingRoles.has(station.role);
+            const attending = input.meeting && participants.has(station.role);
             const prior = agent.state;
             agent.state = attending ? 'meeting' : input.agents[station.role];
             const assigned = officeDutyStates.has(agent.state);
-            if (
-                entersReplay ||
-                (assigned && agent.agenda.phase !== 'business')
-            ) {
+            const returningToDesk =
+                !input.enabled && agent.state === 'complete';
+            if (assigned && agent.agenda.phase !== 'business') {
                 this.interrupt(agent);
             }
             if (assigned) {
@@ -285,10 +285,15 @@ export class OfficeLife {
                 agent.yielding = false;
                 agent.agenda = { phase: 'business' };
             } else if (agent.agenda.phase === 'business') {
-                this.setGoal(agent, agent.move?.tile ?? agent.tile);
+                this.setGoal(
+                    agent,
+                    returningToDesk
+                        ? station.seat
+                        : (agent.move?.tile ?? agent.tile),
+                );
                 this.makeAvailable(agent);
             }
-            if (assigned || input.replay || immediate) {
+            if (assigned || returningToDesk || immediate) {
                 const destination = attending ? station.meeting : station.seat;
                 this.setGoal(agent, destination);
                 if (immediate) {
@@ -315,7 +320,6 @@ export class OfficeLife {
         if (
             !agent ||
             !this.enabled ||
-            this.replay ||
             agent.agenda.phase === 'business' ||
             activity === 'celebrate' ||
             (isShared(activity) && this.dialogue.social === 'off')
@@ -334,15 +338,15 @@ export class OfficeLife {
     step(delta: number) {
         const elapsed = Math.max(0, Math.min(100, delta));
         this.visualClock += elapsed;
-        const running = this.enabled && !this.replay;
+        const running = this.enabled;
         const moving = this.agents.filter(
             (agent) =>
                 running ||
-                this.replay ||
                 agent.yielding ||
-                agent.agenda.phase === 'business',
+                agent.agenda.phase === 'business' ||
+                agent.state === 'complete',
         );
-        if (running || this.replay || moving.length) {
+        if (running || moving.length) {
             for (const { tile, move } of this.agents) {
                 const wall = move ? wallBetween(tile, move.tile) : undefined;
                 const door = wall?.door ? this.doors.get(wall.key) : undefined;
@@ -448,7 +452,11 @@ export class OfficeLife {
         const atSeat =
             !agent.move &&
             sameTile(tile, goal) &&
-            (agenda.phase === 'business' || validAction)
+            (agenda.phase === 'business' ||
+                (!this.enabled &&
+                    agent.state === 'complete' &&
+                    sameTile(tile, agent.station.seat)) ||
+                validAction)
                 ? seatAt(tile)
                 : undefined;
         if (atSeat && (!agent.seat || sameTile(atSeat.tile, agent.seat.tile))) {
@@ -1130,17 +1138,18 @@ export class OfficeLife {
     private advanceBook(agent: Agent, plan: Plan) {
         if (plan.activity !== 'read' || !plan.origin) return false;
         if (plan.bookStage === 'collect') {
-            const target = seatAt([10, 15]) ?? seatAt([8, 16]);
-            if (
-                target &&
-                this.routeBook(
-                    agent,
-                    plan,
-                    { tile: target.tile, face: target.face },
-                    'read',
+            for (const candidate of [seatAt([9, 16]), seatAt([8, 16])]) {
+                if (
+                    candidate &&
+                    this.routeBook(
+                        agent,
+                        plan,
+                        { tile: candidate.tile, face: candidate.face },
+                        'read',
+                    )
                 )
-            )
-                return true;
+                    return true;
+            }
             this.begin(agent, { ...plan, bookStage: 'shelf' });
             return true;
         }
@@ -1206,7 +1215,7 @@ export class OfficeLife {
                 hasPlan(other.agenda) ||
                 other.agenda.phase === 'business' ||
                 other.yielding ||
-                this.replay
+                (!this.enabled && other.state === 'complete')
             )
                 taken.add(tileKey(other.goal));
         }

@@ -1,3 +1,5 @@
+export type WorkflowMode = 'mock' | 'openai' | 'gemini';
+
 export type WorkflowSummary = {
     id: number;
     source?: string | null;
@@ -6,7 +8,7 @@ export type WorkflowSummary = {
     revision: number;
     review_round: number;
     failure: string | null;
-    mode: 'mock' | 'openai';
+    mode: WorkflowMode;
     model: string;
     purpose: 'analysis' | 'diagnostic';
     started_at: string;
@@ -48,21 +50,29 @@ const errors: Record<string, string> = {
     usage_unknown: 'The provider attempt ended with unknown usage.',
     provider_refused: 'The provider declined to complete the task.',
     provider_error: 'The provider could not complete the task.',
-    provider_auth: 'OpenAI rejected the credential or its permissions.',
+    provider_auth:
+        'The AI provider rejected the API credential or its permissions.',
     provider_model: 'The configured model is unavailable to this credential.',
-    provider_quota: 'OpenAI reported insufficient quota.',
+    provider_quota: 'The AI provider reported insufficient quota.',
     provider_disabled:
         'Live access was disabled or the pinned credential was revoked.',
-    provider_rejected: 'OpenAI rejected the request configuration.',
+    provider_rejected: 'The AI provider rejected the request configuration.',
     input_limit: 'The estimated input exceeded the reserved token limit.',
     usage_out_of_bounds: 'Reported usage exceeded the reserved token limits.',
-    incomplete_output: 'OpenAI returned an incomplete result.',
+    incomplete_output: 'The AI provider returned an incomplete result.',
 };
 
+export function providerDisplayName(mode: WorkflowMode): string {
+    if (mode === 'gemini') return 'Gemini';
+    if (mode === 'openai') return 'OpenAI';
+    return 'Mock';
+}
+
 export function workflowTitle(workflow: WorkflowSummary): string {
+    const label = providerDisplayName(workflow.mode);
     if (workflow.purpose === 'diagnostic')
-        return `OpenAI diagnostic #${workflow.id}`;
-    return `${workflow.mode === 'mock' ? 'Mock' : 'OpenAI'} analysis #${workflow.id}`;
+        return `${label} diagnostic #${workflow.id}`;
+    return `${label} analysis #${workflow.id}`;
 }
 
 export function eventLabel(type: string): string {

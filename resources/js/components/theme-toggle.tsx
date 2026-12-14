@@ -1,4 +1,4 @@
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     Tooltip,
@@ -8,16 +8,14 @@ import {
 import { useAppearance } from '@/hooks/use-appearance';
 import type { Appearance } from '@/hooks/use-appearance';
 
-const order: Appearance[] = ['light', 'dark', 'system'];
 const meta: Record<Appearance, { label: string; Icon: typeof Sun }> = {
-    light: { label: 'Light theme', Icon: Sun },
-    dark: { label: 'Dark theme', Icon: Moon },
-    system: { label: 'System theme', Icon: Monitor },
+    light: { label: 'Light mode', Icon: Sun },
+    dark: { label: 'Dark mode', Icon: Moon },
 };
 
 export function ThemeToggle({ className }: { className?: string }) {
     const { appearance, updateAppearance } = useAppearance();
-    const next = order[(order.indexOf(appearance) + 1) % order.length];
+    const next: Appearance = appearance === 'dark' ? 'light' : 'dark';
     const { label, Icon } = meta[appearance];
 
     return (
@@ -27,6 +25,7 @@ export function ThemeToggle({ className }: { className?: string }) {
                     type="button"
                     variant="ghost"
                     size="sm"
+                    data-theme-toggle={appearance}
                     onClick={() => updateAppearance(next)}
                     aria-label={`${label}. Switch to ${meta[next].label.toLowerCase()}`}
                     className={className}

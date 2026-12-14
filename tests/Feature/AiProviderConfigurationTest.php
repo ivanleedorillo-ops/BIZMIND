@@ -47,7 +47,12 @@ class AiProviderConfigurationTest extends TestCase
         Http::preventStrayRequests();
         Queue::fake();
         Storage::fake('sales_imports');
-        config(['ai-providers.live_enabled' => false, 'ai-providers.synthetic_business_id' => 0]);
+        config([
+            'ai-providers.live_enabled' => false,
+            'ai-providers.synthetic_business_id' => 0,
+            'ai-providers.gemini_live_enabled' => false,
+            'ai-providers.gemini_api_key' => null,
+        ]);
     }
 
     public function test_platform_access_requires_recent_password_and_credential_changes_require_two_factor(): void

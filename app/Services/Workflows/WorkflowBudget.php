@@ -4,6 +4,7 @@ namespace App\Services\Workflows;
 
 use App\Models\AiTask;
 use App\Models\AiWorkflow;
+use App\Services\Providers\GeminiModels;
 use App\Services\Providers\OpenAiModels;
 use App\Services\Providers\ProviderConfiguration;
 use Carbon\CarbonImmutable;
@@ -30,12 +31,16 @@ final class WorkflowBudget
         $run = DB::table('api_usage_logs')->where('business_id', $workflow->business_id)->where('ai_workflow_id', $workflow->id);
         $platform = $this->platformUsage($workflow->provider, $time->startOfMonth());
         $tenant = DB::table('api_usage_logs')->where('provider', $workflow->provider)->where('business_id', $workflow->business_id);
-        $reserve = $this->estimate($workflow, OpenAiModels::MAX_INPUT, $this->maxOutput($workflow));
+        $maxInput = $workflow->provider === 'gemini' ? GeminiModels::MAX_INPUT : OpenAiModels::MAX_INPUT;
+        $isFreeTier = $workflow->provider === 'gemini' && ($workflow->provider_settings['free_tier'] ?? false) === true;
+        $reserve = $isFreeTier ? 0 : $this->estimate($workflow, $maxInput, $this->maxOutput($workflow));
         $limits = $this->limits($workflow);
-        if ($limits === [] || $reserve < 1 || $run->count() >= self::MAX_ATTEMPTS
-            || $run->sum('accounted_microusd') + $reserve > min($workflow->budget_microusd, $limits['run'])
-            || ! $this->withinWindows($tenant, $limits['business_day'], $limits['business_month'], $time, $reserve)
-            || ! $this->withinWindows($platform, $limits['platform_day'], $limits['platform_month'], $time, $reserve)) {
+        if ($limits === [] || (! $isFreeTier && $reserve < 1) || $run->count() >= self::MAX_ATTEMPTS
+            || (! $isFreeTier && (
+                $run->sum('accounted_microusd') + $reserve > min($workflow->budget_microusd, $limits['run'])
+                || ! $this->withinWindows($tenant, $limits['business_day'], $limits['business_month'], $time, $reserve)
+                || ! $this->withinWindows($platform, $limits['platform_day'], $limits['platform_month'], $time, $reserve)
+            ))) {
             return false;
         }
 
@@ -81,8 +86,14 @@ final class WorkflowBudget
             return config('workflows.mock_budget');
         }
         $provider = $this->configuration->enabledProvider($workflow);
+        if ($provider === null) {
+            return [];
+        }
+        if ($workflow->provider === 'gemini' && ($workflow->provider_settings['free_tier'] ?? false) === true) {
+            return array_fill_keys(ProviderConfiguration::LIMITS, 0);
+        }
 
-        return $provider === null ? [] : $this->configuration->limits($provider);
+        return $this->configuration->limits($provider);
     }
 
     private function withinWindows(Builder $ledger, int $day, int $month, CarbonImmutable $time, int $reserve): bool
@@ -95,8 +106,10 @@ final class WorkflowBudget
 
     public function withinReservation(AiWorkflow $workflow, WorkflowProviderResult $result): bool
     {
+        $maxInput = $workflow->provider === 'gemini' ? GeminiModels::MAX_INPUT : OpenAiModels::MAX_INPUT;
+
         return $this->hasUsage($result)
-            && $result->inputTokens <= OpenAiModels::MAX_INPUT && $result->outputTokens <= $this->maxOutput($workflow);
+            && $result->inputTokens <= $maxInput && $result->outputTokens <= $this->maxOutput($workflow);
     }
 
     private function hasUsage(WorkflowProviderResult $result): bool
@@ -146,6 +159,9 @@ final class WorkflowBudget
 
     private function estimate(AiWorkflow $workflow, int $input, int $output): int
     {
+        if ($workflow->provider === 'gemini' && ($workflow->provider_settings['free_tier'] ?? false) === true) {
+            return 0;
+        }
         $inputRate = $workflow->provider_settings['input_nano'] ?? 100;
         $outputRate = $workflow->provider_settings['output_nano'] ?? 500;
 

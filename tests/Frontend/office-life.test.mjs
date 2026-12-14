@@ -33,6 +33,8 @@ const { placeBubbles } =
     await import('../../resources/js/features/headquarters/bubble-layout.ts');
 const { workflowNotes } =
     await import('../../resources/js/features/headquarters/office-work-notes.ts');
+const { buildStageBeats } =
+    await import('../../resources/js/features/headquarters/workflow-stage.ts');
 const { poses } =
     await import('../../resources/js/features/headquarters/office-characters.ts');
 const { validateOffice } =
@@ -55,7 +57,11 @@ const {
     entryTile,
     meetingSeats,
     gardenBed,
+    conference,
     gardenBench,
+    groundDepth,
+    loungeSofa,
+    loungeTelevision,
     openings,
     walls,
     wallAlpha,
@@ -68,7 +74,6 @@ const {
 const idle = {
     agents: { A01: 'idle', A02: 'idle', A03: 'idle', A04: 'idle', A05: 'idle' },
     enabled: true,
-    replay: false,
     meeting: false,
     celebration: null,
 };
@@ -435,7 +440,7 @@ void test('business assignments interrupt conversation and reserve the assigned 
     assert(sameTile(worker.tile, station.seat));
 });
 
-void test('manual needs, pause and replay stay independent of work state', () => {
+void test('manual needs, pause and live meetings stay independent of idle office life', () => {
     const office = setup();
     office.setNeed('A01', 'energy', -20);
     office.setNeed('A01', 'hunger', 120);
@@ -462,7 +467,7 @@ void test('manual needs, pause and replay stay independent of work state', () =>
         agents: { ...idle.agents, A01: 'working' },
     });
     assert.equal(office.snapshot().A01.phase, 'business');
-    office.apply({ ...idle, replay: true, meeting: true });
+    office.apply({ ...idle, enabled: false, meeting: true });
     elapse(office, 4);
     assert(
         Object.values(office.snapshot()).every(
@@ -481,6 +486,24 @@ void test('manual needs, pause and replay stay independent of work state', () =>
         if (actor.state !== 'meeting') continue;
         const { meeting } = stations.find(({ role }) => actor.role === role);
         assert(sameTile(actor.tile, meeting));
+    }
+
+    // All-hands 5-agent executive briefing seats all 5 agents around the Conference table
+    office.apply({
+        ...idle,
+        enabled: false,
+        meeting: true,
+        meetingParticipants: ['A01', 'A02', 'A03', 'A04', 'A05'],
+    });
+    elapse(office, 9.5);
+    for (const actor of office.frames(true)) {
+        const { meeting } = stations.find(({ role }) => actor.role === role);
+        assert.equal(actor.state, 'meeting');
+        assert(
+            sameTile(actor.tile, meeting),
+            `${actor.role} reached conference chair`,
+        );
+        assert.equal(actor.posture, 1, `${actor.role} seated at conference`);
     }
 });
 
@@ -825,22 +848,21 @@ void test('business speech uses recorded results and errors without inventing re
             },
         ],
         null,
-        false,
     );
     assert.equal(notes.A04.kind, 'review');
+    assert.equal(notes.A04.require, 'conference');
     assert.equal(notes.A02.kind, 'technical');
     assert.match(notes.A02.text, /rate limit/);
     assert.deepEqual(
-        workflowNotes({ ...idle.agents, A04: 'meeting' }, [], null, false),
+        workflowNotes({ ...idle.agents, A04: 'meeting' }, [], null),
         {},
     );
-    const replay = workflowNotes(
+    const completed = workflowNotes(
         { ...idle.agents, A04: 'complete' },
         [{ sequence: 4, role_code: 'A04', type: 'task_completed' }],
         { disposition: { accepted: ['one'] } },
-        true,
     );
-    assert.equal(replay.A04.text, 'Task completed.');
+    assert.equal(completed.A04.text, 'Review complete. 1 finding accepted.');
 });
 
 void test('recreation room separates activity zones, removes console-side chairs and keeps chess seating', () => {
@@ -973,4 +995,224 @@ void test('interruptible business transitions cancel mid-walk travel and expose 
         /waiting for AI/i,
     );
     assert.match(taskLabel('A01', 'working', null, 'openai'), /Profiling CSV/);
+});
+
+void test('workflow stage choreography builds full office work and conference meeting beats from real events', () => {
+    const events = [
+        {
+            sequence: 1,
+            type: 'workflow_started',
+            status: 'queued',
+            role_code: null,
+        },
+        {
+            sequence: 2,
+            type: 'task_assigned',
+            status: 'queued',
+            role_code: 'A01',
+        },
+        {
+            sequence: 3,
+            type: 'task_started',
+            status: 'running',
+            role_code: 'A01',
+        },
+        {
+            sequence: 4,
+            type: 'task_completed',
+            status: 'completed',
+            role_code: 'A01',
+        },
+        {
+            sequence: 5,
+            type: 'task_assigned',
+            status: 'queued',
+            role_code: 'A02',
+        },
+        {
+            sequence: 6,
+            type: 'task_assigned',
+            status: 'queued',
+            role_code: 'A03',
+        },
+        {
+            sequence: 7,
+            type: 'task_started',
+            status: 'running',
+            role_code: 'A02',
+        },
+        {
+            sequence: 8,
+            type: 'task_completed',
+            status: 'completed',
+            role_code: 'A02',
+        },
+        {
+            sequence: 9,
+            type: 'task_started',
+            status: 'running',
+            role_code: 'A03',
+        },
+        {
+            sequence: 10,
+            type: 'task_completed',
+            status: 'completed',
+            role_code: 'A03',
+        },
+        {
+            sequence: 11,
+            type: 'task_assigned',
+            status: 'queued',
+            role_code: 'A04',
+        },
+        {
+            sequence: 12,
+            type: 'task_started',
+            status: 'running',
+            role_code: 'A04',
+        },
+        {
+            sequence: 13,
+            type: 'meeting_started',
+            status: 'running',
+            role_code: 'A04',
+        },
+        {
+            sequence: 14,
+            type: 'task_completed',
+            status: 'completed',
+            role_code: 'A04',
+        },
+        {
+            sequence: 15,
+            type: 'task_assigned',
+            status: 'queued',
+            role_code: 'A05',
+        },
+        {
+            sequence: 16,
+            type: 'task_started',
+            status: 'running',
+            role_code: 'A05',
+        },
+        {
+            sequence: 17,
+            type: 'task_completed',
+            status: 'completed',
+            role_code: 'A05',
+        },
+        {
+            sequence: 18,
+            type: 'workflow_completed',
+            status: 'completed',
+            role_code: null,
+        },
+    ];
+    const snap = {
+        status: 'completed',
+        provider: 'gemini',
+        tasks: [],
+        disposition: {
+            accepted: ['f1', 'f2'],
+            rejected: [],
+            unresolved_roles: [],
+        },
+    };
+    const beats = buildStageBeats(events, snap);
+    assert.equal(beats.length, 7);
+    // START: Mira profiling + dataset handoff
+    assert.equal(beats[0].phase, 'start');
+    assert.equal(beats[0].agents.A01, 'working');
+    assert.equal(beats[0].notes.A01.require, 'office');
+    assert.equal(beats[1].phase, 'start');
+    assert.equal(beats[1].agents.A01, 'complete');
+    assert.equal(beats[1].notes.A01.require, 'office');
+    // MID: Jon & Lina office work -> 2-turn Conference Room review with document transfers
+    assert.equal(beats[2].phase, 'mid');
+    assert.equal(beats[2].agents.A02, 'working');
+    assert.equal(beats[2].agents.A03, 'working');
+    assert.equal(beats[2].notes.A02.require, 'office');
+    assert.equal(beats[2].notes.A03.require, 'office');
+    assert.match(beats[2].notes.A02.text, /Gemini/);
+    assert.match(beats[2].notes.A03.text, /Gemini/);
+    assert.equal(beats[3].phase, 'mid');
+    assert.equal(beats[3].meeting, true);
+    assert.equal(beats[3].presentingRole, 'A02');
+    assert.equal(beats[3].transfers[0].prop, 'document');
+    assert.equal(beats[3].notes.A02.require, 'conference');
+    assert.equal(beats[4].phase, 'mid');
+    assert.equal(beats[4].meeting, true);
+    assert.equal(beats[4].presentingRole, 'A04');
+    assert.equal(beats[4].notes.A04.require, 'conference');
+    // END: Dev drafts Strategic Plan -> All-Hands 5-agent Conference Room Briefing & celebration
+    assert.equal(beats[5].phase, 'end');
+    assert.equal(beats[5].agents.A05, 'working');
+    assert.equal(beats[5].notes.A05.require, 'office');
+    assert.equal(beats[6].phase, 'end');
+    assert.equal(beats[6].meeting, true);
+    assert.deepEqual(beats[6].meetingParticipants, [
+        'A01',
+        'A02',
+        'A03',
+        'A04',
+        'A05',
+    ]);
+    assert.equal(beats[6].presentingRole, 'A05');
+    assert.equal(beats[6].celebrate, true);
+    assert.equal(beats[6].notes.A05.require, 'conference');
+    assert.equal(beats[6].backendDone, true);
+});
+
+void test('conference table depth, kitchen dining depth, and employee lounge orientation prevent head overlap', () => {
+    // Conference table center-plane depth (17.25) places far-side seat (Mira) behind tabletop
+    // and all four near-side seats (Dev, Jon, Amara, Lina) cleanly in front without head clipping.
+    const tableDepth = groundDepth(conference, 2.25);
+    const miraSeat = meetingSeats.find(({ tile }) => sameTile(tile, [7, 7]));
+    const nearSeats = meetingSeats.filter(
+        ({ tile }) => !sameTile(tile, [7, 7]),
+    );
+    assert(miraSeat, 'far-side conference seat exists');
+    assert(
+        groundDepth(miraSeat.position, 0.11) < tableDepth,
+        'far-side Mira renders behind conference table front plane',
+    );
+    assert.equal(nearSeats.length, 4);
+    for (const seat of nearSeats) {
+        assert(
+            groundDepth(seat.position, 0.11) > tableDepth,
+            `near-side conference seat ${tileKey(seat.tile)} renders in front of conference table`,
+        );
+    }
+
+    // Employee lounge: 3-seater sofa at [11,14..15] faces west toward coffee table [9,15] and TV [7,15]
+    assert.deepEqual(loungeSofa, [11, 14]);
+    assert.deepEqual(loungeTelevision, [7, 15]);
+    for (const spot of activitySpots.tv) {
+        const seat = seatAt(spot.tile);
+        assert(seat, `TV viewing spot ${tileKey(spot.tile)} has a sofa seat`);
+        assert.equal(seat.kind, 'sofa');
+        assert(
+            seat.face[0] < seat.tile[0],
+            'lounge sofa seat faces west toward the TV',
+        );
+    }
+    // Both matching lounge chairs at [8,16] and [9,16] are reachable and face north toward the seating area
+    for (const chairTile of [
+        [8, 16],
+        [9, 16],
+    ]) {
+        const chair = seatAt(chairTile);
+        assert(
+            chair && chair.kind === 'lounge',
+            `lounge chair exists at ${tileKey(chairTile)}`,
+        );
+        assert(
+            chair.face[1] < chairTile[1],
+            'lounge chair faces north into lounge',
+        );
+        assert(
+            findPath([9, 12], chairTile).length > 0,
+            `lounge chair ${tileKey(chairTile)} reachable`,
+        );
+    }
 });

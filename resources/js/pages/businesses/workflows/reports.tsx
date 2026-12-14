@@ -7,14 +7,14 @@ import DataPage from '@/components/businesses/data-page';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { workflowTime } from '@/lib/workflow-display';
-import type { WorkflowBusiness } from '@/lib/workflow-display';
+import { providerDisplayName, workflowTime } from '@/lib/workflow-display';
+import type { WorkflowBusiness, WorkflowMode } from '@/lib/workflow-display';
 
 type Report = {
     id: number;
     published_at: string;
     revision: number;
-    mode: 'mock' | 'openai';
+    mode: WorkflowMode;
     model: string;
     url: string;
     workflow_url: string;
@@ -28,7 +28,7 @@ export default function ReportHistory({
 }: {
     business: WorkflowBusiness;
     reports: Paginated<Report>;
-    mode: 'mock' | 'openai' | null;
+    mode: WorkflowMode | null;
     reportsUrl: string;
 }) {
     const filter = useForm({ mode: mode ?? '' });
@@ -63,8 +63,9 @@ export default function ReportHistory({
                         className="pixel-select min-w-40"
                     >
                         <option value="">All providers</option>
-                        <option value="mock">Mock</option>
+                        <option value="gemini">Gemini</option>
                         <option value="openai">OpenAI</option>
+                        <option value="mock">Mock</option>
                     </select>
                 </div>
                 <Button
@@ -116,11 +117,9 @@ export default function ReportHistory({
                                     </th>
                                     <td>
                                         <StatusBadge
-                                            label={
-                                                report.mode === 'openai'
-                                                    ? 'OpenAI'
-                                                    : 'Mock'
-                                            }
+                                            label={providerDisplayName(
+                                                report.mode,
+                                            )}
                                             status={report.mode}
                                         />
                                     </td>

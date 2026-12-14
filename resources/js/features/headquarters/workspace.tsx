@@ -327,7 +327,10 @@ function WorkspaceBody({
     switch (workspace.panel) {
         case 'data':
             return 'importRecord' in workspace.content ? (
-                <ImportDetail {...workspace.content} />
+                <ImportDetail
+                    {...workspace.content}
+                    onStarted={onWorkflowStarted}
+                />
             ) : (
                 <Imports {...workspace.content} />
             );

@@ -203,55 +203,8 @@
     }
 
     .pixel-mark {
-        position: relative;
-        display: inline-grid;
+        display: inline-block;
         flex: none;
-        place-items: center;
-        width: 2.25rem;
-        height: 2.25rem;
-        color: var(--office-mint);
-        background: #203b31;
-        clip-path: polygon(
-            0 4px,
-            4px 4px,
-            4px 0,
-            calc(100% - 4px) 0,
-            calc(100% - 4px) 4px,
-            100% 4px,
-            100% calc(100% - 4px),
-            calc(100% - 4px) calc(100% - 4px),
-            calc(100% - 4px) 100%,
-            4px 100%,
-            4px calc(100% - 4px),
-            0 calc(100% - 4px)
-        );
-    }
-
-    .pixel-mark::after {
-        display: block;
-        width: 18px;
-        height: 18px;
-        background: currentColor;
-        clip-path: polygon(
-            0 66.67%,
-            22.22% 66.67%,
-            22.22% 100%,
-            0 100%,
-            0 66.67%,
-            33.33% 66.67%,
-            33.33% 33.33%,
-            55.56% 33.33%,
-            55.56% 100%,
-            33.33% 100%,
-            33.33% 66.67%,
-            66.67% 66.67%,
-            66.67% 0,
-            100% 0,
-            100% 100%,
-            66.67% 100%,
-            66.67% 66.67%
-        );
-        content: '';
     }
 
     [data-sidebar='menu-button'][data-active='true'] {

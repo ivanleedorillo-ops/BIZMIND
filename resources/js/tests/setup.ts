@@ -39,12 +39,19 @@ Object.defineProperty(window, 'matchMedia', {
     })),
 });
 
-// Mock localStorage
+// Mock localStorage with in-memory storage so read/write tests work
+const storageMap = new Map<string, string>();
 const localStorageMock = {
-    getItem: vi.fn(),
-    setItem: vi.fn(),
-    removeItem: vi.fn(),
-    clear: vi.fn(),
+    getItem: vi.fn((key: string) => storageMap.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => {
+        storageMap.set(key, String(value));
+    }),
+    removeItem: vi.fn((key: string) => {
+        storageMap.delete(key);
+    }),
+    clear: vi.fn(() => {
+        storageMap.clear();
+    }),
 };
 Object.defineProperty(window, 'localStorage', { value: localStorageMock });
 

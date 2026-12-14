@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { markWorkflowStarted } from '@/features/headquarters/workflow-stage';
 import { cn } from '@/lib/utils';
 
 type Sample = {
@@ -62,6 +63,7 @@ type Props = {
     analysisUrl?: string | null;
     analyzeFileUrl?: string | null;
     forecastUrl?: string | null;
+    onStarted?: () => void;
 };
 
 export default function ImportDetail({
@@ -80,6 +82,7 @@ export default function ImportDetail({
     analyzeFileUrl,
     forecastUrl,
     embedded,
+    onStarted,
 }: Props) {
     const preview = useForm({
         source_system: importRecord.source ?? '',
@@ -157,6 +160,12 @@ export default function ImportDetail({
                                     href={analyzeFileUrl}
                                     method="post"
                                     as="button"
+                                    onClick={() => {
+                                        markWorkflowStarted();
+                                    }}
+                                    onSuccess={() => {
+                                        onStarted?.();
+                                    }}
                                 >
                                     Analyze this file
                                 </Link>

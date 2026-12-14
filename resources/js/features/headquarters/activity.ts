@@ -30,7 +30,7 @@ export type Task = {
 export type Snapshot = {
     workflow_id?: number;
     status: string;
-    provider?: 'mock' | 'openai';
+    provider?: 'mock' | 'openai' | 'gemini';
     model?: string;
     queue_driver?: string;
     started_at_ms?: number | null;
@@ -168,20 +168,19 @@ export function taskLabel(
     role: RoleCode,
     state: State,
     code?: string | null,
-    provider?: 'mock' | 'openai',
+    provider?: 'mock' | 'openai' | 'gemini',
     dependency?: string | null,
 ) {
+    const liveAi = provider === 'openai' || provider === 'gemini';
     if (state === 'idle') return dependency ?? 'Waiting for a task';
     if (state === 'meeting') {
         if (role === 'A04') {
-            return provider === 'openai'
-                ? openAiWorkLabels.A04
-                : workLabels.A04;
+            return liveAi ? openAiWorkLabels.A04 : workLabels.A04;
         }
         return 'Analyst review participant';
     }
     if (state === 'working') {
-        if (role !== 'A01' && provider === 'openai') {
+        if (role !== 'A01' && liveAi) {
             return openAiWorkLabels[role];
         }
         return workLabels[role];

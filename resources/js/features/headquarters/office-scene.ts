@@ -35,7 +35,7 @@ import {
     building,
     conference,
     gardenBed,
-    loungeTelevision,
+    kitchenCounterRow,
     receptionClock,
     fixtureKey,
     fixtures,
@@ -60,6 +60,7 @@ import {
     drawWorkResponse,
 } from './office-responses';
 import type { WorkNote } from './office-work-notes';
+import type { StageTransfer } from './workflow-stage';
 
 export type OfficeState = OfficeInput & {
     selection: Selection;
@@ -69,6 +70,9 @@ export type OfficeState = OfficeInput & {
     effects?: boolean;
     dayCycle?: boolean;
     notes?: Partial<Record<RoleCode, WorkNote>>;
+    presentingRole?: RoleCode | null;
+    workTransfers?: readonly StageTransfer[];
+    workCelebration?: boolean;
     debug?: boolean;
 };
 
@@ -131,8 +135,10 @@ class HeadquartersScene extends Phaser.Scene {
     private readonly props = new Map<string, Phaser.GameObjects.Graphics>();
     private readonly notes = new Map<
         RoleCode,
-        { note: WorkNote; started: number | null }
+        { note: WorkNote; readyAt: number | null; started: number | null }
     >();
+    private readonly transferStarts = new Map<string, number>();
+    private readonly settledStates = new Map<RoleCode, string>();
     private visualTime = 0;
     private placementDebug?: OfficeDebug;
 
@@ -253,21 +259,26 @@ class HeadquartersScene extends Phaser.Scene {
         }
         for (const { role } of stations) {
             const note = state.notes?.[role];
-            if (!note || (immediate && note.kind === 'achievement'))
+            if (!note || (immediate && note.kind === 'achievement')) {
                 this.notes.delete(role);
-            else if (note.key !== prior?.notes?.[role]?.key)
+                this.bubbles?.hideRole(role);
+            } else if (note.key !== prior?.notes?.[role]?.key) {
                 this.notes.set(role, {
                     note,
-                    started:
-                        note.kind === 'review' &&
-                        state.agents[role] === 'meeting'
-                            ? null
-                            : this.visualTime,
+                    readyAt: null,
+                    started: null,
                 });
+                this.bubbles?.hideRole(role);
+            }
+        }
+        const activeTransferIds = new Set(
+            (state.workTransfers ?? []).map((t) => t.id),
+        );
+        for (const id of this.transferStarts.keys()) {
+            if (!activeTransferIds.has(id)) this.transferStarts.delete(id);
         }
         if (
             prior &&
-            !state.replay &&
             stations.some(
                 ({ role }) =>
                     state.agents[role] === 'working' &&
@@ -305,8 +316,7 @@ class HeadquartersScene extends Phaser.Scene {
         if (
             immediate ||
             prior?.agents !== state.agents ||
-            prior?.enabled !== state.enabled ||
-            prior?.replay !== state.replay
+            prior?.enabled !== state.enabled
         ) {
             this.publish(this.life.snapshot());
         }
@@ -392,9 +402,11 @@ class HeadquartersScene extends Phaser.Scene {
         this.visualTime += elapsed;
         if (
             state.enabled ||
-            state.replay ||
             Object.values(state.agents).some(
-                (status) => status === 'working' || status === 'meeting',
+                (status) =>
+                    status === 'working' ||
+                    status === 'meeting' ||
+                    status === 'complete',
             )
         )
             this.motionTime += elapsed;
@@ -404,12 +416,57 @@ class HeadquartersScene extends Phaser.Scene {
         const settings = state.dialogue ?? defaultDialogue;
         let wallFocus =
             state.selection in rooms ? (state.selection as Room) : undefined;
-        for (const frame of this.life.frames(!state.reducedMotion)) {
+        const frames = [...this.life.frames(!state.reducedMotion)];
+        const frameByRole = new Map(frames.map((entry) => [entry.role, entry]));
+        const activeTransfers: {
+            id: string;
+            giver: RoleCode;
+            receiver: RoleCode;
+            prop: Prop;
+            progress: number;
+        }[] = [];
+        const transferPoseByRole = new Map<RoleCode, 'giver' | 'receiver'>();
+        for (const transfer of state.workTransfers ?? []) {
+            const giverFrame = frameByRole.get(transfer.giver);
+            const receiverFrame = frameByRole.get(transfer.receiver);
+            const bothSeated =
+                giverFrame &&
+                receiverFrame &&
+                giverFrame.posture >= 1 &&
+                receiverFrame.posture >= 1 &&
+                !giverFrame.next &&
+                !receiverFrame.next &&
+                giverFrame.location === 'conference' &&
+                receiverFrame.location === 'conference';
+            if (!bothSeated) continue;
+            let started = this.transferStarts.get(transfer.id);
+            if (started === undefined) {
+                started = this.visualTime;
+                this.transferStarts.set(transfer.id, started);
+            }
+            const progress = (this.visualTime - started - 260) / 920;
+            if (progress >= 0 && progress <= 1) {
+                activeTransfers.push({ ...transfer, progress });
+                transferPoseByRole.set(transfer.giver, 'giver');
+                transferPoseByRole.set(transfer.receiver, 'receiver');
+            }
+        }
+        const presenterRole = state.presentingRole ?? 'A04';
+        let settledChanged = false;
+        for (const frame of frames) {
             const avatar = this.avatars.get(frame.role);
             if (!avatar) continue;
+            const settledKey = `${frame.location ?? ''}:${frame.posture >= 1 ? 1 : 0}:${frame.phase}:${frame.next ? 1 : 0}`;
+            if (this.settledStates.get(frame.role) !== settledKey) {
+                this.settledStates.set(frame.role, settledKey);
+                settledChanged = true;
+            }
+            const station = stations.find(({ role }) => role === frame.role);
             const animate =
                 !state.reducedMotion &&
-                (state.enabled || state.replay || frame.phase === 'business');
+                (state.enabled ||
+                    frame.phase === 'business' ||
+                    frame.state === 'complete');
             const pace = Math.floor(this.motionTime / 140) % 2;
             const action = officeAction({
                 ...frame,
@@ -418,6 +475,8 @@ class HeadquartersScene extends Phaser.Scene {
                 time: animate ? this.motionTime : 0,
                 animate,
                 reactions: settings.reactions,
+                presentingRole: presenterRole,
+                transferRole: transferPoseByRole.get(frame.role) ?? null,
             });
             const { pose } = action;
             const equipment =
@@ -487,8 +546,12 @@ class HeadquartersScene extends Phaser.Scene {
 
             const celebrating =
                 settings.reactions &&
-                frame.activity === 'celebrate' &&
-                frame.phase === 'activity';
+                ((frame.activity === 'celebrate' &&
+                    frame.phase === 'activity') ||
+                    (Boolean(state.workCelebration) &&
+                        frame.location === 'conference' &&
+                        frame.posture >= 1 &&
+                        !frame.next));
             if (celebrating)
                 drawCelebration(
                     avatar.gesture.setPosition(p.x, p.y).setDepth(depth + 0.08),
@@ -523,7 +586,7 @@ class HeadquartersScene extends Phaser.Scene {
                     ? undefined
                     : busy
                       ? frame.state === 'meeting'
-                          ? frame.role === 'A04'
+                          ? frame.role === presenterRole
                               ? presentationScreen
                               : undefined
                           : avatar.desk
@@ -650,16 +713,35 @@ class HeadquartersScene extends Phaser.Scene {
                     }
                 } else avatar.response.clear();
             }
+            const inOwnOffice =
+                station !== undefined &&
+                frame.location === station.room &&
+                frame.posture >= 1 &&
+                !frame.next;
+            const inConference =
+                frame.location === 'conference' &&
+                frame.posture >= 1 &&
+                !frame.next &&
+                frame.phase === 'business';
+            const noteEntry = this.notes.get(frame.role);
+            const noteReady = noteEntry
+                ? noteEntry.note.require === 'conference'
+                    ? inConference
+                    : noteEntry.note.require === 'office'
+                      ? inOwnOffice &&
+                        (noteEntry.note.kind !== 'technical' ||
+                            (frame.phase === 'business' &&
+                                frame.state === 'working'))
+                      : inOwnOffice || inConference
+                : false;
             anchors.push({
                 role: frame.role,
                 x: p.x,
                 head: p.y - (46 - sit * 7),
                 feet: p.y,
                 bubble:
-                    this.workBubble(
-                        frame.role,
-                        sameTile(frame.tile, avatar.meetingSeat) && !frame.next,
-                    ) ?? (state.enabled && !state.replay ? frame.bubble : null),
+                    this.workBubble(frame.role, noteReady) ??
+                    (state.enabled ? frame.bubble : null),
             });
             if (frame.decorated !== avatar.decorated) {
                 avatar.decorated = frame.decorated;
@@ -715,7 +797,7 @@ class HeadquartersScene extends Phaser.Scene {
                     .strokeEllipse(p.x, p.y + 1, 32, 13);
             }
         }
-        this.renderProps();
+        this.renderProps(activeTransfers);
         this.bubbles?.render(
             anchors,
             this.cameras.main,
@@ -750,18 +832,22 @@ class HeadquartersScene extends Phaser.Scene {
                 .strokeEllipse(point.x, point.y, 78, 37);
         }
         this.renderAtmosphere(state, elapsed);
-        if (
-            (state.enabled && !state.replay) ||
+        if (settledChanged) {
+            this.publishIn = 260;
+            this.publish(this.life.snapshot());
+        } else if (
+            state.enabled ||
             Object.values(state.agents).some(
                 (status) =>
                     status === 'working' ||
                     status === 'meeting' ||
-                    status === 'queued',
+                    status === 'queued' ||
+                    status === 'complete',
             )
         ) {
             this.publishIn -= elapsed;
             if (this.publishIn <= 0) {
-                this.publishIn = 550;
+                this.publishIn = 260;
                 this.publish(this.life.snapshot());
             }
         }
@@ -769,13 +855,21 @@ class HeadquartersScene extends Phaser.Scene {
 
     private workBubble(role: RoleCode, ready: boolean): BubbleCue | null {
         const active = this.notes.get(role);
-        if (!active) return null;
+        if (!active || !ready) {
+            if (active && !ready) active.readyAt = null;
+            return null;
+        }
+        if (active.readyAt === null) {
+            active.readyAt = this.visualTime;
+            return null;
+        }
+        // Brief natural pause after sitting down so status cards & seat animation settle first
+        if (this.visualTime - active.readyAt < 160) return null;
         if (active.started === null) {
-            if (!ready) return null;
             active.started = this.visualTime;
         }
         const elapsed = this.visualTime - active.started;
-        const duration = readingDuration(active.note.text) + 750;
+        const duration = readingDuration(active.note.text) + 950;
         if (elapsed > duration) {
             this.notes.delete(role);
             return null;
@@ -783,9 +877,17 @@ class HeadquartersScene extends Phaser.Scene {
         return { ...active.note, elapsed, duration, prepare: 0, actual: true };
     }
 
-    private renderProps() {
+    private renderProps(
+        workTransfers: readonly {
+            id: string;
+            giver: RoleCode;
+            receiver: RoleCode;
+            prop: Prop;
+            progress: number;
+        }[] = [],
+    ) {
         const current = new Set<string>();
-        for (const transfer of this.life.transfers()) {
+        for (const transfer of [...this.life.transfers(), ...workTransfers]) {
             const giver = this.avatars.get(transfer.giver);
             const receiver = this.avatars.get(transfer.receiver);
             if (!giver || !receiver) continue;
@@ -884,18 +986,27 @@ class HeadquartersScene extends Phaser.Scene {
             if (beat % 6 === index)
                 ink.fillStyle(station.ink, 0.84).fillRect(p.x, p.y, 3, 2);
         }
-        // All ambient marks sit on their corresponding props.
+        // All ambient marks sit strictly inside their actual fixture screens/panels.
         const rack = project(dataStudio.server.tile[0] + 0.742, 0.722, 33);
-        const arcade = project(14.45, 14.15, 30);
         const clock = project(...receptionClock.position);
-        const television = displayLayout(loungeTelevision, 'tv');
-        const tv = television.surface(0.817, television.base + 1);
-        const water = project(17.44, 0.43, 28);
+        const water = project(17.44, kitchenCounterRow + 0.43, 28);
         ink.fillStyle(beat % 3 === 0 ? 0xe8cc8c : 0x8ee0bc, 0.85)
             .fillRect(rack.x, rack.y + (beat % 4) * 3, 3, 2)
-            .fillRect(arcade.x + (beat % 5), arcade.y, 3, 2)
-            .fillRect(tv.x + (beat % 4), tv.y + 1, 3, 2)
-            .fillRect(water.x, water.y + (beat % 3), 2, 2);
+            .fillRect(water.x, water.y + (beat % 2), 2, 2);
+        // Subtle in-screen arcade sprites locked strictly inside each north-wall arcade monitor
+        for (const fixture of fixtures) {
+            if (fixture.kind !== 'arcade') continue;
+            const [ac, ar] = fixture.tile;
+            const screenPt = project(
+                ac + 0.34 + ((beat + ac) % 3) * 0.14,
+                ar + 0.672,
+                30 + ((beat + ac) % 2) * 2,
+            );
+            ink.fillStyle(
+                (beat + ac) % 2 === 0 ? 0xd5b783 : 0x93b9ac,
+                0.85,
+            ).fillRect(Math.round(screenPt.x), Math.round(screenPt.y), 2, 2);
+        }
         const angle = beat / 1.8;
         ink.lineStyle(1, 0xe8d49b, 0.9).lineBetween(
             clock.x,

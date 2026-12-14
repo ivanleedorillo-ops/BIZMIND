@@ -1,7 +1,14 @@
-import { Button } from '@/components/ui/button';
-import { Download, ChevronDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { ChevronDown, Download, FileJson, FileSpreadsheet } from 'lucide-react';
 import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuCheckboxItem,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
 
 type Column<T> = {
     key: string;
@@ -25,7 +32,8 @@ export function useTableExport<T extends Record<string, unknown>>() {
                               ? ''
                               : JSON.stringify(value);
                     return stringValue.includes(',') ||
-                        stringValue.includes('"')
+                        stringValue.includes('"') ||
+                        stringValue.includes('\n')
                         ? `"${stringValue.replace(/"/g, '""')}"`
                         : stringValue;
                 })
@@ -71,38 +79,59 @@ export function TableExport<T extends Record<string, unknown>>({
     disabled = false,
 }: TableExportProps<T>) {
     const { exportToCSV, exportToJSON } = useTableExport<T>();
+    const [open, setOpen] = useState(false);
+    const isDisabled = disabled || data.length === 0;
 
     return (
         <div className={cn('relative inline-flex', className)}>
-            <Button
-                variant="outline"
-                size="sm"
-                disabled={disabled || data.length === 0}
-                className="gap-1"
+            <DropdownMenu
+                modal={false}
+                open={!isDisabled && open}
+                onOpenChange={(next) => {
+                    if (!isDisabled) setOpen(next);
+                }}
             >
-                <Download className="size-3.5" />
-                Export
-            </Button>
-            {data.length > 0 && !disabled && (
-                <div className="absolute top-full right-0 z-10 mt-1 w-40 rounded-md border bg-popover py-1 shadow-lg">
-                    <button
+                <DropdownMenuTrigger asChild>
+                    <Button
                         type="button"
-                        onClick={() => exportToCSV(data, columns, filename)}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-sm text-popover-foreground hover:bg-accent hover:text-accent-foreground"
+                        variant="outline"
+                        size="sm"
+                        disabled={isDisabled}
+                        aria-haspopup="menu"
+                        className="gap-1.5"
                     >
-                        <Download className="size-3.5" />
+                        <Download aria-hidden="true" className="size-3.5" />
+                        <span>Export</span>
+                        <ChevronDown
+                            aria-hidden="true"
+                            className="size-3 opacity-70"
+                        />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-44">
+                    <DropdownMenuItem
+                        onSelect={() => {
+                            setOpen(false);
+                            exportToCSV(data, columns, filename);
+                        }}
+                    >
+                        <FileSpreadsheet
+                            aria-hidden="true"
+                            className="size-3.5"
+                        />
                         Download CSV
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => exportToJSON(data, filename)}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-sm text-popover-foreground hover:bg-accent hover:text-accent-foreground"
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        onSelect={() => {
+                            setOpen(false);
+                            exportToJSON(data, filename);
+                        }}
                     >
-                        <Download className="size-3.5" />
+                        <FileJson aria-hidden="true" className="size-3.5" />
                         Download JSON
-                    </button>
-                </div>
-            )}
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
         </div>
     );
 }
@@ -122,26 +151,33 @@ export function ColumnVisibility<T extends Record<string, unknown>>({
 }: ColumnVisibilityProps<T>) {
     return (
         <div className={cn('relative inline-flex', className)}>
-            <Button variant="outline" size="sm" className="gap-1">
-                <ChevronDown className="size-3.5" />
-                Columns
-            </Button>
-            <div className="absolute top-full right-0 z-10 mt-1 max-h-80 w-56 overflow-y-auto rounded-md border bg-popover p-2 shadow-lg">
-                {columns.map((col) => (
-                    <label
-                        key={col.key}
-                        className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm text-popover-foreground hover:bg-accent hover:text-accent-foreground"
+            <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1"
                     >
-                        <input
-                            type="checkbox"
+                        <ChevronDown aria-hidden="true" className="size-3.5" />
+                        Columns
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                    align="end"
+                    className="max-h-80 w-56 overflow-y-auto"
+                >
+                    {columns.map((col) => (
+                        <DropdownMenuCheckboxItem
+                            key={col.key}
                             checked={visibleColumns.has(col.key)}
-                            onChange={() => onToggle(col.key)}
-                            className="size-4 accent-primary"
-                        />
-                        <span>{col.header}</span>
-                    </label>
-                ))}
-            </div>
+                            onCheckedChange={() => onToggle(col.key)}
+                        >
+                            {col.header}
+                        </DropdownMenuCheckboxItem>
+                    ))}
+                </DropdownMenuContent>
+            </DropdownMenu>
         </div>
     );
 }
@@ -163,7 +199,7 @@ export function useColumnVisibility<T>(columns: Column<T>[]) {
         });
     };
 
-    const visibleColumnDefs = columns.filter((c) => visibleColumns.has(c.key));
+    const isVisible = (key: string) => visibleColumns.has(key);
 
-    return { visibleColumns, toggleColumn, visibleColumnDefs };
+    return { visibleColumns, toggleColumn, isVisible };
 }

@@ -10,4 +10,7 @@ return [
         'platform_day' => (int) env('BIZMIND_LIVE_PLATFORM_DAY_MICROUSD', 0),
         'platform_month' => (int) env('BIZMIND_LIVE_PLATFORM_MONTH_MICROUSD', 0),
     ],
+    'gemini_live_enabled' => env('BIZMIND_GEMINI_LIVE_ENABLED', false),
+    'gemini_api_key' => env('GEMINI_API_KEY'),
+    'gemini_model' => env('BIZMIND_GEMINI_MODEL', 'gemini-3.5-flash-lite'),
 ];
