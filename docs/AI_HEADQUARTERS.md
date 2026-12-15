@@ -23,6 +23,8 @@ The Phaser 3 office uses an original 1:1 `36×52` directional pixel-art sprite a
 
 Select an agent on the floor or use the five workstation buttons. The inspector shows its assigned task, latest recorded duration, recent activity, errors, completed tasks and available documents. The conference inspector shows revisions and the final review outcome. The operations console shows task totals, token counts and estimated or simulated cost for the open workflow.
 
+The Business Planning Display stands inside the conference room at `[6,8..9]`, clear of the hinged entrance. Agents approach the planning panel from `[7,9]`. In the Employee Lounge, both sofa seats use the same cushion geometry as their sitting anchors and depth ordering.
+
 ### Explore the office
 
 - Use **Go to room** or the room shortcuts to focus the camera. Select furniture on the floor or from its room inspector to see its uses and reservations.

@@ -11,6 +11,7 @@ use App\Models\Business;
 use App\Models\StrategicPlan;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\CsvFile;
+use App\Services\DataImport\DatasetClassifier;
 use App\Services\DataImport\ImportOptions;
 use App\Services\Providers\ProviderConfiguration;
 use App\Services\Workflows\HqActivity;
@@ -179,11 +180,31 @@ class WorkflowController extends Controller
         }
         $canUpload = Gate::allows('writeSalesData', $business);
         $canRun = Gate::allows('runAnalysis', $business);
-        $hasSales = $sources !== [] && $sales->committedSales($business, $selectedSource)->exists();
+        $hasSales = $sources !== [] && $sales->hasCommittedData($business, $selectedSource);
         $recentImport = $canUpload
-            ? $business->imports()->where('uploaded_by', $request->user()->id)->latest('id')->first(['id', 'status'])
+            ? $business->imports()->where('uploaded_by', $request->user()->id)->latest('id')->first([
+                'id', 'original_name', 'status', 'dataset_type', 'processing_stage',
+                'completeness_status', 'coverage_start', 'coverage_end',
+                'recorded_start', 'recorded_end', 'ingestion_metadata', 'updated_at',
+            ])
             : null;
         $draft = $recentImport !== null && $recentImport->status !== ImportStatus::Committed ? $recentImport->id : null;
+        $miraImport = $recentImport !== null ? [
+            'id' => $recentImport->id,
+            'name' => $recentImport->original_name,
+            'status' => $recentImport->status->value,
+            'stage' => $recentImport->processing_stage,
+            'completenessStatus' => $recentImport->completeness_status,
+            'datasetLabel' => DatasetClassifier::LABELS[$recentImport->dataset_type ?? 'detailed'] ?? 'Sales dataset',
+            'qualityLabel' => $recentImport->ingestion_metadata['quality']['label'] ?? null,
+            'needsClarification' => in_array($recentImport->processing_stage, ['clarification_needed', 'unsupported', 'invalid'], true),
+            'needsCoverageConfirmation' => $recentImport->status === ImportStatus::Committed
+                && ($recentImport->coverage_start === null || $recentImport->coverage_end === null)
+                && ($recentImport->completeness_status === null || $recentImport->completeness_status === 'unconfirmed'),
+            'recordedStart' => $recentImport->recorded_start,
+            'recordedEnd' => $recentImport->recorded_end,
+            'importUrl' => OfficeLinks::panel($business, 'data', ['import' => $recentImport->id]),
+        ] : null;
         $workspace = [
             'guide' => [
                 'hasSales' => $hasSales,
@@ -191,6 +212,7 @@ class WorkflowController extends Controller
                 'latestRevision' => $business->data_revision,
                 'draftUrl' => $draft === null ? null : OfficeLinks::panel($business, 'data', ['import' => $draft]),
             ],
+            'miraImport' => $miraImport,
             'panel' => $panel,
             'content' => $content,
             'links' => $links,
@@ -297,6 +319,9 @@ class WorkflowController extends Controller
                     'revenue' => $summary['revenue'], 'transactions' => $summary['transactions'],
                     'average' => $summary['average_transaction_value'], 'grossProfit' => $summary['gross_profit'],
                     'grossMargin' => $summary['gross_margin'], 'growth' => $metrics['growth'],
+                    'provisionalGrowth' => $metrics['provisional_growth'] ?? null,
+                    'growthStatus' => $metrics['growth_status'] ?? 'unavailable',
+                    'coverage' => $metrics['coverage'] ?? null,
                 ],
                 'products' => array_slice($metrics['products']['entries'], 0, 5),
                 'sources' => array_map(fn (array $source) => [

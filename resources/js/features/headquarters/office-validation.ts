@@ -18,6 +18,7 @@ import {
     doorLeaf,
     entryTile,
     extraSocialSpot,
+    fixtures,
     inside,
     isFloor,
     placementIssues,
@@ -436,8 +437,74 @@ export function validateOffice(props: readonly Attachment[] = attachments) {
                 'Align the base or wall mount with the registered plane',
             );
     }
+    for (const spot of allSpots) {
+        if (blockedKeys.has(tileKey(spot.tile))) {
+            report(
+                'spot-inside-obstacle',
+                'interaction',
+                tileKey(spot.tile),
+                spot.tile,
+                'Interaction anchor sits inside a solid furniture footprint',
+                'Move the standing or approach tile onto walkable floor',
+            );
+        }
+        if (spot.face) {
+            const wall = wallBetween(spot.tile, spot.face);
+            if (wall && !wall.door && inside(spot.face)) {
+                report(
+                    'spot-wall-reach',
+                    'interaction',
+                    tileKey(spot.tile),
+                    spot.tile,
+                    'Interaction anchor faces through a solid wall',
+                    'Align the approach tile on the accessible side of the fixture',
+                );
+            }
+        }
+    }
+    const multiTileDepthSafe = new Set([
+        'sofa',
+        'bench',
+        'garden',
+        'coffee',
+        'table',
+        'pool',
+        'opsMonitor',
+        'screen',
+    ]);
+    for (const fixture of fixtures) {
+        if (
+            ((fixture.span ?? 1) > 1 || (fixture.depth ?? 1) > 1) &&
+            !multiTileDepthSafe.has(fixture.kind)
+        ) {
+            report(
+                'unhandled-multitile-depth',
+                'placement',
+                fixture.kind,
+                fixture.tile,
+                'Multi-tile fixture has no per-tile or center-plane isometric depth rule',
+                'Add multi-part or center-plane depth sorting in office-art.ts',
+            );
+        }
+    }
     for (const seat of seats) {
         const { kind, position, tile, face } = seat;
+        const dx = position[0] - (tile[0] + 0.5);
+        const dy = position[1] - (tile[1] + 0.5);
+        if (
+            !position.every(Number.isFinite) ||
+            Math.hypot(dx, dy) > 1.5 ||
+            sameTile(tile, face)
+        ) {
+            report(
+                'invalid-seat-anchor',
+                'interaction',
+                kind,
+                tile,
+                'Seat anchor is too far from its approach tile or has an invalid facing',
+                'Keep seated anchor within 1.5 tiles of its approach and face a valid target',
+            );
+        }
         const c = Math.floor(position[0]),
             r = Math.floor(position[1]);
         const support = placements.find(

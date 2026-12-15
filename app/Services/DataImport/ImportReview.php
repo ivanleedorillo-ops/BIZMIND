@@ -4,6 +4,8 @@ namespace App\Services\DataImport;
 
 use App\Models\Business;
 use App\Models\Sale;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
@@ -12,7 +14,7 @@ use InvalidArgumentException;
  * @phpstan-type Group array{external_id: string, date: string, first_row: int, lines: array<int, Line>, canonical: array<int|string, list<string|null>>}
  * @phpstan-type CommitGroup array{external_id: string, date: string, fingerprint: string, lines: array<int, Line>}
  * @phpstan-type ProductDeclaration array{sku: string, name: string, category: string}
- * @phpstan-type Summary array{rows: int, new_sales: int, new_lines: int, duplicate_sales: int, duplicate_lines: int, repeated_rows: int, error_count: int, errors: list<array{row: int, message: string}>, sample: list<array{row: int, sale_id: string, sku: string, quantity: string, unit_price: string, line_discount: string, unit_cost: string|null}>}
+ * @phpstan-type Summary array<string, mixed>
  */
 final class ImportReview
 {
@@ -51,9 +53,18 @@ final class ImportReview
         ?callable $saveProducts,
         ?callable $saveSales,
     ): array {
+        $resolver = ($options->autoGenerateIds || $options->autoGenerateSkus)
+            ? new IdentifierResolver($business)
+            : null;
+
         $lines = [];
         $errors = [];
-        $rowCount = $errorCount = 0;
+        $rowCount = $errorCount = $skippedSummaryRows = 0;
+        $totalNetRevenue = BigDecimal::zero();
+        $minDate = null;
+        $maxDate = null;
+        $createdProductsCount = 0;
+
         $addError = static function (int $row, string $message) use (&$errors, &$errorCount): void {
             $errorCount++;
             if (count($errors) < 60) {
@@ -62,14 +73,30 @@ final class ImportReview
         };
 
         foreach ($csv->rows() as $row => $cells) {
-            $rowCount++;
             if ($cells === null) {
+                $rowCount++;
                 $addError($row, 'Check the column count and CSV quoting on this record.');
 
                 continue;
             }
+            if ($options->skipSummaryRows && CsvFile::isRepeatedHeader($cells, $csv->headers)) {
+                continue;
+            }
+            if ($options->skipSummaryRows && CsvFile::isSummaryRow($cells)) {
+                $skippedSummaryRows++;
+
+                continue;
+            }
+            $rowCount++;
             try {
-                $lines[$row] = $this->normalize($cells, $options, $business->currency_code);
+                $line = $this->normalize($cells, $options, $business->currency_code, $resolver);
+                $lines[$row] = $line;
+                $lineNet = BigDecimal::of($line['quantity'])
+                    ->multipliedBy(BigDecimal::of($line['unit_price']))
+                    ->minus(BigDecimal::of($line['line_discount']));
+                $totalNetRevenue = $totalNetRevenue->plus($lineNet);
+                $minDate = $minDate === null || $line['sale_date'] < $minDate ? $line['sale_date'] : $minDate;
+                $maxDate = $maxDate === null || $line['sale_date'] > $maxDate ? $line['sale_date'] : $maxDate;
             } catch (InvalidArgumentException $error) {
                 $addError($row, $error->getMessage());
             }
@@ -80,11 +107,19 @@ final class ImportReview
         }
         $buffer->insert($lines);
 
+        $seenSkus = [];
         foreach ($buffer->batches('sku') as $batch) {
+            foreach ($batch['keys'] as $k) {
+                $seenSkus[$k] = true;
+            }
             $products = $this->reviewProducts($business, $batch['lines'], $batch['keys'], $options, $addError);
+            $createdProductsCount += count($products);
             if ($errorCount === 0 && $saveProducts !== null) {
                 $saveProducts($products);
             }
+        }
+        if ($errorCount === 0 && $saveProducts !== null && $resolver !== null) {
+            $resolver->persistAliases($business);
         }
 
         $newSales = $newLines = $duplicateSales = $duplicateLines = $repeatedRows = 0;
@@ -142,6 +177,15 @@ final class ImportReview
         return [
             'rows' => $rowCount, 'new_sales' => $newSales, 'new_lines' => $newLines,
             'duplicate_sales' => $duplicateSales, 'duplicate_lines' => $duplicateLines, 'repeated_rows' => $repeatedRows,
+            'skipped_summary_rows' => $skippedSummaryRows,
+            'products_identified' => count($seenSkus),
+            'products_created' => $createdProductsCount,
+            'generated_identifiers' => $resolver?->stats() ?? [
+                'generated_sale_ids' => 0, 'generated_line_ids' => 0, 'generated_skus' => 0, 'matched_existing_skus' => 0,
+            ],
+            'total_net_revenue' => $totalNetRevenue->toScale(2, RoundingMode::HalfUp)->__toString(),
+            'date_min' => $minDate,
+            'date_max' => $maxDate,
             'error_count' => $errorCount, 'errors' => $errors, 'sample' => array_values($sample),
         ];
     }
@@ -149,7 +193,7 @@ final class ImportReview
     /** @param list<string> $cells
      * @return Line
      */
-    private function normalize(array $cells, ImportOptions $options, string $currency): array
+    private function normalize(array $cells, ImportOptions $options, string $currency, ?IdentifierResolver $resolver): array
     {
         $get = function (string $field) use ($cells, $options): string {
             $column = $options->columns[$field] ?? null;
@@ -157,77 +201,124 @@ final class ImportReview
             return $column === null ? '' : ($cells[$column] ?? '');
         };
 
-        foreach (['sale_id', 'line_id', 'sku'] as $field) {
-            if ($field === 'line_id' && $options->oneLinePerSale) {
-                continue;
-            }
-            if (! preg_match(ImportOptions::IDENTIFIER, $get($field))) {
-                throw new InvalidArgumentException(ImportOptions::FIELDS[$field].' must contain 1 to 64 letters, digits or supported punctuation.');
-            }
-        }
-
-        $rawDate = $get('sale_date');
-        $format = $options->dateFormat;
-        $parsed = DateTimeImmutable::createFromFormat('!'.$format, $rawDate);
-        if ($parsed === false || DateTimeImmutable::getLastErrors() !== false
-            || $parsed->format('Y-m-d') < '1000-01-01') {
-            throw new InvalidArgumentException('The sale date does not match the selected date format or is invalid.');
-        }
-        $date = $parsed->format('Y-m-d');
-        if ($options->coverageStart !== null && $options->coverageEnd !== null
-            && ($date < $options->coverageStart || $date > $options->coverageEnd)) {
-            throw new InvalidArgumentException('The sale date is outside the confirmed coverage interval.');
-        }
-        if (($options->columns['currency'] ?? null) !== null && strtoupper($get('currency')) !== $currency) {
-            throw new InvalidArgumentException('The row currency must match the business base currency.');
-        }
-
-        $quantity = $this->decimal($get('quantity'), 'Quantity', 6, 3, $options->decimalMark);
-        $price = $this->decimal($get('unit_price'), 'Unit price', 5, 4, $options->decimalMark);
-        $discount = $this->decimal($get('line_discount') === '' ? '0' : $get('line_discount'), 'Line discount', 11, 4, $options->decimalMark);
-        $cost = $get('unit_cost') === '' ? null : $this->decimal($get('unit_cost'), 'Unit cost', 5, 4, $options->decimalMark);
-        $unitsScaled = (int) str_replace('.', '', $quantity);
-        $priceScaled = (int) str_replace('.', '', $price);
-        $discountScaled = (int) str_replace('.', '', $discount) * 1000;
-
-        if ($unitsScaled === 0) {
-            throw new InvalidArgumentException('Quantity must be greater than zero.');
-        }
-        if ($discountScaled > $unitsScaled * $priceScaled) {
-            throw new InvalidArgumentException('Line discount cannot exceed quantity × unit price.');
-        }
-
         $name = preg_replace('/\s+/u', ' ', $get('product_name')) ?? '';
         $category = preg_replace('/\s+/u', ' ', $get('category')) ?? '';
         if (mb_strlen($name) > 120 || mb_strlen($category) > 120) {
             throw new InvalidArgumentException('Product and category names may contain up to 120 characters.');
         }
 
+        // Date parsing (strict legacy when smartNormalize is false; flexible multi-format when true)
+        $rawDate = $get('sale_date');
+        if ($options->smartNormalize || $options->dateFormat === 'auto') {
+            $date = ValueNormalizer::parseDate($rawDate, $options->dateFormat, true);
+        } else {
+            $format = $options->dateFormat;
+            $parsed = DateTimeImmutable::createFromFormat('!'.$format, $rawDate);
+            if ($parsed === false || DateTimeImmutable::getLastErrors() !== false
+                || $parsed->format('Y-m-d') < '1000-01-01') {
+                throw new InvalidArgumentException('The sale date does not match the selected date format or is invalid.');
+            }
+            $date = $parsed->format('Y-m-d');
+        }
+        if ($options->coverageStart !== null && $options->coverageEnd !== null
+            && ($date < $options->coverageStart || $date > $options->coverageEnd)) {
+            throw new InvalidArgumentException('The sale date is outside the confirmed coverage interval.');
+        }
+
+        // Currency check (recognizes currency symbols in smartNormalize mode)
+        if (($options->columns['currency'] ?? null) !== null && $get('currency') !== '') {
+            $rowCurrency = $options->smartNormalize
+                ? (ValueNormalizer::normalizeCurrencyCode($get('currency')) ?? strtoupper($get('currency')))
+                : strtoupper($get('currency'));
+            if ($rowCurrency !== $currency) {
+                throw new InvalidArgumentException('The row currency must match the business base currency.');
+            }
+        } elseif (($options->columns['currency'] ?? null) !== null && ! $options->smartNormalize) {
+            if (strtoupper($get('currency')) !== $currency) {
+                throw new InvalidArgumentException('The row currency must match the business base currency.');
+            }
+        }
+
+        // Numeric normalization (supports currency prefixes/suffixes, derived unit_price, & % discounts when enabled)
+        $stripCurrency = $options->smartNormalize;
+        $quantity = ValueNormalizer::parseDecimal($get('quantity'), 'Quantity', 6, 3, $options->decimalMark, false);
+        if (BigDecimal::of($quantity)->isZero()) {
+            throw new InvalidArgumentException('Quantity must be greater than zero.');
+        }
+
+        $rawPrice = $get('unit_price');
+        $rawRevenue = $get('revenue');
+        $rawDiscount = $get('line_discount');
+        $rawDiscountPct = $get('discount_percent');
+
+        if ($rawPrice !== '') {
+            $price = ValueNormalizer::parseDecimal($rawPrice, 'Unit price', 5, 4, $options->decimalMark, $stripCurrency);
+        } elseif ($options->smartNormalize && $rawRevenue !== '') {
+            $grossAmount = ValueNormalizer::parseDecimal($rawRevenue, 'Line revenue', 11, 4, $options->decimalMark, true);
+            $price = ValueNormalizer::deriveUnitPrice($grossAmount, $quantity);
+            // Validate derived price fits within schema precision
+            ValueNormalizer::parseDecimal($price, 'Unit price', 5, 4, '.', false);
+        } else {
+            throw new InvalidArgumentException('Unit price is missing on this row.');
+        }
+
+        if ($rawDiscountPct !== '' && ($options->discountMode === 'percent' || $options->smartNormalize)) {
+            $percent = ValueNormalizer::parsePercent($rawDiscountPct, $options->decimalMark);
+            $discount = ValueNormalizer::derivePercentDiscount($quantity, $price, $percent);
+        } elseif ($rawDiscount !== '' && str_ends_with(trim($rawDiscount), '%') && $options->smartNormalize) {
+            $percent = ValueNormalizer::parsePercent($rawDiscount, $options->decimalMark);
+            $discount = ValueNormalizer::derivePercentDiscount($quantity, $price, $percent);
+        } else {
+            $discount = ValueNormalizer::parseDecimal($rawDiscount === '' ? '0' : $rawDiscount, 'Line discount', 11, 4, $options->decimalMark, $stripCurrency);
+        }
+
+        $cost = $get('unit_cost') === ''
+            ? null
+            : ValueNormalizer::parseDecimal($get('unit_cost'), 'Unit cost', 5, 4, $options->decimalMark, $stripCurrency);
+
+        $grossDecimal = BigDecimal::of($quantity)->multipliedBy(BigDecimal::of($price));
+        if (BigDecimal::of($discount)->isGreaterThan($grossDecimal)) {
+            throw new InvalidArgumentException('Line discount cannot exceed quantity × unit price.');
+        }
+
+        // Resolve SKU (existing, supplied, or deterministic internal SKU)
+        $suppliedSku = $get('sku');
+        if ($suppliedSku !== '' && preg_match(ImportOptions::IDENTIFIER, $suppliedSku) === 1) {
+            $sku = $resolver !== null ? $resolver->resolveSku($suppliedSku, $name) : strtoupper($suppliedSku);
+        } elseif ($options->autoGenerateSkus && $resolver !== null) {
+            $sku = $resolver->resolveSku('', $name);
+        } else {
+            throw new InvalidArgumentException(ImportOptions::FIELDS['sku'].' must contain 1 to 64 letters, digits or supported punctuation.');
+        }
+
+        // Resolve Sale ID (supplied or deterministic synthetic ID)
+        $suppliedSaleId = $get('sale_id');
+        if ($suppliedSaleId !== '' && preg_match(ImportOptions::IDENTIFIER, $suppliedSaleId) === 1) {
+            $saleId = strtoupper($suppliedSaleId);
+        } elseif ($options->autoGenerateIds && $resolver !== null) {
+            $saleId = $resolver->syntheticSaleId($options->source, $date, $sku, $quantity, $price, $discount);
+        } else {
+            throw new InvalidArgumentException(ImportOptions::FIELDS['sale_id'].' must contain 1 to 64 letters, digits or supported punctuation.');
+        }
+
+        // Resolve Line ID (supplied, oneLinePerSale, or deterministic sequential Line ID)
+        $suppliedLineId = $get('line_id');
+        if ($options->oneLinePerSale) {
+            $lineId = '1';
+        } elseif ($suppliedLineId !== '' && preg_match(ImportOptions::IDENTIFIER, $suppliedLineId) === 1) {
+            $lineId = strtoupper($suppliedLineId);
+        } elseif ($options->autoGenerateIds && $resolver !== null) {
+            $lineId = $resolver->syntheticLineId($saleId);
+        } else {
+            throw new InvalidArgumentException(ImportOptions::FIELDS['line_id'].' must contain 1 to 64 letters, digits or supported punctuation.');
+        }
+
         return [
-            'sale_id' => strtoupper($get('sale_id')), 'line_id' => $options->oneLinePerSale ? '1' : strtoupper($get('line_id')),
-            'sale_date' => $date, 'sku' => strtoupper($get('sku')), 'quantity' => $quantity,
+            'sale_id' => $saleId, 'line_id' => $lineId,
+            'sale_date' => $date, 'sku' => $sku, 'quantity' => $quantity,
             'unit_price' => $price, 'line_discount' => $discount, 'unit_cost' => $cost,
             'product_name' => $name, 'category' => $category,
         ];
-    }
-
-    private function decimal(string $value, string $label, int $wholeDigits, int $scale, string $mark): string
-    {
-        $group = $mark === '.' ? ',' : '.';
-        if (str_contains($value, $group)) {
-            $separator = preg_quote($group, '/');
-            $fraction = preg_quote($mark, '/');
-            if (preg_match('/\A[0-9]{1,3}(?:'.$separator.'[0-9]{3})+(?:'.$fraction.'[0-9]+)?\z/', $value) !== 1) {
-                throw new InvalidArgumentException("$label has invalid number separators for the selected decimal mark.");
-            }
-            $value = str_replace($group, '', $value);
-        }
-        $value = str_replace($mark, '.', $value);
-        if (! preg_match('/\A([0-9]{1,'.$wholeDigits.'})(?:\.([0-9]{1,'.$scale.'}))?\z/', $value, $m)) {
-            throw new InvalidArgumentException("$label must be a non-negative decimal with at most $wholeDigits whole digits and $scale decimal places.");
-        }
-
-        return (string) (int) $m[1].'.'.str_pad($m[2] ?? '', $scale, '0');
     }
 
     /**
@@ -305,14 +396,14 @@ final class ImportReview
                 if ($group['canonical'][$lineId] === $canonical) {
                     $repeated++;
                 } else {
-                    $addError($row, 'The same sale and line ID appear with different values.');
+                    $addError($row, 'This sale repeats a line ID with different values.');
                 }
 
                 continue;
             }
 
-            $group['canonical'][$lineId] = $canonical;
             $group['lines'][$row] = $line;
+            $group['canonical'][$lineId] = $canonical;
             $groups[$id] = $group;
         }
 

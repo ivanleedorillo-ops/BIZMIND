@@ -21,7 +21,6 @@ type Step = {
     frames: readonly Pose[];
     prop?: Prop;
     active?: boolean;
-    sound?: 'sip';
 };
 export type ActionFrame = {
     pose: Pose;
@@ -29,7 +28,6 @@ export type ActionFrame = {
     prop?: Prop;
     equipment: boolean;
     beat: number;
-    sound?: 'sip';
 };
 
 const sequences = {
@@ -64,7 +62,6 @@ const sequences = {
             stage: 'action',
             frames: ['cup', 'sip', 'sip', 'cup'],
             prop: 'cup',
-            sound: 'sip',
         },
         {
             until: 4400,
@@ -154,7 +151,6 @@ const sequences = {
             frames: ['sit-reach', 'sit-sip', 'sit-nod'],
             active: true,
             prop: 'glass',
-            sound: 'sip',
         },
         {
             until: 5300,
@@ -182,7 +178,6 @@ const sequences = {
             stage: 'action',
             frames: ['cup', 'sip', 'sip', 'cup'],
             prop: 'glass',
-            sound: 'sip',
         },
         {
             until: 3400,
@@ -316,13 +311,11 @@ export function officeAction(input: ActionInput): ActionFrame {
         stage: ActionStage,
         equipment = false,
         prop?: Prop,
-        sound?: 'sip',
     ): ActionFrame => ({
         pose,
         stage,
         equipment,
         prop,
-        sound,
         beat: Math.floor(elapsed / 150),
     });
 
@@ -363,7 +356,17 @@ export function officeAction(input: ActionInput): ActionFrame {
             const isPresenter = (input.presentingRole ?? 'A04') === role;
             return result(
                 isPresenter
-                    ? at(['present', 'sit-talk', 'sit-tilt', 'sit-page'], beat)
+                    ? at(
+                          [
+                              'sit-talk',
+                              'sit-raise-start',
+                              'sit-present',
+                              'sit-point',
+                              'sit-raise-start',
+                              'sit-page',
+                          ],
+                          beat,
+                      )
                     : at(['listen', 'sit-nod', 'write', 'sit-read'], beat),
                 'action',
                 true,
@@ -445,7 +448,6 @@ export function officeAction(input: ActionInput): ActionFrame {
             beat.stage,
             beat.active,
             beat.prop,
-            beat.sound,
         );
     }
     if ((active === 'coffee' || active === 'eat') && input.social)
@@ -513,15 +515,30 @@ export function officeAction(input: ActionInput): ActionFrame {
     }
     if (active === 'board') {
         const pose = at(
-            ['look', 'reach', 'write', 'point', 'look'],
-            Math.floor(elapsed / 470),
+            [
+                'look',
+                'raise-start',
+                'point',
+                'present',
+                'reach',
+                'raise-start',
+                'look',
+            ],
+            Math.floor(elapsed / 420),
         );
         return result(
             pose,
             'action',
             true,
-            pose === 'write' || pose === 'reach' ? 'pen' : undefined,
+            pose === 'reach' ? 'pen' : undefined,
         );
+    }
+    if (active === 'celebrate') {
+        const pose = at(
+            ['raise-start', 'wave', 'raise-start', 'laugh', 'idle'],
+            Math.floor(elapsed / 380),
+        );
+        return result(pose, 'action', false);
     }
     if (active === 'tv') {
         const pose = at(
@@ -531,7 +548,7 @@ export function officeAction(input: ActionInput): ActionFrame {
         return result(pose, 'action', true);
     }
     if (active === 'rest' && supplies.cup && elapsed % 4100 > 2800)
-        return result('sit-sip', 'action', false, 'cup', 'sip');
+        return result('sit-sip', 'action', false, 'cup');
     if (active === 'rest' && !input.social)
         return result(
             at(

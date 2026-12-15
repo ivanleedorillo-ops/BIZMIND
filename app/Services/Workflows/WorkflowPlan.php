@@ -45,11 +45,21 @@ final class WorkflowPlan
         }
 
         $checks = [];
+        $recordedDays = (int) ($quality['recorded_days'] ?? $quality['confirmed_days']);
         if ($missingDays > 0) {
-            $checks[] = "$missingDays days in this reporting window have unconfirmed sales coverage. Compare the full export with your register or order ledger and document any missing dates.";
+            if ($recordedDays > 0 && $quality['confirmed_days'] === 0) {
+                $checks[] = "Recorded sales exist on {$recordedDays} of {$quality['days']} days, but reporting completeness is unconfirmed ({$missingDays} unconfirmed days). Confirm completeness on the import or Sales Overview to unlock official growth and confirmed forecasts.";
+            } else {
+                $checks[] = "{$missingDays} days in this reporting window have unconfirmed sales coverage (recorded: {$recordedDays} of {$quality['days']} days). Compare the full export with your register or order ledger and document any missing or zero-sale dates.";
+            }
         }
         if ($missingCosts > 0) {
-            $checks[] = "$missingCosts sales lines are missing unit costs. Retrieve dated costs before making a margin, discount, or purchasing decision.";
+            $checks[] = "{$missingCosts} sales lines are missing unit costs. Retrieve dated costs before making a margin, discount, or purchasing decision.";
+        }
+        foreach ((array) ($quality['warnings'] ?? []) as $warning) {
+            if (is_string($warning) && $warning !== '') {
+                $checks[] = $warning;
+            }
         }
 
         return [

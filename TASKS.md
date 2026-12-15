@@ -1,5 +1,50 @@
 # BIZMIND tasks
 
+## Data coverage intelligence, revenue growth correction & adaptive sales analytics — V1.2 (15 December 2026)
+
+- [x] Trace and document the DailyMart 1-year Smart Auto Import root cause (`coverage_start`/`coverage_end` null on smart commit, missing recorded vs. confirmed tracking, no provisional growth mode, and `sales_summaries` disconnected from analytics/forecasting/workflows).
+- [x] Add additive, backward-compatible migration `2026_12_15_001400_add_coverage_intelligence_to_data_imports` and build centralized `DataCoverageIntelligence` service with reporting frequency detection, multi-state coverage assessment (recorded, confirmed, confirmed zero-sales, inferred, missing, partial, conflicting), and auditable retroactive confirmation (`businesses.imports.coverage`) with `data_revision` increment.
+- [x] Upgrade `SalesAnalytics` (`VERSION = 2`), `SalesTotals`, `SalesCoverage`, `SalesWindow` (`quarter`), `AnalyticsSnapshots`, `DatasetClassifier`, and `SalesAnalyticsController` for unified detailed + summary (`sales_summaries`) analytics with anti-double-counting overlap detection and deterministic `BigDecimal` revenue growth (`confirmed`, `provisional`, `new_revenue`, `no_change`, `unavailable`).
+- [x] Add adaptive monthly summary forecasting (`monthly-summary-v1`, 4 models including linear trend, 6+ months required, 3-month horizon) and daily-summary recorded forecasting in `RevenueForecasts`, `ForecastController`, and `forecasts.tsx` while preserving weekly 3-model forecasts.
+- [x] Synchronize coverage intelligence, provisional growth, dataset type/frequency, and summary-dataset support across all 5 subagents (`Workflows`, `WorkflowEvidence`, `WorkflowPlan`, `WorkflowController`, `report.tsx`, `workspace.tsx`, `headquarters.tsx`).
+- [x] Upgrade Sales Overview (`analytics.tsx`) with dual Recorded/Confirmed coverage bars, inline retroactive completeness confirmation, Provisional/Confirmed growth badges, Quick range presets (`7D`–`All data`), and `Quarter` grouping, plus Mira's Reporting completeness confirmation card in `imports/show.tsx`.
+- [x] Verify with Pint, 145 Laravel tests (2,638 assertions including `DataCoverageAndAnalyticsTest`), `vp check`, `tsc --noEmit`, 30 Vitest tests, 29 `office-life` tests, `vp build`, and Headless Chrome E2E QA (`0` console errors, `0` exceptions, `0` failed requests).
+
+## Headquarters display and lounge overlap fixes (15 December 2026)
+
+- [x] Move the Business Planning Display to `[6,8..9]`, align its footprint and interaction points, and clear the conference door swing. Move the affected conversation pair one row south.
+- [x] Align the lounge sofa seat anchors and sit/stand offsets to the cushion geometry. Sort each cushion base and backrest section independently.
+- [x] Pass all 29 office tests, including the doorway regression and 15-minute collision simulation. Verify display selection and activity overlays in all three wall modes and both lounge seats through sit/stand in headless Chrome.
+- [x] Pass TypeScript, targeted frontend checks and the production build.
+- No remaining issues found in the targeted checks.
+
+## Intelligent universal CSV ingestion & automated AI data processing
+
+- [x] Add non-destructive additive migration `2026_12_15_001300_add_intelligent_csv_ingestion_tables` (`import_profiles`, `product_name_aliases`, `sales_summaries`, and `data_imports` ingestion columns) plus models (`ImportProfile`, `SalesSummary`, `ProductNameAlias`) and `BusinessLifecycle` tenant purge coverage.
+- [x] Enhance `CsvFile` for preamble detection, multi-line delimiter detection, trailing delimiters, empty rows, repeated headers, and summary/total row detection; create `ValueNormalizer`, `CsvFileInspector`, and `DatasetClassifier` (Types A–G).
+- [x] Build `MiraSemanticMapper` hybrid engine (reusable tenant-scoped `ImportProfile` lookup → deterministic English/Filipino + type-profile mapping with anti-confusion guards → optional sanitized Gemini/OpenAI semantic fallback with strict validation and graceful 429/401/malformed degradation).
+- [x] Build `IdentifierResolver` (deterministic `SYN-...` Sale IDs, sequential `L1/L2` Line IDs, consistent `BIZ-SKU-...` internal SKUs preserving distinct product variants), `DataQualityAssessor` (deterministic 0–100 score + capabilities/limitations), and `SummaryDatasetImporter` (Types C–F into `sales_summaries` with overlap warnings).
+- [x] Upgrade `ImportOptions`, `ImportReview`, `SalesImports`, `SalesImportController`, and `routes/businesses.php` for Smart Auto Import, auto-analysis trigger, formula-injection-safe rejected-rows CSV downloads, and 100% preserved manual import compatibility.
+- [x] Redesign `imports/index.tsx` & `imports/show.tsx` (Smart Auto Import, Mira summary card, inline clarifications, audit table, Advanced Manual Mapping) and wire living HQ floor-drop Smart Auto Import & Mira live status sync (`workspace.tsx`, `headquarters.tsx`, `WorkflowController.php`).
+- [x] Verify with Pint, 138 Laravel tests (`2,317` assertions including `IntelligentCsvIngestionTest`), `vp check`, `tsc --noEmit`, 30 Vitest tests, 28 `office-life` tests, `vp build`, and Headless Chrome Smart CSV E2E QA.
+
+## Collision detection, character avoidance, and isometric depth overhaul
+
+- [x] Audit and fix multi-tile isometric depth traps (`coffee` per-tile `[18..19, 6]`, `garden` per-tile `drawGardenBedPart` `[1..3, 15]`, `pool`/`opsMonitor`/`screen` center-plane `1.85`, and rogue high-depth shadows removed from multi-part fixtures in `office-art.ts` and `office-interior-art.ts`).
+- [x] Re-align Reception and Employee Lounge 3-seater sofa cushion anchors (`office-map.ts`), split `bench` into `'base'`/`'back'` layers, refine sofa base/back planes (`-0.25`/`+0.26`), and add smooth seated depth transitions for sofas and benches (`office-scene.ts`).
+- [x] Add rear-facing `behind` prop depth awareness in `propGrip()` (`office-characters.ts`, `office-scene.ts`) so held cups, plates, and books render between the character and kitchen counters/desks instead of on top of their back.
+- [x] Upgrade `OfficeLife` (`office-life.ts`, `office-map.ts`) with strict `canStepBetween` + anti-overlap step guards, general `yieldToPeer` doorway/aisle local avoidance, bounded retry path recovery (`blockedCount`), clean `immediate` resets, and `debugState()` telemetry.
+- [x] Extend `validateOffice()` (`office-validation.ts`) with anchor/obstacle/wall/multi-tile depth rules and enhance dev-only `OfficeDebug` (`office-debug.ts`) with live agent footprints, depth readouts, seat posture, and blocked counters.
+- [x] Verify with `vp check`, `tsc --noEmit`, 30 Vitest tests, 28 `office-life` tests (including isometric depth invariants and a 15-minute / 9,000-tick accelerated simulation), `vp build`, Pint, 129 Laravel SQLite tests, refreshed `public/images/office-preview.webp`, and Headless Chrome visual QA across Kitchen, Lounge, Garden, Recreation, and full HQ.
+
+## Advanced character arm animations, background music, and Conference Room redesign
+
+- [x] Reconstruct 5-agent arm & hand animations with articulated 2-segment shoulder → elbow → wrist kinematics, far/near torso layering, smooth transition poses (`raise-start`, `sit-raise-start`, `sit-present`, `sit-point`, `sit-wave`), seated conference presentation, and accurate prop grips (`office-characters.ts`, `office-actions.ts`, `office-animation.ts`).
+- [x] Compose original seamless-looping BIZMIND background music (`scripts/generate-bizmind-music.mjs` → `public/audio/bizmind-office-theme.ogg` + `.mp3`), replace legacy procedural SFX/ambient audio with singleton `OfficeMusic` (`office-audio.ts`), and simplify Office Settings to Environmental effects, Day and night cycle, and Background Music enable + volume (`office.tsx`, `office-scene.ts`).
+- [x] Remove the 4 Conference Room north-wall blue glass panels (`glassEdges`) and render 4 walnut-framed pixel-art wall paintings (`Calm Mountain Dawn`, `Botanical Forest Diptych`, `Minimalist Mid-Century Abstract`) aligned to isometric wall perspective and Cutaway/Auto/Full wall modes (`office-map.ts`, `office-walls.ts`).
+- [x] Merge the separate Conference Room planning board and presentation screen into one unified 2-tile **Business Planning Display** at `[5, 7..8]` (analytics chart + 3-column strategic planning board) with preserved `meeting` and `board` interactions and refreshed `public/images/office-preview.webp` (`office-map.ts`, `office-displays.ts`, `office-interior-art.ts`, `office-responses.ts`, `office-scene.ts`).
+- [x] Verify with `vp check`, `tsc --noEmit`, 30 Vitest tests, 26 `office-life` tests, `vp build`, Pint, 129 Laravel SQLite tests (2,185 assertions), HTTP 200 audio asset checks, and headless Chrome visual/functional QA across Cutaway/Full walls, Office Settings persistence, and 5-agent Conference Room interactions.
+
 ## Office-themed UI/UX redesign, code-rendered pixel workforce, actual HQ preview, and sofa reconstruction
 
 - [x] Export shared Canvas 2D character renderer (`drawCharacter`, `drawPortrait`, `wardrobe`) from `office-characters.ts` and build reusable `PixelWorkforceGroup` and `PixelAgentPortrait` components (`pixel-workforce.tsx`) with crisp integer pixel scaling and optional subtle idle blinking/breathing (disabled on auth pages and reduced motion).

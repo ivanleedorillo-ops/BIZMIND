@@ -34,11 +34,13 @@ type Forecast = {
     horizon: number;
     source: string | null;
     data: {
+        granularity?: 'week' | 'month';
         reason:
             | 'no_sources'
             | 'cutoff_unconfirmed'
             | 'short_history'
             | 'recorded_history_short'
+            | 'monthly_history_short'
             | null;
         eligible_weeks: number;
         required_weeks: number;
@@ -46,7 +48,11 @@ type Forecast = {
         model: string | null;
         model_label: string | null;
         range_blocks: number;
-        history: (Week & { confirmed_days: number; revenue: string | null })[];
+        history: (Week & {
+            days?: number;
+            confirmed_days: number;
+            revenue: string | null;
+        })[];
         projection: (Week & {
             value: string;
             lower: string | null;
@@ -87,11 +93,13 @@ type Props = {
 const panel = 'space-y-4 pixel-panel p-4 md:p-5';
 const reasons = {
     no_sources:
-        'Import sales with confirmed coverage to start building a weekly history.',
+        'Import sales with confirmed coverage to start building a forecast history.',
     cutoff_unconfirmed:
         'The week ending on the selected Sunday has unconfirmed coverage. Review the source coverage or choose an earlier Sunday.',
     recorded_history_short:
         'The source needs 16 consecutive complete calendar weeks with recorded sales for this estimate.',
+    monthly_history_short:
+        'Monthly summary datasets need at least 6 consecutive calendar months with recorded revenue for a monthly forecast.',
     short_history:
         'A gap or the start of your coverage limits the consecutive history available through this Sunday.',
 };
@@ -227,6 +235,9 @@ function ForecastFilters({
 function Projection({ forecast }: { forecast: Forecast }) {
     const { data, currency } = forecast;
     const recorded = forecast.basis === 'recorded';
+    const isMonthly = data.granularity === 'month';
+    const unitPlural = isMonthly ? 'months' : 'weeks';
+    const unitSingular = isMonthly ? 'Month' : 'Week';
     const hasRange = data.projection.some((week) => week.lower !== null);
     const points = useMemo(
         () => [
@@ -261,14 +272,19 @@ function Projection({ forecast }: { forecast: Forecast }) {
             <dl className="grid gap-3 sm:grid-cols-3">
                 <div className="pixel-panel space-y-1 p-4">
                     <dt className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                        <span>Four-week projected total</span>
+                        <span>
+                            {isMonthly
+                                ? `${data.projection.length}-month projected total`
+                                : 'Four-week projected total'}
+                        </span>
                         <TrendingUp aria-hidden="true" className="size-4" />
                     </dt>
                     <dd className="text-2xl font-semibold tabular-nums">
                         {money(projectedTotal.toFixed(2), currency)}
                     </dd>
                     <dd className="text-xs text-muted-foreground">
-                        Sum of next {data.projection.length} projected weeks
+                        Sum of next {data.projection.length} projected{' '}
+                        {unitPlural}
                     </dd>
                 </div>
                 <div className="pixel-panel space-y-1 p-4">
@@ -291,7 +307,7 @@ function Projection({ forecast }: { forecast: Forecast }) {
                         <CalendarRange aria-hidden="true" className="size-4" />
                     </dt>
                     <dd className="text-2xl font-semibold tabular-nums">
-                        {data.eligible_weeks} weeks
+                        {data.eligible_weeks} {unitPlural}
                     </dd>
                     <dd className="text-xs text-muted-foreground">
                         {recorded
@@ -306,13 +322,15 @@ function Projection({ forecast }: { forecast: Forecast }) {
                         id="forecast-projection"
                         className="text-lg font-semibold"
                     >
-                        Four-week projection
+                        {isMonthly
+                            ? `${data.projection.length}-month projection`
+                            : 'Four-week projection'}
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                         {data.model_label} · {data.eligible_weeks} consecutive{' '}
                         {recorded
-                            ? 'weeks with recorded sales'
-                            : 'confirmed weeks'}
+                            ? `${unitPlural} with recorded sales`
+                            : `confirmed ${unitPlural}`}
                     </p>
                 </div>
                 <ForecastChart
@@ -356,7 +374,7 @@ function Projection({ forecast }: { forecast: Forecast }) {
                         </caption>
                         <thead className="bg-muted/60">
                             <tr>
-                                <th scope="col">Week</th>
+                                <th scope="col">{unitSingular}</th>
                                 <th scope="col" className="text-right">
                                     Forecast
                                 </th>
@@ -424,6 +442,8 @@ function Projection({ forecast }: { forecast: Forecast }) {
 
 function Accuracy({ forecast }: { forecast: Forecast }) {
     const { currency, data } = forecast;
+    const isMonthly = data.granularity === 'month';
+    const unitPlural = isMonthly ? 'months' : 'weeks';
     return (
         <section aria-labelledby="forecast-accuracy" className={panel}>
             <div>
@@ -431,13 +451,14 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                     Forecast accuracy
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Each model was fit on {data.training_weeks} earlier weeks
-                    and evaluated on the last four weeks of{' '}
+                    Each model was fit on {data.training_weeks} earlier{' '}
+                    {unitPlural} and evaluated on the last {data.holdout.length}{' '}
+                    {unitPlural} of{' '}
                     {forecast.basis === 'recorded'
                         ? 'recorded sales'
                         : 'confirmed sales'}{' '}
                     together. The model with the lowest mean absolute error was
-                    then refit on all {data.eligible_weeks} weeks.
+                    then refit on all {data.eligible_weeks} {unitPlural}.
                 </p>
             </div>
             <div className="overflow-x-auto rounded-md border">
@@ -573,6 +594,8 @@ export default function RevenueForecastPage(props: Props) {
         props;
     const { data } = forecast;
     const recorded = forecast.basis === 'recorded';
+    const isMonthly = data.granularity === 'month';
+    const unitPlural = isMonthly ? 'months' : 'weeks';
     const progressPct =
         data.required_weeks > 0
             ? Math.min(
@@ -653,7 +676,7 @@ export default function RevenueForecastPage(props: Props) {
                             Insufficient history
                         </h2>
                         <StatusBadge
-                            label={`${data.eligible_weeks} / ${data.required_weeks} weeks`}
+                            label={`${data.eligible_weeks} / ${data.required_weeks} ${unitPlural}`}
                             tone="warning"
                         />
                     </div>
@@ -662,8 +685,8 @@ export default function RevenueForecastPage(props: Props) {
                             {data.eligible_weeks} of {data.required_weeks}{' '}
                             required consecutive{' '}
                             {recorded
-                                ? 'weeks with recorded sales.'
-                                : 'confirmed weeks.'}
+                                ? `${unitPlural} with recorded sales.`
+                                : `confirmed ${unitPlural}.`}
                         </p>
                         <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-muted">
                             <div
@@ -794,7 +817,8 @@ export default function RevenueForecastPage(props: Props) {
                                         {week.to}
                                     </th>
                                     <td className="text-right tabular-nums">
-                                        {week.confirmed_days} of 7
+                                        {week.confirmed_days} of{' '}
+                                        {week.days ?? 7}
                                     </td>
                                     <td className="text-right whitespace-nowrap tabular-nums">
                                         {money(week.revenue, forecast.currency)}

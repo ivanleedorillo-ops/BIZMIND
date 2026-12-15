@@ -44,7 +44,10 @@ class ForecastController extends Controller
             throw ValidationException::withMessages(['through' => 'Choose a Sunday at the end of a completed week.']);
         }
         $recordedSource = $source ?? (count($sources) === 1 ? $sources[0] : null);
-        if ($basis === 'recorded') {
+        $monthlyOnly = $this->analytics->isMonthlySummaryOnly($business, $source);
+        if ($monthlyOnly && $basis !== 'confirmed') {
+            $forecast = $this->forecasts->loadMonthlySummary($business, $source, $sources);
+        } elseif ($basis === 'recorded') {
             if ($recordedSource === null) {
                 throw ValidationException::withMessages(['source' => 'Choose one sales source for a recorded-sales estimate.']);
             }
@@ -86,19 +89,21 @@ class ForecastController extends Controller
         if ($forecast->status === ForecastStatus::InsufficientHistory && ($snapshot->source_system !== null || count($sources) === 1)) {
             $source = $snapshot->source_system;
             $revision = $snapshot->data_revision;
-            $sales = $this->analytics->committedSales($business, $source, $revision);
-            $bounds = $sales->selectRaw('MIN(business_date) AS first_sale, MAX(business_date) AS last_sale')->first();
+            $range = $this->analytics->availableDateRange($business, $source, $revision);
             $confirmed = $this->analytics->committedImports($business, $source, $revision)
                 ->whereNotNull('coverage_start')->whereNotNull('coverage_end')->max('coverage_end');
             $coverage = [
-                'firstSale' => $bounds?->first_sale,
-                'lastSale' => $bounds?->last_sale,
+                'firstSale' => $range['min'],
+                'lastSale' => $range['max'],
                 'confirmedThrough' => $confirmed,
                 'suggestedSunday' => $source !== null ? ($suggested[$source] ?? null) : ($suggested[''] ?? null),
             ];
         }
 
-        $recorded = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC;
+        $monthlyConfirmed = $forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC
+            && (bool) ($forecast->forecast_and_evaluation['confirmed_complete'] ?? false);
+        $recorded = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+            || ($forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC && ! $monthlyConfirmed);
         $filters = ['source' => $snapshot->source_system, 'basis' => 'recorded'];
         $recordedUrl = $snapshot->source_system !== null || count($sources) === 1
             ? ($office ? OfficeLinks::panel($business, 'forecast', $filters)

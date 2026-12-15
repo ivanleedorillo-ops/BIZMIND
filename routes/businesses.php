@@ -58,10 +58,12 @@ Route::middleware(['auth', 'verified'])->scopeBindings()->group(function () {
         Route::get('imports/template', [SalesImportController::class, 'template'])->name('imports.template');
         Route::get('imports/sample', [SalesImportController::class, 'sample'])->name('imports.sample');
         Route::get('imports/{import}', [SalesImportController::class, 'show'])->name('imports.show');
+        Route::get('imports/{import}/rejected', [SalesImportController::class, 'rejected'])->name('imports.rejected');
         Route::middleware('throttle:30,1')->group(function () {
             Route::post('imports', [SalesImportController::class, 'store'])->name('imports.store');
             Route::post('imports/{import}/preview', [SalesImportController::class, 'preview'])->name('imports.preview');
             Route::post('imports/{import}/commit', [SalesImportController::class, 'commit'])->name('imports.commit');
+            Route::post('imports/{import}/coverage', [SalesImportController::class, 'confirmCoverage'])->name('imports.coverage');
         });
     });
 });

@@ -22,6 +22,8 @@ import {
     operations,
     opsMonitor,
     plants,
+    presentationDepth,
+    presentationFace,
     project,
     roomAt,
     rooms,
@@ -29,6 +31,8 @@ import {
     rows,
     sameTile,
     seats,
+    sofaCushions,
+    sofaDepth,
     stations,
     viewHeight,
     viewWidth,
@@ -43,7 +47,7 @@ import {
     drawConferenceTable,
     drawDesk,
     drawFixture,
-    drawGardenBed,
+    drawGardenBedPart,
     drawGardenFoliage,
     drawPlant,
     drawSofa,
@@ -344,18 +348,26 @@ export function drawFurniture(
         const span = fixture.span ?? 1;
         const depth = fixture.depth ?? 1;
         const layer = span + depth - 0.17;
-        const g = add(fixture.tile, layer);
-        tile(
-            g,
-            c + 0.11,
-            r + 0.13,
-            span - 0.17,
-            depth - 0.25,
-            0,
-            0x473a36,
-            0.22,
-        );
+        const multiPart =
+            fixture.kind === 'sofa' ||
+            fixture.kind === 'bench' ||
+            fixture.kind === 'garden' ||
+            (fixture.kind === 'coffee' && span > 1);
+        const g = multiPart ? undefined : add(fixture.tile, layer);
+        if (g) {
+            tile(
+                g,
+                c + 0.11,
+                r + 0.13,
+                span - 0.17,
+                depth - 0.25,
+                0,
+                0x473a36,
+                0.22,
+            );
+        }
         if (
+            g &&
             fixture.room === 'data' &&
             (fixture.kind === 'shelf' ||
                 fixture.kind === 'cabinet' ||
@@ -366,29 +378,34 @@ export function drawFurniture(
                 fixture.kind,
             );
         } else if (fixture.kind === 'garden') {
-            drawGardenBed(g);
-            for (const [index, [x, y]] of gardenBed.roots.entries()) {
-                const leaves = add(
-                    [x, y],
-                    gardenBed.span - index * 0.95 - 0.119,
-                );
-                drawGardenFoliage(leaves, index);
+            for (let i = 0; i < gardenBed.span; i++) {
+                drawGardenBedPart(add([c + i, r], 1.83), i);
+                const leaves = add([c + i, r], 1.88);
+                drawGardenFoliage(leaves, i);
                 gardenFoliage.push(leaves);
+            }
+        } else if (fixture.kind === 'coffee' && span > 1) {
+            for (let i = 0; i < span; i++) {
+                const seg = add([c + i, r], 1.83);
+                tile(seg, c + i + 0.04, r + 0.12, 0.92, 0.76, 0, 0x473a36, 0.2);
+                drawFixture(seg, 'coffee', c + i, r, 1, 1);
             }
         } else if (fixture.kind === 'sofa') {
             const vertical = depth > 1;
-            const seat0: Tile = vertical
-                ? [c + 0.38, r + 0.52]
-                : [c + 0.52, r + 0.38];
-            const seat1: Tile = vertical
-                ? [c + 0.38, r + 1.52]
-                : [c + 1.52, r + 0.38];
-            // Unified 3-seater modern office sofa with exact per-cushion depth planes
-            drawSofa(add(seat0, -0.12), c, r, vertical, 'base-left');
-            drawSofa(add(seat0, 0.08), c, r, vertical, 'base-mid');
-            drawSofa(add(seat1, -0.12), c, r, vertical, 'base-right');
-            drawSofa(add(seat0, 0.22), c, r, vertical, 'back-left');
-            drawSofa(add(seat1, 0.22), c, r, vertical, 'back-right');
+            for (const layer of ['base', 'back'] as const)
+                for (const index of sofaCushions.keys())
+                    drawSofa(
+                        scene.add
+                            .graphics()
+                            .setDepth(
+                                sofaDepth(fixture.tile, vertical, index, layer),
+                            ),
+                        c,
+                        r,
+                        vertical,
+                        index,
+                        layer,
+                    );
         } else if (fixture.kind === 'bench') {
             const count = Math.max(span, depth);
             for (let i = 0; i < count; i++) {
@@ -399,25 +416,52 @@ export function drawFurniture(
                         ? [partC + 0.24, partR + 0.5]
                         : [partC + 0.5, partR + 0.23];
                 drawBenchPart(
-                    add(anchor, -0.04),
+                    add(anchor, -0.18),
                     partC,
                     partR,
                     i === 0,
                     i === count - 1,
+                    'base',
+                );
+                drawBenchPart(
+                    add(anchor, 0.22),
+                    partC,
+                    partR,
+                    i === 0,
+                    i === count - 1,
+                    'back',
                 );
             }
-        } else {
+        } else if (g) {
             if (fixture.kind === 'shelf')
                 g.setDepth(groundDepth(bookcaseAt(fixture.tile).ground));
             else if (fixture.kind === 'table')
                 // Center-plane table depth keeps near-side dining & lounge chairs cleanly in front
                 g.setDepth(groundDepth(fixture.tile, span > 1 ? 1.85 : 1.5));
+            else if (fixture.kind === 'pool' || fixture.kind === 'opsMonitor')
+                // Center-plane depth sorts cleanly against all surrounding walkways & stands
+                g.setDepth(groundDepth(fixture.tile, 1.85));
+            else if (fixture.kind === 'screen')
+                g.setDepth(groundDepth(fixture.tile, presentationDepth));
             drawFixture(g, fixture.kind, c, r, span, depth);
         }
-        const p = project(c + span / 2, r + depth / 2, 13);
+        const screen = fixture.kind === 'screen';
+        const p = screen
+            ? project(c + presentationFace, r + depth / 2, 31)
+            : project(c + span / 2, r + depth / 2, 13);
         scene.add
-            .zone(p.x, p.y, 31 + (span + depth - 1) * 26, 37)
-            .setDepth(groundDepth(fixture.tile, layer + 0.01))
+            .zone(
+                p.x,
+                p.y,
+                screen ? 59 : 31 + (span + depth - 1) * 26,
+                screen ? 54 : 37,
+            )
+            .setDepth(
+                groundDepth(
+                    fixture.tile,
+                    (screen ? presentationDepth : layer) + 0.01,
+                ),
+            )
             .setInteractive({ useHandCursor: true })
             .on('pointerup', (pointer: Phaser.Input.Pointer) => {
                 if (pointer.getDistance() < 8)

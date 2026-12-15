@@ -63,6 +63,21 @@ type Content =
               | ComponentProps<typeof SaleDetail>;
       };
 
+export type MiraImportState = {
+    id: number;
+    name: string;
+    status: string;
+    stage: string | null;
+    completenessStatus?: string | null;
+    datasetLabel: string;
+    qualityLabel: string | null;
+    needsClarification: boolean;
+    needsCoverageConfirmation?: boolean;
+    recordedStart?: string | null;
+    recordedEnd?: string | null;
+    importUrl?: string | null;
+};
+
 export type Workspace = Content & {
     links: Record<Panel, string>;
     guide: {
@@ -71,6 +86,7 @@ export type Workspace = Content & {
         latestRevision: number;
         draftUrl: string | null;
     };
+    miraImport?: MiraImportState | null;
     officeUrl: string;
     uploadUrl: string | null;
     uploadMaxKilobytes: number;
@@ -108,6 +124,7 @@ export function useOfficeUpload(
     url: string | null,
     maxKilobytes: number,
     onSuccess?: () => void,
+    options?: { smartMode?: boolean; autoAnalyze?: boolean },
 ) {
     const { errors } = usePage().props;
     const [uploading, setUploading] = useState(false);
@@ -133,7 +150,11 @@ export function useOfficeUpload(
         setUploading(true);
         router.post(
             url,
-            { file },
+            {
+                file,
+                smart_mode: options?.smartMode ?? true,
+                auto_analyze: options?.autoAnalyze ?? false,
+            },
             {
                 preserveState: true,
                 preserveScroll: true,

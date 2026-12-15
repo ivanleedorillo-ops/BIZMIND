@@ -23,6 +23,7 @@ import {
     receptionSign,
     roomAt,
 } from './office-map';
+import { sofaCushions, sofaSeatTop } from './office-map';
 import type { FixtureKind, Seating, Tile } from './office-map';
 
 const oak: Palette = [0xcba779, 0x8e6650, 0xaf815c];
@@ -454,23 +455,13 @@ export function drawConferenceTable(g: Graphics, [c, r]: Tile) {
     }
 }
 
-export type SofaSlot =
-    | 'all'
-    | 'base-left'
-    | 'base-mid'
-    | 'base-right'
-    | 'back-left'
-    | 'back-right';
-
-// Reconstructed unified 3-seater modern office sofa with 4 tapered walnut legs,
-// continuous plinth & deck, 3 equal inset seat cushions, 3 aligned back cushions,
-// and full-height anchored armrests (zero floating cube props or disjointed halves).
 export function drawSofa(
     g: Graphics,
     c: number,
     r: number,
     vertical: boolean,
-    slot: SofaSlot = 'all',
+    index: number,
+    layer: 'base' | 'back',
 ) {
     const room = roomAt([c, r]);
     const terracotta = room === 'lounge';
@@ -499,94 +490,57 @@ export function drawSofa(
         else tile(g, c + u, r + v, width, length, 0, 0x2f2823, 0.24);
     };
 
-    const draw = (target: Exclude<SofaSlot, 'all'>) =>
-        slot === 'all' || slot === target;
+    const { start, end, cushion, width } = sofaCushions[index];
+    const span = end - start;
+    const first = index === 0;
+    const last = index === sofaCushions.length - 1;
+    const arm = (u: number) => {
+        part(u, 0.11, 0.14, 0.77, 5.4, 10.2, fabric);
+        part(u + 0.01, 0.13, 0.12, 0.71, 15.3, 1.5, cushionTop);
+    };
 
-    if (draw('base-left')) {
-        shadow(0.06, 0.12, 0.68, 0.78);
-        // Far tapered walnut legs
-        part(0.1, 0.17, 0.075, 0.075, 0, 3.8, walnut);
-        part(0.1, 0.77, 0.075, 0.075, 0, 3.8, walnut);
-        // Continuous walnut plinth & upholstered lower deck (left section)
-        part(0.05, 0.12, 0.69, 0.76, 3.5, 2.1, walnut);
-        part(0.04, 0.1, 0.7, 0.78, 5.4, 3.6, fabric);
-        // Far structural armrest anchored seamlessly from the plinth up
-        part(0.04, 0.11, 0.14, 0.77, 5.4, 10.2, fabric);
-        part(0.05, 0.13, 0.12, 0.71, 15.3, 1.5, cushionTop);
-        // Seat cushion #1 (slightly inset, crisp seam edge)
-        part(0.19, 0.12, 0.52, 0.55, 8.9, 3.9, cushionTop);
-    }
-
-    if (draw('base-mid')) {
-        shadow(0.72, 0.12, 0.56, 0.78);
-        part(0.72, 0.12, 0.56, 0.76, 3.5, 2.1, walnut);
-        part(0.72, 0.1, 0.56, 0.78, 5.4, 3.6, fabric);
-        // Seat cushion #2 (center equal-width cushion)
-        part(0.735, 0.12, 0.53, 0.55, 8.9, 3.9, cushionTop);
-    }
-
-    if (draw('base-right')) {
-        shadow(1.26, 0.12, 0.68, 0.78);
-        // Near tapered walnut legs
-        part(1.825, 0.17, 0.075, 0.075, 0, 3.8, walnut);
-        part(1.825, 0.77, 0.075, 0.075, 0, 3.8, walnut);
-        part(1.26, 0.12, 0.69, 0.76, 3.5, 2.1, walnut);
-        part(1.26, 0.1, 0.7, 0.78, 5.4, 3.6, fabric);
-        // Seat cushion #3 (near equal-width cushion)
-        part(1.29, 0.12, 0.52, 0.55, 8.9, 3.9, cushionTop);
-        // Subtle front deck welt accent
+    if (layer === 'base') {
+        shadow(start, 0.12, span, 0.78);
+        if (first || last) {
+            const leg = first ? 0.1 : 1.825;
+            part(leg, 0.17, 0.075, 0.075, 0, 3.8, walnut);
+            part(leg, 0.77, 0.075, 0.075, 0, 3.8, walnut);
+        }
+        part(start, 0.12, span, 0.76, 3.5, 2.1, walnut);
+        part(start, 0.1, span, 0.78, 5.4, 3.6, fabric);
+        if (first) arm(start);
+        part(cushion, 0.12, width, 0.55, 8.9, sofaSeatTop - 8.9, cushionTop);
         const seatFront = front(
             vertical ? 'column' : 'row',
             (vertical ? c : r) + 0.1,
             vertical ? r : c,
         );
-        trim(g, seatFront, 8.8, welt, 0.18, 1.82);
-    }
-
-    if (draw('back-left')) {
-        // Unified rear backrest frame (left + center section)
-        part(0.04, 0.73, 1.24, 0.17, 5.4, 16.2, fabric);
-        // Back cushion #1 & #2 aligned directly above seat cushions #1 & #2
-        part(0.19, 0.61, 0.52, 0.14, 12.2, 8.2, cushionTop);
-        part(0.735, 0.61, 0.53, 0.14, 12.2, 8.2, cushionTop);
-    }
-
-    if (draw('back-right')) {
-        // Unified rear backrest frame (right section, overlaps internal seam cleanly)
-        part(1.26, 0.73, 0.7, 0.17, 5.4, 16.2, fabric);
-        // Back cushion #3 aligned directly above seat cushion #3
-        part(1.29, 0.61, 0.52, 0.14, 12.2, 8.2, cushionTop);
-        // Near structural armrest anchored cleanly from the plinth up
-        part(1.82, 0.11, 0.14, 0.77, 5.4, 10.2, fabric);
-        part(1.83, 0.13, 0.12, 0.71, 15.3, 1.5, cushionTop);
-        // Clean horizontal upholstery trim along the outer rear shell
+        trim(
+            g,
+            seatFront,
+            8.8,
+            welt,
+            Math.max(0.18, start),
+            Math.min(1.82, end),
+        );
+    } else {
+        part(cushion, 0.61, width, 0.14, 12.2, 8.2, cushionTop);
+        part(start, 0.73, span, 0.17, 5.4, 16.2, fabric);
+        if (last) arm(end - 0.14);
         const rearFace = front(
             vertical ? 'column' : 'row',
             (vertical ? c : r) + 0.902,
             vertical ? r : c,
         );
-        trim(g, rearFace, 20.6, cushionTop[0], 0.08, 1.92);
-        trim(g, rearFace, 13.0, welt, 0.08, 1.92);
-    }
-}
-
-export function drawSofaPart(
-    g: Graphics,
-    c: number,
-    r: number,
-    start: boolean,
-    end: boolean,
-    layer: 'all' | 'base' | 'back' = 'all',
-) {
-    const vertical = roomAt([c, r]) === 'lounge';
-    if (start && end) {
-        drawSofa(g, c, r, vertical, 'all');
-        return;
-    }
-    if (layer === 'back') {
-        drawSofa(g, c, r, vertical, start ? 'back-left' : 'back-right');
-    } else {
-        drawSofa(g, c, r, vertical, start ? 'base-left' : 'base-right');
+        trim(
+            g,
+            rearFace,
+            20.6,
+            cushionTop[0],
+            Math.max(0.08, start),
+            Math.min(1.92, end),
+        );
+        trim(g, rearFace, 13, welt, Math.max(0.08, start), Math.min(1.92, end));
     }
 }
 
@@ -596,17 +550,23 @@ export function drawBenchPart(
     r: number,
     first: boolean,
     last: boolean,
+    layer: 'all' | 'base' | 'back' = 'all',
 ) {
     const start = first ? 0.055 : 0;
     const span = 1 - start - (last ? 0.055 : 0);
     const leg = first ? 0.218 : 0.687;
-    for (const x of [0.149, 0.716])
-        box(g, c + x, r + leg, 0.079, 0.091, 0, 10, graphite);
-    for (const x of [0.16, 0.302, 0.444, 0.586])
-        box(g, c + x, r + start, 0.109, span, 10, 2, oak);
-    for (const z of [15, 21])
-        box(g, c + 0.731, r + start, 0.084, span, z, 3, oak);
-    box(g, c + 0.748, r + leg, 0.079, 0.091, 10, 13, graphite);
+    if (layer === 'all' || layer === 'base') {
+        tile(g, c + 0.12, r + start, 0.72, span, 0, 0x473a36, 0.2);
+        for (const x of [0.149, 0.716])
+            box(g, c + x, r + leg, 0.079, 0.091, 0, 10, graphite);
+        for (const x of [0.16, 0.302, 0.444, 0.586])
+            box(g, c + x, r + start, 0.109, span, 10, 2, oak);
+    }
+    if (layer === 'all' || layer === 'back') {
+        for (const z of [15, 21])
+            box(g, c + 0.731, r + start, 0.084, span, z, 3, oak);
+        box(g, c + 0.748, r + leg, 0.079, 0.091, 10, 13, graphite);
+    }
 }
 
 function table(g: Graphics, c: number, r: number, span: number) {
@@ -762,6 +722,44 @@ function gamesTable(g: Graphics, c: number, r: number, kind: 'chess' | 'pool') {
     }
 }
 
+export function drawGardenBedPart(g: Graphics, index: number) {
+    const [baseC, r] = gardenBed.tile;
+    const span = gardenBed.span;
+    const first = index === 0;
+    const last = index === span - 1;
+    const c = baseC + index;
+    const left = first ? 0.055 : 0;
+    const width = 1 - left - (last ? 0.055 : 0);
+    const soilLeft = first ? 0.13 : 0;
+    const soilWidth = 1 - soilLeft - (last ? 0.13 : 0);
+    const z = gardenBed.soilHeight;
+    tile(g, c + left, r + 0.14, width, 0.74, 0, 0x473a36, 0.2);
+    box(g, c + left, r + 0.145, width, 0.72, 0, z, walnut);
+    tile(g, c + soilLeft, r + 0.23, soilWidth, 0.54, z, 0x51483b);
+    box(g, c + left, r + 0.145, width, 0.081, z, 2, oak);
+    if (first) box(g, c + 0.054, r + 0.225, 0.08, 0.544, z, 2, oak);
+    const root = gardenBed.roots[index];
+    if (root) {
+        const [x, y, height] = root;
+        const base = project(x, y, height);
+        g.fillStyle(0x392e27, 0.55).fillEllipse(base.x, base.y + 1, 16, 7);
+        for (let mark = 0; mark < 4; mark++) {
+            const soil = project(x - 0.21 + mark * 0.124, y + 0.13, z + 0.1);
+            g.fillStyle(mark % 2 ? 0x9d8565 : 0xae9870).fillRect(
+                soil.x,
+                soil.y,
+                2,
+                1,
+            );
+        }
+    }
+    box(g, c + left, r + 0.771, width, 0.094, z, 2, oak);
+    if (last) box(g, c + 1 - 0.134, r + 0.226, 0.079, 0.546, z, 2, oak);
+    const section = front('row', r + 0.867, c);
+    trim(g, section, 5, 0xa37b58, left + 0.01, left + width - 0.01);
+    trim(g, section, 2, 0x745a46, left + 0.01, left + width - 0.01);
+}
+
 export function drawGardenBed(g: Graphics) {
     const [c, r] = gardenBed.tile;
     const span = gardenBed.span;
@@ -904,7 +902,7 @@ export function drawFixture(
         case 'board':
         case 'tv':
         case 'console':
-            drawDisplay(g, [c, r], kind);
+            drawDisplay(g, [c, r], kind, Math.max(span, depth));
             break;
         case 'arcade':
             arcade(g, c, r);
@@ -937,15 +935,9 @@ export function drawFixture(
                 );
             break;
         case 'sofa': {
-            const count = Math.max(span, depth);
-            for (let i = 0; i < count; i++)
-                drawSofaPart(
-                    g,
-                    c + (span > 1 ? i : 0),
-                    r + (depth > 1 ? i : 0),
-                    i === 0,
-                    i === count - 1,
-                );
+            for (const layer of ['base', 'back'] as const)
+                for (const index of sofaCushions.keys())
+                    drawSofa(g, c, r, depth > 1, index, layer);
             break;
         }
     }

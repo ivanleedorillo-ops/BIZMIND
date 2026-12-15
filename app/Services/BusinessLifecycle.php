@@ -18,8 +18,9 @@ final class BusinessLifecycle
     // Keep the existing restrictive foreign keys. Remove tenant records in dependency order.
     private const TENANT_TABLES = [
         'api_usage_logs', 'ai_workflow_events', 'strategic_plans', 'ai_tasks', 'ai_workflows',
-        'forecasts', 'analytics_results', 'transaction_items', 'transactions', 'data_quality_reports',
-        'sales_import_review_rows', 'data_imports', 'products', 'categories', 'business_invitations', 'audit_logs', 'business_members',
+        'forecasts', 'analytics_results', 'sales_summaries', 'transaction_items', 'transactions', 'data_quality_reports',
+        'sales_import_review_rows', 'data_imports', 'import_profiles', 'product_name_aliases', 'products', 'categories',
+        'business_invitations', 'audit_logs', 'business_members',
     ];
 
     public function __construct(private WorkflowBudget $budget, private BusinessUploadPurge $uploads) {}

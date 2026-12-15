@@ -16,6 +16,7 @@ import type {
 import {
     activitySpots,
     adjacentFloor,
+    canStepBetween,
     extraSocialSpot,
     findPath,
     fixtureKey,
@@ -74,6 +75,7 @@ type Agent = {
     path: Tile[];
     move: Step | null;
     retry: number;
+    blockedCount: number;
     agenda: Agenda;
     needs: Needs;
     recent: Partial<Record<ActivityName, number>>;
@@ -203,6 +205,7 @@ export class OfficeLife {
         path: [],
         move: null,
         retry: 0,
+        blockedCount: 0,
         agenda: { phase: 'available', until: 480 + index * 280 },
         needs: { ...personalities[station.role].initial },
         recent: {},
@@ -299,6 +302,11 @@ export class OfficeLife {
                 if (immediate) {
                     agent.tile = destination;
                     agent.move = null;
+                    agent.path = [];
+                    agent.retry = 0;
+                    agent.blockedCount = 0;
+                    agent.seat = null;
+                    agent.posture = 0;
                 }
                 if (!agent.move && sameTile(agent.tile, destination))
                     agent.face = attending
@@ -439,6 +447,25 @@ export class OfficeLife {
     *navigation() {
         for (const { station, tile, goal, path } of this.agents)
             yield { role: station.role, tile, goal, path };
+    }
+
+    *debugState() {
+        for (const agent of this.agents) {
+            yield {
+                role: agent.station.role,
+                tile: agent.tile,
+                next: agent.move?.tile ?? null,
+                goal: agent.goal,
+                path: agent.path,
+                seat: agent.seat,
+                posture: agent.posture,
+                blockedCount: agent.blockedCount,
+                phase: agent.agenda.phase,
+                activity: hasPlan(agent.agenda)
+                    ? agent.agenda.plan.activity
+                    : null,
+            };
+        }
     }
 
     private updatePosture(agent: Agent, elapsed: number) {
@@ -1227,6 +1254,7 @@ export class OfficeLife {
         agent.goal = target;
         agent.path = [];
         agent.retry = 0;
+        agent.blockedCount = 0;
     }
 
     private move(agent: Agent) {
@@ -1238,17 +1266,47 @@ export class OfficeLife {
         )
             return;
         const occupied = this.occupied(agent);
-        if (!agent.path[0] || occupied.has(tileKey(agent.path[0]))) {
+        if (
+            !agent.path[0] ||
+            occupied.has(tileKey(agent.path[0])) ||
+            !canStepBetween(agent.tile, agent.path[0])
+        ) {
             agent.path = findPath(agent.tile, agent.goal, occupied);
         }
         const next = agent.path[0];
-        if (!next) {
-            if (this.yieldAtDoor(agent, occupied)) return;
+        if (!next || !canStepBetween(agent.tile, next)) {
+            if (this.yieldToPeer(agent, occupied)) {
+                agent.blockedCount = 0;
+                return;
+            }
+            agent.blockedCount++;
             agent.retry = 330;
-            if (agent.agenda.phase === 'business')
+            if (agent.agenda.phase === 'business') {
                 this.clearWorkRoute(agent, occupied);
+            } else if (
+                agent.agenda.phase === 'travel' &&
+                agent.blockedCount >= 6
+            ) {
+                // Bounded retry recovery: cleanly release unreachable/contested target
+                agent.blockedCount = 0;
+                this.interrupt(agent);
+            }
             return;
         }
+        // Final anti-overlap guard: ensure no peer occupies or is stepping onto `next`
+        if (
+            this.agents.some(
+                (other) =>
+                    other !== agent &&
+                    (sameTile(other.tile, next) ||
+                        (other.move && sameTile(other.move.tile, next))),
+            )
+        ) {
+            agent.path = [];
+            agent.retry = 160;
+            return;
+        }
+        agent.blockedCount = 0;
         agent.face = next;
         const wall = wallBetween(agent.tile, next);
         if (wall?.door) {
@@ -1261,17 +1319,12 @@ export class OfficeLife {
         agent.move = { tile: next, elapsed: 0 };
     }
 
-    private yieldAtDoor(agent: Agent, occupied: ReadonlySet<string>) {
-        if (
-            !adjacentFloor(agent.tile).some(
-                (tile) => wallBetween(agent.tile, tile)?.door,
-            )
-        )
-            return false;
+    private yieldToPeer(agent: Agent, occupied: ReadonlySet<string>) {
         const [next] = findPath(agent.tile, agent.goal);
-        if (!next || !wallBetween(agent.tile, next)?.door) return false;
+        if (!next) return false;
         const peer = this.agents.find(
-            (entry) => !entry.move && sameTile(entry.tile, next),
+            (entry) =>
+                entry !== agent && !entry.move && sameTile(entry.tile, next),
         );
         if (
             !peer ||
@@ -1279,10 +1332,13 @@ export class OfficeLife {
                 peer.agenda.phase !== 'business')
         )
             return false;
+        const isDoor = Boolean(wallBetween(agent.tile, next)?.door);
         const [opposite, exit] = findPath(peer.tile, peer.goal);
-        if (!opposite || !sameTile(opposite, agent.tile)) return false;
+        const headOn = Boolean(opposite && sameTile(opposite, agent.tile));
+        // Yield at door thresholds or head-on narrow aisle encounters
+        if (!isDoor && !headOn) return false;
         // Step aside without changing the desk or activity reservation. The
-        // other agent can then clear the threshold before we retry our route.
+        // other agent can then clear the threshold/aisle before we retry.
         const landing = adjacentFloor(agent.tile).find(
             (tile) =>
                 !sameTile(tile, next) &&

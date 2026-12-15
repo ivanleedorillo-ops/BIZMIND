@@ -10,14 +10,31 @@ final class AnalyticsSnapshots
 {
     public function __construct(private SalesAnalytics $analytics) {}
 
-    public function defaultWindow(Business $business, string $group, ?string $source): SalesWindow
+    public function defaultWindow(Business $business, ?string $group, ?string $source): SalesWindow
     {
         $latestSale = $this->analytics->committedSales($business, $source)->max('business_date');
+        $latestSummary = $this->analytics->committedSummaries($business, $source)->max('period_end');
         $latestCoverage = $this->analytics->committedImports($business, $source)->max('coverage_end');
-        $to = max((string) $latestSale, (string) $latestCoverage) ?: CarbonImmutable::today($business->timezone)->toDateString();
+        $to = max((string) $latestSale, (string) $latestSummary, (string) $latestCoverage)
+            ?: CarbonImmutable::today($business->timezone)->toDateString();
+
+        if ($this->analytics->isMonthlySummaryOnly($business, $source)) {
+            $resolvedGroup = $group ?? 'month';
+            $range = $this->analytics->availableDateRange($business, $source);
+            $toDate = CarbonImmutable::parse($to, 'UTC');
+            $twelveMonthsBack = $toDate->startOfMonth()->subMonths(11)->toDateString();
+            $from = max(SalesWindow::FIRST_DATE, $range['min'] !== null ? max($range['min'], $twelveMonthsBack) : $toDate->startOfMonth()->toDateString());
+            if ($from > $to) {
+                $from = $toDate->startOfMonth()->toDateString();
+            }
+
+            return new SalesWindow($from, $to, $resolvedGroup, $source);
+        }
+
+        $resolvedGroup = $group ?? 'day';
         $from = max(SalesWindow::FIRST_DATE, SalesWindow::date(SalesWindow::dayNumber($to) - 29)->toDateString());
 
-        return new SalesWindow($from, $to, $group, $source);
+        return new SalesWindow($from, $to, $resolvedGroup, $source);
     }
 
     /** @param list<string> $availableSources */

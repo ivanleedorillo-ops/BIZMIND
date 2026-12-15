@@ -63,6 +63,7 @@ final readonly class CsvFile
             'encoding' => $encoding,
             'skip_rows' => (int) ($options['skip_rows'] ?? 0),
             'has_header' => (bool) ($options['has_header'] ?? true),
+            'trailing_delimiter' => false,
         ];
         $records = self::records($path, $encoding);
         self::skip($records, $layout['skip_rows']);
@@ -74,11 +75,43 @@ final readonly class CsvFile
             $layout['skip_rows']++;
             $records->next();
             $layout['delimiter'] = $options['delimiter'] ?? $hint[1];
-        } elseif ($records->valid() && ! isset($options['delimiter'])) {
-            $layout['delimiter'] = self::detectDelimiter($records->current());
+        } else {
+            // Auto-detect introductory title/notes lines before the actual header row
+            // when the caller did not specify skip_rows explicitly.
+            $explicitSkip = isset($options['skip_rows']) && (int) $options['skip_rows'] > 0;
+            $explicitDelimiter = isset($options['delimiter']);
+            if ($records->valid() && ! $explicitSkip && $layout['has_header']) {
+                $buffered = [];
+                $probeCount = 0;
+                while ($records->valid() && $probeCount < 10) {
+                    $buffered[] = $records->current();
+                    $records->next();
+                    $probeCount++;
+                }
+                $detectedDelimiter = $explicitDelimiter
+                    ? $layout['delimiter']
+                    : self::detectDelimiterAcross($buffered);
+                $headerOffset = self::detectHeaderOffset($buffered, $detectedDelimiter);
+                $layout['delimiter'] = $detectedDelimiter;
+                $layout['skip_rows'] += $headerOffset;
+                $records = self::records($path, $encoding);
+                self::skip($records, $layout['skip_rows']);
+            } elseif ($records->valid() && ! $explicitDelimiter) {
+                $layout['delimiter'] = self::detectDelimiter($records->current());
+            }
         }
 
         $first = $records->valid() ? self::cells($records->current(), $layout['delimiter']) : null;
+        if ($first !== null && count($first) > 1 && end($first) === '') {
+            $trimmed = $first;
+            while (count($trimmed) > 1 && end($trimmed) === '') {
+                array_pop($trimmed);
+            }
+            if (count($trimmed) < count($first)) {
+                $first = $trimmed;
+                $layout['trailing_delimiter'] = true;
+            }
+        }
         $headers = $layout['has_header'] || $first === null ? $first : array_map(
             static fn (int $index) => 'Column '.($index + 1),
             array_keys($first),
@@ -98,15 +131,138 @@ final readonly class CsvFile
     {
         $records = self::records($this->path, $this->layout['encoding']);
         self::skip($records, $this->layout['skip_rows'] + (int) $this->layout['has_header']);
+        $expected = count($this->headers);
         while ($records->valid()) {
             $row = $records->key();
             $record = $records->current();
             if (trim($record) !== '') {
                 $cells = self::cells($record, $this->layout['delimiter']);
-                yield $row => $cells !== null && count($cells) === count($this->headers) ? $cells : null;
+                if ($cells !== null) {
+                    // Skip rows consisting exclusively of empty cells / delimiters (e.g. ",,,")
+                    if (array_filter($cells, static fn (string $v) => $v !== '') === []) {
+                        $records->next();
+
+                        continue;
+                    }
+                    // Trim trailing empty cells caused by trailing delimiter
+                    while (count($cells) > $expected && end($cells) === '') {
+                        array_pop($cells);
+                    }
+                }
+                yield $row => $cells !== null && count($cells) === $expected ? $cells : null;
             }
             $records->next();
         }
+    }
+
+    /** @param list<string> $cells */
+    public static function isSummaryRow(array $cells): bool
+    {
+        $nonEmpty = array_values(array_filter($cells, static fn (string $v) => $v !== ''));
+        if ($nonEmpty === []) {
+            return false;
+        }
+        $first = mb_strtolower(trim($nonEmpty[0]));
+
+        return preg_match('/\A(?:grand\s+total|sub\s*-?\s*total|overall\s+total|total(?:\s+sales|\s+revenue|\s+amount)?|summary|kabuuan)\s*:?\z/u', $first) === 1;
+    }
+
+    /**
+     * @param  list<string>  $cells
+     * @param  list<string>  $headers
+     */
+    public static function isRepeatedHeader(array $cells, array $headers): bool
+    {
+        if (count($cells) !== count($headers) || $headers === []) {
+            return false;
+        }
+        $matches = 0;
+        foreach ($headers as $index => $header) {
+            if (mb_strtolower(trim($cells[$index])) === mb_strtolower(trim($header))) {
+                $matches++;
+            }
+        }
+
+        return $matches >= max(2, (int) ceil(count($headers) * 0.8));
+    }
+
+    /** @param list<string> $sample */
+    private static function detectDelimiterAcross(array $sample): string
+    {
+        $best = ',';
+        $bestScore = -1;
+        foreach (self::DELIMITERS as $delimiter) {
+            $widths = [];
+            foreach ($sample as $line) {
+                if (trim($line) === '') {
+                    continue;
+                }
+                $parsed = self::cells($line, $delimiter);
+                if ($parsed !== null) {
+                    while (count($parsed) > 1 && end($parsed) === '') {
+                        array_pop($parsed);
+                    }
+                    if (count($parsed) >= 2) {
+                        $widths[] = count($parsed);
+                    }
+                }
+            }
+            if ($widths === []) {
+                continue;
+            }
+            $freq = array_count_values($widths);
+            arsort($freq);
+            $modeWidth = (int) array_key_first($freq);
+            $consistency = $freq[$modeWidth];
+            $score = $consistency * 100 + $modeWidth;
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $delimiter;
+            }
+        }
+
+        return $best;
+    }
+
+    /** @param list<string> $sample */
+    private static function detectHeaderOffset(array $sample, string $delimiter): int
+    {
+        if (count($sample) < 2) {
+            return 0;
+        }
+        $widths = [];
+        foreach ($sample as $index => $line) {
+            if (trim($line) === '') {
+                $widths[$index] = 0;
+
+                continue;
+            }
+            $parsed = self::cells($line, $delimiter);
+            if ($parsed === null) {
+                $widths[$index] = 0;
+
+                continue;
+            }
+            while (count($parsed) > 1 && end($parsed) === '') {
+                array_pop($parsed);
+            }
+            $widths[$index] = count($parsed);
+        }
+        $firstWidth = $widths[0] ?? 0;
+        if ($firstWidth >= 2) {
+            return 0;
+        }
+        $maxWidth = max($widths);
+        if ($maxWidth < 2) {
+            return 0;
+        }
+        foreach ($widths as $index => $width) {
+            if ($width >= 2 && $width === $maxWidth) {
+                return $index;
+            }
+        }
+
+        return 0;
     }
 
     private static function skip(Generator $records, int $count): void

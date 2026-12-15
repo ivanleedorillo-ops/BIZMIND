@@ -124,7 +124,7 @@ export function drawKitchen(
                 0.41,
                 38,
                 6,
-                i === 0 ? brass : steel,
+                (x - c + c) % 2 === 0 ? brass : steel,
             );
             const controls = front('row', r + 0.612, x);
             panel(g, controls, 0.22, 0.39, 40, 43, 0x304744);

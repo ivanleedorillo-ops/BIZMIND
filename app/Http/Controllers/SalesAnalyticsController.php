@@ -33,10 +33,10 @@ class SalesAnalyticsController extends Controller
             'source' => ['nullable', 'string', Rule::in($sources)],
         ]);
 
-        $group = $filters['group'] ?? 'day';
+        $group = $filters['group'] ?? null;
         $source = $request->has('source') ? ($filters['source'] ?? null) : $defaultSource;
         $window = isset($filters['from'], $filters['to'])
-            ? new SalesWindow($filters['from'], $filters['to'], $group, $source)
+            ? new SalesWindow($filters['from'], $filters['to'], $group ?? 'day', $source)
             : $this->snapshots->defaultWindow($business, $group, $source);
 
         return $this->data($business, $this->snapshots->load($business, $window, $sources), $sources, $office);
@@ -72,6 +72,8 @@ class SalesAnalyticsController extends Controller
                 'group' => $snapshot->granularity, 'source' => $snapshot->source_system,
                 'data' => $snapshot->metrics_and_provenance,
             ],
+            'availableRange' => $this->analytics->availableDateRange($business, $snapshot->source_system),
+            'canConfirmCoverage' => Gate::allows('update', $business),
             'availableSources' => $sources,
             'analyticsUrl' => $office ? route('businesses.headquarters', $business) : route('businesses.analytics.index', $business),
             'snapshotUrl' => $office ? OfficeLinks::panel($business, 'analytics', ['snapshot' => $snapshot->id]) : route('businesses.analytics.show', [$business, $snapshot]),

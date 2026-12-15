@@ -35,7 +35,7 @@ const { workflowNotes } =
     await import('../../resources/js/features/headquarters/office-work-notes.ts');
 const { buildStageBeats } =
     await import('../../resources/js/features/headquarters/workflow-stage.ts');
-const { poses } =
+const { poses, propGrip } =
     await import('../../resources/js/features/headquarters/office-characters.ts');
 const { validateOffice } =
     await import('../../resources/js/features/headquarters/office-validation.ts');
@@ -47,6 +47,8 @@ const { dataStudio } =
     await import('../../resources/js/features/headquarters/office-data-layout.ts');
 const {
     activitySpots,
+    blockedKeys,
+    canStepBetween,
     sharedBreaks,
     sharedSpots,
     findPath,
@@ -54,6 +56,7 @@ const {
     stations,
     tileKey,
     connections,
+    doorLeaf,
     entryTile,
     meetingSeats,
     gardenBed,
@@ -62,13 +65,19 @@ const {
     groundDepth,
     loungeSofa,
     loungeTelevision,
+    operationsSofa,
     openings,
     walls,
     wallAlpha,
     wallBetween,
     placementProblems,
     placements,
+    presentationBoard,
+    presentationDepth,
+    presentationScreen,
     seatAt,
+    sofaDepth,
+    sofaSeatTop,
 } = await import('../../resources/js/features/headquarters/office-map.ts');
 
 const idle = {
@@ -212,7 +221,16 @@ void test('reworked plan validates placements, connects the west entrance and re
     );
     assert(solid.length / interior.length >= 0.7);
     const behindConference = interior.find(
-        (wall) => wall.kind === 'glass' && wall.a[0] === 8 && wall.a[1] === 5,
+        (wall) => wall.kind === 'plaster' && wall.a[0] === 8 && wall.a[1] === 5,
+    );
+    assert(
+        behindConference,
+        'conference north gallery wall is solid plaster (no blue glass panes)',
+    );
+    assert.equal(
+        interior.filter((wall) => wall.kind === 'glass').length,
+        0,
+        'no unwanted blue glass panels remain on the conference wall',
     );
     assert.equal(wallAlpha(behindConference, 'auto', 'conference'), 1);
     assert.equal(wallAlpha(behindConference, 'auto', 'lounge'), 0);
@@ -520,7 +538,7 @@ void test('animation poses follow assignments, movement and office activities', 
     assert.equal(choosePose({ ...base, state: 'working' }), 'type');
     assert.equal(
         choosePose({ ...base, role: 'A04', state: 'meeting' }),
-        'present',
+        'sit-present',
     );
     assert.equal(
         choosePose({ ...base, role: 'A02', state: 'meeting' }),
@@ -1216,39 +1234,200 @@ void test('conference table depth, kitchen dining depth, and employee lounge ori
         );
     }
 
-    // Reconstructed 3-seater sofas seat agents cleanly inside the cushion depth plane
-    // (between base-left/right at -0.12 and back-left/right at +0.22) without clipping
-    for (const [approach, expectedBase, expectedBack] of [
-        [
-            [0, 9],
-            groundDepth([0.52, 10.38], -0.12),
-            groundDepth([0.52, 10.38], 0.22),
-        ],
-        [
-            [1, 9],
-            groundDepth([1.52, 10.38], -0.12),
-            groundDepth([1.52, 10.38], 0.22),
-        ],
-        [
-            [10, 14],
-            groundDepth([11.38, 14.52], -0.12),
-            groundDepth([11.38, 14.52], 0.22),
-        ],
-        [
-            [10, 15],
-            groundDepth([11.38, 15.52], -0.12),
-            groundDepth([11.38, 15.52], 0.22),
-        ],
+    for (const [approach, sofa, vertical, cushion] of [
+        [[0, 9], operationsSofa, false, 0],
+        [[1, 9], operationsSofa, false, 2],
+        [[10, 14], loungeSofa, true, 0],
+        [[10, 15], loungeSofa, true, 2],
     ]) {
         const seat = seatAt(approach);
         assert(
             seat && seat.kind === 'sofa',
             `sofa seat exists at ${tileKey(approach)}`,
         );
+        assert.equal(seat.height + 11, sofaSeatTop);
+        const crossSection = vertical ? 0 : 1;
+        const inset = seat.position[crossSection] - sofa[crossSection];
+        assert(inset > 0.12 && inset < 0.61);
+        const base = sofaDepth(sofa, vertical, cushion, 'base');
+        const back = sofaDepth(sofa, vertical, cushion, 'back');
         const seatedDepth = groundDepth(seat.position, 0.11);
         assert(
-            seatedDepth > expectedBase && seatedDepth < expectedBack,
+            seatedDepth > base && seatedDepth < back,
             `sofa seat ${tileKey(approach)} sits cleanly between base and backrest`,
         );
+        if (cushion === 0) assert(back < sofaDepth(sofa, vertical, 1, 'back'));
+        else assert(seatedDepth > sofaDepth(sofa, vertical, 1, 'back'));
     }
+});
+
+void test('conference display footprint, approaches and response leave the doorway clear', () => {
+    const display = placements.find(({ id }) => id.startsWith('object:screen'));
+    const door = walls.find(
+        ({ connection }) =>
+            connection?.room === 'conference' && connection.type === 'door',
+    );
+    assert(display && door);
+    assert.deepEqual(display.tile, presentationScreen);
+    assert.deepEqual(display.collision, [
+        [6, 8],
+        [6, 9],
+    ]);
+    assert(!blockedKeys.has('5,7') && !blockedKeys.has('5,8'));
+    const [left, north, right, south] = display.bounds;
+    for (let step = 0; step <= 12; step++) {
+        const { hinge, tip, roomTile } = doorLeaf(door, step / 12);
+        assert(!blockedKeys.has(tileKey(roomTile)));
+        assert(
+            Math.max(hinge[0], tip[0]) < left ||
+                Math.min(hinge[0], tip[0]) > right ||
+                Math.max(hinge[1], tip[1]) < north ||
+                Math.min(hinge[1], tip[1]) > south,
+        );
+    }
+    const board = activitySpots.board.find(({ face }) =>
+        sameTile(face, presentationBoard),
+    );
+    assert.deepEqual(board?.tile, [7, 9]);
+    assert.equal(display.approaches.length, 2);
+    assert(canStepBetween(door.a, door.b));
+    for (const { tile } of display.approaches) {
+        assert(findPath(entryTile, tile).length);
+        assert(
+            groundDepth(display.ground, 0.02) <
+                groundDepth([tile[0] + 0.5, tile[1] + 0.5], 0.11),
+        );
+    }
+    assert.equal(
+        groundDepth(display.ground),
+        groundDepth(display.tile, presentationDepth),
+    );
+});
+
+void test('isometric depth invariants hold for kitchen coffee, garden, pool, ops monitor, and rear props', () => {
+    // Per-tile coffee station [18,6] and [19,6] at +1.83 stays behind standing agents at [18,7] and [19,7]
+    for (const col of [18, 19]) {
+        const counterDepth = groundDepth([col, 6], 1.83);
+        const cupResponseDepth = groundDepth([col, 6], 1.91);
+        const agentDepth = groundDepth([col + 0.5, 7.5], 0.11);
+        assert(
+            counterDepth < cupResponseDepth && cupResponseDepth < agentDepth,
+            `coffee tile [${col},6] sorts cleanly behind cup response and standing agent`,
+        );
+    }
+    // Per-tile garden bed [1..3, 15] sorts behind south walkers [1..3, 16] and in front of north waterers [1..3, 14]
+    for (const col of [1, 2, 3]) {
+        const northDepth = groundDepth([col + 0.5, 14.5], 0.11);
+        const bedDepth = groundDepth([col, 15], 1.83);
+        const foliageDepth = groundDepth([col, 15], 1.88);
+        const southDepth = groundDepth([col + 0.5, 16.5], 0.11);
+        assert(
+            northDepth < bedDepth &&
+                bedDepth < foliageDepth &&
+                foliageDepth < southDepth,
+            `garden segment [${col},15] sorts cleanly between north and south walkways`,
+        );
+    }
+    // Billiards table [14..15, 15] center-plane depth (+1.85) sorts cleanly against all surrounding tiles
+    const poolDepth = groundDepth([14, 15], 1.85);
+    assert(groundDepth([14.5, 14.5], 0.11) < poolDepth);
+    assert(groundDepth([15.5, 14.5], 0.11) < poolDepth);
+    assert(groundDepth([13.5, 15.5], 0.11) < poolDepth);
+    assert(groundDepth([14.5, 16.5], 0.11) > poolDepth);
+    assert(groundDepth([15.5, 16.5], 0.11) > poolDepth);
+    assert(groundDepth([16.5, 15.5], 0.11) > poolDepth);
+    // Operations monitor [3..4, 6] sorts behind its approach stands.
+    assert(
+        groundDepth([3, 6], 1.85) < groundDepth([3, 6], 1.87) &&
+            groundDepth([3, 6], 1.87) < groundDepth([3.5, 7.5], 0.11),
+    );
+    // Rear-facing held props at kitchen counters / desks render behind back (in front of chest)
+    assert.equal(propGrip('A02', 'back-right', 'cup').behind, true);
+    assert.equal(propGrip('A03', 'back-right', 'carry').behind, true);
+    assert.equal(propGrip('A02', 'right', 'cup').behind, false);
+    assert.equal(propGrip('A02', 'back-right', 'wave').behind, false);
+});
+
+void test('extended 15-minute accelerated simulation maintains zero overlap, zero obstacle penetration, and active movement', () => {
+    const office = setup();
+    office.apply({ ...idle, enabled: true });
+    const completedActivities = new Set();
+    let totalSteps = 0;
+    const prevTiles = new Map();
+
+    // 900 seconds (15 minutes) at 100ms ticks = 9,000 ticks
+    for (let tick = 0; tick < 9000; tick++) {
+        // Trigger a brief mid-run workflow meeting around minute 5, then return to office life
+        if (tick === 3000) {
+            office.apply({
+                ...idle,
+                enabled: true,
+                meeting: true,
+                meetingParticipants: ['A01', 'A02', 'A03', 'A04', 'A05'],
+                agents: {
+                    A01: 'meeting',
+                    A02: 'meeting',
+                    A03: 'meeting',
+                    A04: 'meeting',
+                    A05: 'meeting',
+                },
+            });
+        } else if (tick === 3400) {
+            office.apply({ ...idle, enabled: true });
+        }
+
+        office.step(100);
+        const claimed = new Set();
+        for (const agent of office.debugState()) {
+            const key = tileKey(agent.tile);
+            assert(
+                !blockedKeys.has(key),
+                `tick ${tick}: ${agent.role} stepped inside blocked obstacle ${key}`,
+            );
+            assert(
+                !claimed.has(key),
+                `tick ${tick}: ${agent.role} overlapped another agent at ${key}`,
+            );
+            claimed.add(key);
+
+            if (agent.next) {
+                const nextKey = tileKey(agent.next);
+                assert(
+                    !blockedKeys.has(nextKey),
+                    `tick ${tick}: ${agent.role} moving into blocked obstacle ${nextKey}`,
+                );
+                assert(
+                    canStepBetween(agent.tile, agent.next),
+                    `tick ${tick}: ${agent.role} attempted invalid/diagonal/wall step ${key} -> ${nextKey}`,
+                );
+                assert(
+                    !claimed.has(nextKey),
+                    `tick ${tick}: ${agent.role} claimed occupied next tile ${nextKey}`,
+                );
+                claimed.add(nextKey);
+            }
+
+            const prev = prevTiles.get(agent.role);
+            if (prev && !sameTile(prev, agent.tile)) {
+                assert(
+                    canStepBetween(prev, agent.tile),
+                    `tick ${tick}: ${agent.role} teleported or clipped ${tileKey(prev)} -> ${key}`,
+                );
+                totalSteps++;
+            }
+            prevTiles.set(agent.role, agent.tile);
+            if (agent.activity && agent.phase === 'activity') {
+                completedActivities.add(agent.activity);
+            }
+        }
+    }
+
+    assert(
+        totalSteps >= 120,
+        `expected sustained multi-room navigation across 15 min, got ${totalSteps} steps`,
+    );
+    assert(
+        completedActivities.size >= 5,
+        `expected diverse office activities across 15 min, got ${[...completedActivities].join(', ')}`,
+    );
 });

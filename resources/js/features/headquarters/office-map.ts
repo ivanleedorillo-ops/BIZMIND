@@ -78,7 +78,7 @@ export const rooms = {
     },
     conference: {
         title: 'Conference room',
-        detail: 'Central review table for all five agents, presentation screen and whiteboard.',
+        detail: 'Central review table for all five agents, unified business planning display and framed gallery wall.',
         focus: [8.8, 8.1],
         bounds: [5, 6, 8, 5],
         floor: 0xb1977b,
@@ -225,6 +225,13 @@ export const plants: Tile[] = [
 ];
 export const conference: Tile = [8, 7];
 export const presentationScreen: Tile = [6, 8];
+export const presentationLength = 2;
+export const presentationFace = 0.672;
+export const presentationDepth = presentationFace + presentationLength / 2;
+export const presentationBoard: Tile = [
+    presentationScreen[0],
+    presentationScreen[1] + 1,
+];
 export const opsMonitor: Tile = [3, 6];
 export const kitchenCounterRow = 6;
 export const kitchenDiningTable: Tile = [18, 9];
@@ -247,6 +254,47 @@ export const arrival: readonly Tile[] = [arrivalLanding.threshold[0]];
 export const entryTile = arrival[0];
 
 export const operationsSofa: Tile = [0, 10];
+export const sofaCushions = [
+    { start: 0.04, end: 0.72, cushion: 0.19, width: 0.52 },
+    { start: 0.72, end: 1.28, cushion: 0.735, width: 0.53 },
+    { start: 1.28, end: 1.96, cushion: 1.29, width: 0.52 },
+] as const;
+export const sofaSeatTop = 12.8;
+const sofaSeatInset = 0.24;
+
+function sofaPoint(
+    [c, r]: Tile,
+    vertical: boolean,
+    u: number,
+    v: number,
+): Tile {
+    return vertical ? [c + v, r + u] : [c + u, r + v];
+}
+
+export function sofaDepth(
+    tile: Tile,
+    vertical: boolean,
+    index: number,
+    layer: 'base' | 'back',
+) {
+    const { cushion, width } = sofaCushions[index];
+    return groundDepth(
+        sofaPoint(
+            tile,
+            vertical,
+            cushion + width / 2,
+            layer === 'base' ? 0.16 : 0.78,
+        ),
+    );
+}
+
+function sofaSeatPosition(tile: Tile, vertical: boolean, index: number) {
+    const { cushion, width } = sofaCushions[index];
+    return sofaPoint(tile, vertical, cushion + width / 2, sofaSeatInset);
+}
+
+// The seated atlas puts the top of the legs 11 pixels above the sprite origin.
+const sofaSeatHeight = sofaSeatTop - 11;
 export const operationsSeat = {
     tile: [3, 8] as Tile,
     position: [3.27, 8.52] as Tile,
@@ -283,6 +331,36 @@ export const dataWallArt = {
     ] as const,
     position: [0.01, 1.5, 34] as const,
 };
+export const conferenceWallArt = [
+    {
+        edge: [
+            [8, 5],
+            [8, 6],
+        ] as const,
+        kind: 'mountain' as const,
+    },
+    {
+        edge: [
+            [9, 5],
+            [9, 6],
+        ] as const,
+        kind: 'forest-left' as const,
+    },
+    {
+        edge: [
+            [10, 5],
+            [10, 6],
+        ] as const,
+        kind: 'forest-right' as const,
+    },
+    {
+        edge: [
+            [11, 5],
+            [11, 6],
+        ] as const,
+        kind: 'abstract' as const,
+    },
+] as const;
 export const coffeeCupAt = ([c, r]: Tile) => [c + 0.48, r + 0.584, 26] as const;
 export const receptionSign = { position: [2.56, 8.879, 11] as const };
 
@@ -339,8 +417,12 @@ export const fixtures: readonly Fixture[] = [
     { kind: 'chair', tile: [0, 7], room: 'reception' },
     { kind: 'sofa', tile: operationsSofa, room: 'reception', span: 2 },
     { kind: 'sideTable', tile: [3, 10], room: 'reception' },
-    { kind: 'screen', tile: presentationScreen, room: 'conference' },
-    { kind: 'board', tile: [5, 6], room: 'conference' },
+    {
+        kind: 'screen',
+        tile: presentationScreen,
+        room: 'conference',
+        depth: presentationLength,
+    },
     { kind: 'fridge', tile: [14, kitchenCounterRow], room: 'kitchen' },
     { kind: 'range', tile: [15, kitchenCounterRow], room: 'kitchen' },
     { kind: 'prep', tile: [16, kitchenCounterRow], room: 'kitchen' },
@@ -388,7 +470,7 @@ export const fixtureNames: Record<FixtureKind, string> = {
     server: 'Server rack',
     board: 'Planning board',
     cabinet: 'Report cabinet',
-    screen: 'Presentation screen',
+    screen: 'Business planning display',
     opsMonitor: 'Workflow monitor console',
     chair: 'Visitor chair',
     fridge: 'Refrigerator',
@@ -413,8 +495,8 @@ export const sharedSpots = {
             { tile: [2, 7], face: [1, 7] },
         ],
         [
-            { tile: [6, 9], face: [7, 9] },
-            { tile: [7, 9], face: [6, 9] },
+            { tile: [6, 10], face: [7, 10] },
+            { tile: [7, 10], face: [6, 10] },
         ],
         [
             { tile: [11, 13], face: [12, 13] },
@@ -468,7 +550,10 @@ export const activitySpots: Record<
         { tile: dataStudio.cabinet.approach, face: dataStudio.cabinet.tile },
     ],
     board: [
-        { tile: [6, 6], face: [5, 6] },
+        {
+            tile: [presentationBoard[0] + 1, presentationBoard[1]],
+            face: presentationBoard,
+        },
         { tile: [5, 3], face: [5, 2] },
         { tile: [12, 2], face: [12, 1] },
         { tile: [16, 2], face: [16, 1] },
@@ -820,28 +905,7 @@ export const connectionAt = new Map(
 export const openings = connections
     .filter(({ type }) => type === 'open')
     .flatMap(({ edges }) => edges);
-const glassEdges = new Set(
-    (
-        [
-            [
-                [8, 5],
-                [8, 6],
-            ],
-            [
-                [9, 5],
-                [9, 6],
-            ],
-            [
-                [10, 5],
-                [10, 6],
-            ],
-            [
-                [11, 5],
-                [11, 6],
-            ],
-        ] as const
-    ).map(([a, b]) => barrierKey(a, b)),
-);
+const glassEdges = new Set<string>();
 const rearWindowColumns = new Set([1, 2, 6, 7, 10, 11, 14, 15, 18, 19]);
 const westWindowRows = new Set([2, 6, 12, 13, 15]);
 
@@ -969,7 +1033,10 @@ export const allSpots: readonly Spot[] = [
     ...Object.values(sharedSpots).flat(2),
     ...Object.values(sharedBreaks).flat(2),
     { tile: [3, 9], face: [3, 10] },
-    { tile: [7, 8], face: presentationScreen },
+    {
+        tile: [presentationScreen[0] + 1, presentationScreen[1]],
+        face: presentationScreen,
+    },
     { tile: [3, 7], face: opsMonitor },
     { tile: [4, 7], face: [4, 6] },
 ];
@@ -1048,9 +1115,23 @@ export const placements: readonly Placement[] = [
                 : 36,
             sample ? [{ tile: sample.approach, face: sample.tile }] : undefined,
             sample ??
-                (fixture.kind === 'shelf'
-                    ? bookcaseAt(fixture.tile)
-                    : undefined),
+                (fixture.kind === 'screen'
+                    ? {
+                          bounds: [
+                              presentationScreen[0] + 0.32,
+                              presentationScreen[1] + 0.08,
+                              presentationScreen[0] + 0.8,
+                              presentationScreen[1] + presentationLength - 0.08,
+                          ],
+                          ground: [
+                              presentationScreen[0] + presentationFace,
+                              presentationScreen[1] + presentationLength / 2,
+                          ],
+                          facing: [1, 0],
+                      }
+                    : fixture.kind === 'shelf'
+                      ? bookcaseAt(fixture.tile)
+                      : undefined),
         );
     }),
     ...stations.map((station) =>
@@ -1152,11 +1233,11 @@ export const meetingSeats: readonly Seat[] = [
 
 export const seats: readonly Seat[] = [
     operationsSeat,
-    ...sofaApproaches.map(({ tile }): Seat => ({
+    ...sofaApproaches.map(({ tile }, index): Seat => ({
         tile,
         face: [tile[0], tile[1] - 1],
-        position: [tile[0] + 0.52, operationsSofa[1] + 0.38],
-        height: 4,
+        position: sofaSeatPosition(operationsSofa, false, index === 0 ? 0 : 2),
+        height: sofaSeatHeight,
         kind: 'sofa',
     })),
     {
@@ -1196,8 +1277,12 @@ export const seats: readonly Seat[] = [
             position:
                 tile[0] === gardenBench[0] - 1
                     ? [tile[0] + 1.24, tile[1] + 0.5]
-                    : [tile[0] + 1.38, tile[1] + 0.52],
-            height: tile[0] === gardenBench[0] - 1 ? 5 : 4,
+                    : sofaSeatPosition(
+                          loungeSofa,
+                          true,
+                          tile[1] === loungeSofa[1] ? 0 : 2,
+                      ),
+            height: tile[0] === gardenBench[0] - 1 ? 5 : sofaSeatHeight,
             kind: tile[0] === gardenBench[0] - 1 ? 'bench' : 'sofa',
         })),
     ...sharedSpots.chess.flat().map(({ tile, face }): Seat => ({
@@ -1269,6 +1354,12 @@ for (let r = 0; r < rows; r++)
     }
 
 export const adjacentFloor = (tile: Tile) => neighbors.get(tileKey(tile)) ?? [];
+
+export function canStepBetween(from: Tile, to: Tile) {
+    if (Math.abs(from[0] - to[0]) + Math.abs(from[1] - to[1]) !== 1)
+        return false;
+    return adjacentFloor(from).some((tile) => sameTile(tile, to));
+}
 
 export function findPath(
     start: Tile,

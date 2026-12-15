@@ -328,7 +328,15 @@ function HeadquartersView({
         workspace?.uploadUrl ?? null,
         workspace?.uploadMaxKilobytes ?? 65536,
         () => {
-            setDockOpen(true);
+            if (typeof window !== 'undefined' && hasPanelParam()) {
+                setDockOpen(true);
+            } else {
+                setDockOpen(false);
+            }
+        },
+        {
+            smartMode: true,
+            autoAnalyze: Boolean(workspace?.guide.canRun),
         },
     );
 
@@ -445,14 +453,69 @@ function HeadquartersView({
         snapshot?.status,
     ]);
 
-    const scene = useMemo(
-        () => (activeBeat ? activeBeat.agents : states),
-        [activeBeat, states],
-    );
+    const scene = useMemo(() => {
+        const base = activeBeat ? activeBeat.agents : states;
+        if (uploader.uploading) {
+            return { ...base, A01: 'working' as State };
+        }
+        if (
+            !activeBeat &&
+            !currentRun?.active &&
+            workspace?.miraImport?.needsClarification
+        ) {
+            return { ...base, A01: 'waiting' as State };
+        }
+        return base;
+    }, [
+        activeBeat,
+        states,
+        uploader.uploading,
+        currentRun?.active,
+        workspace?.miraImport?.needsClarification,
+    ]);
     const notes = useMemo(() => {
+        if (uploader.uploading) {
+            return {
+                A01: {
+                    key: `mira-upload-${uploader.progress === 100 ? 'inspect' : 'rx'}`,
+                    text:
+                        uploader.progress < 100
+                            ? 'Receiving your uploaded CSV…'
+                            : 'Inspecting CSV structure and mapping columns…',
+                    kind: 'technical' as const,
+                    require: 'office' as const,
+                },
+            };
+        }
         if (activeBeat) return activeBeat.notes;
-        return workflowNotes(scene, events, snapshot);
-    }, [scene, events, snapshot, activeBeat]);
+        const baseNotes = workflowNotes(scene, events, snapshot);
+        if (
+            !currentRun?.active &&
+            workspace?.miraImport?.needsCoverageConfirmation &&
+            !baseNotes.A01
+        ) {
+            return {
+                ...baseNotes,
+                A01: {
+                    key: `mira-coverage-${workspace.miraImport.id}`,
+                    text: 'Sales imported — awaiting reporting completeness confirmation.',
+                    kind: 'technical' as const,
+                    require: 'office' as const,
+                },
+            };
+        }
+        return baseNotes;
+    }, [
+        scene,
+        events,
+        snapshot,
+        activeBeat,
+        uploader.uploading,
+        uploader.progress,
+        currentRun?.active,
+        workspace?.miraImport?.id,
+        workspace?.miraImport?.needsCoverageConfirmation,
+    ]);
     const watchNewRun =
         Boolean(followUrl) &&
         !['queued', 'running', 'waiting', 'reviewing'].includes(

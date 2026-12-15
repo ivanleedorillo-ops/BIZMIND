@@ -22,8 +22,9 @@ export class OfficeDebug {
     private readonly map: Phaser.GameObjects.Graphics;
     private readonly motion: Phaser.GameObjects.Graphics;
     private readonly labels: Phaser.GameObjects.Text[] = [];
+    private readonly agentLabels = new Map<string, Phaser.GameObjects.Text>();
 
-    constructor(scene: Phaser.Scene) {
+    constructor(private readonly scene: Phaser.Scene) {
         this.map = scene.add.graphics().setDepth(100);
         this.motion = scene.add.graphics().setDepth(102);
         const diamond = (tile: Tile) => [
@@ -167,25 +168,80 @@ export class OfficeDebug {
         this.map.setVisible(visible);
         this.motion.setVisible(visible);
         for (const label of this.labels) label.setVisible(visible);
+        for (const label of this.agentLabels.values())
+            label.setVisible(visible);
         if (!visible) return;
         this.motion.clear();
-        for (const route of office.navigation()) {
+        for (const agent of office.debugState()) {
             const ink =
-                stations.find(({ role }) => route.role === role)?.ink ??
+                stations.find(({ role }) => agent.role === role)?.ink ??
                 0xf9ead0;
-            const points = [route.tile, ...route.path].map(([c, r]) =>
+            // Highlight live occupied tile & next reserved step
+            const drawFootprint = (cell: Tile, alpha: number) => {
+                this.motion
+                    .fillStyle(ink, alpha)
+                    .fillPoints(
+                        [
+                            project(cell[0] + 0.14, cell[1] + 0.14, 1),
+                            project(cell[0] + 0.86, cell[1] + 0.14, 1),
+                            project(cell[0] + 0.86, cell[1] + 0.86, 1),
+                            project(cell[0] + 0.14, cell[1] + 0.86, 1),
+                        ],
+                        true,
+                    );
+            };
+            drawFootprint(agent.tile, 0.28);
+            if (agent.next) drawFootprint(agent.next, 0.18);
+            const points = [agent.tile, ...agent.path].map(([c, r]) =>
                 project(c + 0.5, r + 0.5, 2),
             );
             if (points.length > 1)
                 this.motion.lineStyle(2, ink, 0.95).strokePoints(points);
             const destination = project(
-                route.goal[0] + 0.5,
-                route.goal[1] + 0.5,
+                agent.goal[0] + 0.5,
+                agent.goal[1] + 0.5,
                 2,
             );
             this.motion
                 .lineStyle(2, ink, 1)
                 .strokeEllipse(destination.x, destination.y, 17, 9);
+            const ground = agent.seat
+                ? [
+                      agent.tile[0] +
+                          0.5 +
+                          (agent.seat.position[0] - (agent.tile[0] + 0.5)) *
+                              agent.posture,
+                      agent.tile[1] +
+                          0.5 +
+                          (agent.seat.position[1] - (agent.tile[1] + 0.5)) *
+                              agent.posture,
+                  ]
+                : [agent.tile[0] + 0.5, agent.tile[1] + 0.5];
+            const origin = project(ground[0], ground[1], 2);
+            this.motion
+                .fillStyle(agent.blockedCount > 0 ? 0xf16667 : ink, 1)
+                .fillCircle(origin.x, origin.y, 3);
+            let badge = this.agentLabels.get(agent.role);
+            if (!badge) {
+                badge = this.scene.add
+                    .text(0, 0, '', {
+                        fontFamily: 'monospace',
+                        fontSize: '8px',
+                        color: '#f5f2e8',
+                        backgroundColor: '#1f2624',
+                    })
+                    .setDepth(103);
+                this.agentLabels.set(agent.role, badge);
+            }
+            const depthNum = groundDepth([ground[0], ground[1]], 0.11).toFixed(
+                1,
+            );
+            badge
+                .setPosition(Math.round(origin.x + 6), Math.round(origin.y - 9))
+                .setText(
+                    `${agent.role} d=${depthNum}${agent.seat ? ` sit:${Math.round(agent.posture * 100)}%` : ''}${agent.blockedCount > 0 ? ` blk:${agent.blockedCount}` : ''}`,
+                )
+                .setVisible(true);
         }
     }
 }

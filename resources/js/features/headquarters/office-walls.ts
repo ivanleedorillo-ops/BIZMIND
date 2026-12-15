@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { line, polygon } from './office-geometry';
 import type { Graphics, Point } from './office-geometry';
 import {
+    conferenceWallArt,
     dataWallArt,
     doorLeaf,
     groundDepth,
@@ -125,6 +126,107 @@ export function swingDoor(g: Graphics, w: Wall, step: number) {
     line(g, f(0.04, 47), f(0.97, 47), 0xe2bf91);
 }
 
+function drawConferencePainting(
+    body: Graphics,
+    f: Face,
+    kind: (typeof conferenceWallArt)[number]['kind'],
+) {
+    // Balanced gallery framing along the Conference Room north wall (z = 21..44)
+    const left =
+        kind === 'forest-right' ? 0.04 : kind === 'forest-left' ? 0.14 : 0.12;
+    const right =
+        kind === 'forest-left' ? 0.96 : kind === 'forest-right' ? 0.86 : 0.88;
+    const bottom = 22;
+    const top = 44;
+
+    // Subtle wall drop shadow + warm walnut outer frame + cream gallery matte
+    band(body, f, left + 0.02, right + 0.02, bottom - 1, top - 1, 0x8a7d6c);
+    band(body, f, left, right, bottom, top, 0x5c4434);
+    band(body, f, left + 0.03, right - 0.03, bottom + 1.2, top - 1.2, 0x866449);
+    band(body, f, left + 0.06, right - 0.06, bottom + 2.4, top - 2.4, 0xf2e9d8);
+
+    const aL = left + 0.1;
+    const aR = right - 0.1;
+    const aB = bottom + 4;
+    const aT = top - 4;
+    const span = aR - aL;
+    const uAt = (t: number) => aL + span * t;
+
+    if (kind === 'mountain') {
+        // Calm Mountain Dawn — warm cream sky, golden sun, layered sage & slate ridges
+        band(body, f, aL, aR, aB, aT, 0xe8dfd0);
+        band(body, f, aL, aR, aB + 8, aT, 0xf3ead8);
+        band(body, f, uAt(0.68), uAt(0.84), aB + 10.5, aB + 13.5, 0xdfb976);
+        // Far ridge
+        polygon(body, 0x7e948c, [
+            f(aL, aB),
+            f(uAt(0.28), aB + 10),
+            f(uAt(0.55), aB + 6.5),
+            f(uAt(0.82), aB + 9),
+            f(aR, aB + 5.5),
+            f(aR, aB),
+        ]);
+        // Foreground deep forest ridge
+        polygon(body, 0x486258, [
+            f(aL, aB),
+            f(uAt(0.18), aB + 6.5),
+            f(uAt(0.46), aB + 8.5),
+            f(uAt(0.74), aB + 4.5),
+            f(aR, aB + 6),
+            f(aR, aB),
+        ]);
+        band(body, f, aL, aR, aB, aB + 2.2, 0x3a4f47);
+    } else if (kind === 'forest-left' || kind === 'forest-right') {
+        // Companion Botanical Forest Landscape Diptych (cohesive warm meadow & pines)
+        band(body, f, aL, aR, aB, aT, 0xebe5d5);
+        band(body, f, aL, aR, aB, aB + 6.5, 0xaab89b);
+        band(body, f, aL, aR, aB, aB + 3.2, 0x7d9276);
+        const trees =
+            kind === 'forest-left'
+                ? [
+                      [0.2, 11, 0x4b6a52],
+                      [0.44, 13.5, 0x3b5743],
+                      [0.72, 10, 0x5c7c60],
+                  ]
+                : [
+                      [0.26, 12.5, 0x3e5c47],
+                      [0.54, 14, 0x4f6e55],
+                      [0.8, 9.5, 0x678469],
+                  ];
+        for (const [pos, height, shade] of trees) {
+            const cx = uAt(pos);
+            band(body, f, cx - 0.025, cx + 0.025, aB + 1.5, aB + 4.5, 0x6a503c);
+            polygon(body, shade, [
+                f(cx - 0.13, aB + 4),
+                f(cx, aB + height),
+                f(cx + 0.13, aB + 4),
+            ]);
+            polygon(body, 0x7a9979, [
+                f(cx - 0.08, aB + 7),
+                f(cx, aB + height),
+                f(cx + 0.08, aB + 7),
+            ]);
+        }
+        // Subtle sunlit horizon mist
+        band(body, f, aL, aR, aB + 12.5, aB + 14, 0xf6efdf);
+    } else {
+        // Minimalist Mid-Century Architectural Abstract (terracotta, sage, cream, charcoal)
+        band(body, f, aL, aR, aB, aT, 0xf0e7d6);
+        band(body, f, uAt(0.08), uAt(0.56), aB + 1.5, aB + 10.5, 0xb87a62);
+        band(body, f, uAt(0.42), uAt(0.92), aB + 5.5, aB + 14.5, 0x56725e);
+        band(body, f, uAt(0.24), uAt(0.68), aB + 4.5, aB + 8.2, 0xd8b882);
+        band(body, f, uAt(0.62), uAt(0.86), aB + 1.5, aB + 4.5, 0x3b4440);
+        line(
+            body,
+            f(uAt(0.1), aB + 12.5),
+            f(uAt(0.4), aB + 12.5),
+            0x5c4b3b,
+            0.85,
+            1,
+        );
+    }
+}
+
 export function drawWalls(scene: Phaser.Scene): WallArt[] {
     return shellRuns().map((run) => {
         const wall = run[0],
@@ -222,6 +324,14 @@ export function drawWalls(scene: Phaser.Scene): WallArt[] {
                 for (const h of [30, 33, 36]) {
                     line(body, local(0.25, h), local(0.42, h + 2), 0xb2c7a5);
                     line(body, local(0.42, h + 2), local(0.7, h + 1), 0xceb883);
+                }
+            } else {
+                const painting = conferenceWallArt.find(
+                    ({ edge }) =>
+                        sameTile(w.a, edge[0]) && sameTile(w.b, edge[1]),
+                );
+                if (painting) {
+                    drawConferencePainting(body, local, painting.kind);
                 }
             }
         }

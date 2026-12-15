@@ -18,20 +18,27 @@ final readonly class ImportOptions
         'category' => 'Category',
     ];
 
-    public const DATE_FORMATS = ['Y-m-d', 'm/d/Y', 'd/m/Y', 'd.m.Y', 'Y/m/d'];
+    public const EXTENDED_FIELDS = [
+        ...self::FIELDS,
+        'revenue' => 'Line / Total Revenue',
+        'discount_percent' => 'Discount %',
+        'period' => 'Period / Month',
+    ];
+
+    public const DATE_FORMATS = ['Y-m-d', 'm/d/Y', 'd/m/Y', 'd.m.Y', 'Y/m/d', 'auto'];
 
     public const FIELD_ALIASES = [
-        'sale_id' => ['order', 'orderid', 'ordernumber', 'transactionid', 'invoicenumber', 'invoiceid', 'receiptid', 'receiptnumber'],
-        'line_id' => ['orderlineid', 'transactionlineid', 'line', 'lineitemid', 'linenumber'],
-        'sale_date' => ['date', 'orderdate', 'transactiondate', 'invoicedate', 'receiptdate'],
-        'sku' => ['productsku', 'itemsku', 'itemcode', 'productcode', 'stockcode'],
-        'quantity' => ['qty', 'units', 'unitssold', 'quantitysold'],
-        'unit_price' => ['price', 'itemprice', 'sellingprice', 'unitrate', 'priceperunit'],
-        'line_discount' => ['discountamount', 'linediscountamount'],
-        'unit_cost' => ['costperunit', 'itemunitcost'],
-        'currency' => ['currencycode', 'isocurrency'],
-        'product_name' => ['itemname', 'producttitle', 'itemdescription', 'productdescription'],
-        'category' => ['productcategory', 'itemcategory'],
+        'sale_id' => ['order', 'orderid', 'ordernumber', 'transactionid', 'invoicenumber', 'invoiceid', 'receiptid', 'receiptnumber', 'ornumber', 'orno', 'referencenumber', 'receipt', 'transactionno'],
+        'line_id' => ['orderlineid', 'transactionlineid', 'line', 'lineitemid', 'linenumber', 'itemlineid', 'rowid'],
+        'sale_date' => ['date', 'orderdate', 'transactiondate', 'invoicedate', 'receiptdate', 'salesdate', 'dateofsale', 'petsa', 'petsangbenta'],
+        'sku' => ['productsku', 'itemsku', 'itemcode', 'productcode', 'stockcode', 'barcode', 'inventorycode'],
+        'quantity' => ['qty', 'units', 'unitssold', 'quantitysold', 'soldquantity', 'numberofitems', 'dami'],
+        'unit_price' => ['price', 'itemprice', 'sellingprice', 'retailprice', 'unitrate', 'priceperunit', 'presyo'],
+        'line_discount' => ['discount', 'discountamount', 'linediscountamount', 'promodiscount', 'bawas', 'diskwento'],
+        'unit_cost' => ['costperunit', 'itemunitcost', 'costprice', 'purchaseprice', 'acquisitioncost', 'costperitem', 'puhunan'],
+        'currency' => ['currencycode', 'isocurrency', 'paymentcurrency'],
+        'product_name' => ['product', 'item', 'itemname', 'producttitle', 'itemdescription', 'productdescription', 'merchandise', 'description', 'pangalanngprodukto'],
+        'category' => ['productcategory', 'itemcategory', 'department', 'classification', 'producttype', 'kategorya'],
     ];
 
     public const REQUIRED = ['sale_id', 'line_id', 'sale_date', 'sku', 'quantity', 'unit_price'];
@@ -48,6 +55,12 @@ final readonly class ImportOptions
         public string $dateFormat = 'Y-m-d',
         public string $decimalMark = '.',
         public bool $oneLinePerSale = false,
+        public bool $smartNormalize = false,
+        public bool $autoGenerateIds = false,
+        public bool $autoGenerateSkus = false,
+        public bool $skipSummaryRows = false,
+        public string $discountMode = 'amount',
+        public string $datasetType = 'detailed',
     ) {}
 
     /** @param list<string> $headers

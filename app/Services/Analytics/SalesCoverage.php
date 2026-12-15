@@ -18,13 +18,24 @@ final class SalesCoverage
 
         $intervals = [];
         foreach ($imports as $import) {
-            if ($import->source_system === null || $import->coverage_start === null || $import->coverage_end === null) {
+            if ($import->source_system === null) {
                 continue;
             }
-            $from = max($window->previousFirstDay, SalesWindow::dayNumber($import->coverage_start));
-            $to = min($window->lastDay, SalesWindow::dayNumber($import->coverage_end));
-            if ($from <= $to) {
-                $intervals[$import->source_system][] = [$from, $to];
+            if ($import->coverage_start !== null && $import->coverage_end !== null) {
+                $from = max($window->previousFirstDay, SalesWindow::dayNumber($import->coverage_start));
+                $to = min($window->lastDay, SalesWindow::dayNumber($import->coverage_end));
+                if ($from <= $to) {
+                    $intervals[$import->source_system][] = [$from, $to];
+                }
+            }
+            foreach ((array) ($import->confirmed_zero_dates ?? []) as $zeroDate) {
+                if (! is_string($zeroDate) || preg_match('/\A\d{4}-\d{2}-\d{2}\z/', $zeroDate) !== 1) {
+                    continue;
+                }
+                $day = SalesWindow::dayNumber($zeroDate);
+                if ($day >= $window->previousFirstDay && $day <= $window->lastDay) {
+                    $intervals[$import->source_system][] = [$day, $day];
+                }
             }
         }
 

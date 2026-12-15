@@ -61,6 +61,24 @@ class Business extends Model
         return $this->hasMany(DataImport::class);
     }
 
+    /** @return HasMany<ImportProfile, $this> */
+    public function importProfiles(): HasMany
+    {
+        return $this->hasMany(ImportProfile::class);
+    }
+
+    /** @return HasMany<ProductNameAlias, $this> */
+    public function productNameAliases(): HasMany
+    {
+        return $this->hasMany(ProductNameAlias::class);
+    }
+
+    /** @return HasMany<SalesSummary, $this> */
+    public function salesSummaries(): HasMany
+    {
+        return $this->hasMany(SalesSummary::class);
+    }
+
     /** @return HasMany<Sale, $this> */
     public function sales(): HasMany
     {

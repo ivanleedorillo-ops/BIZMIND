@@ -69,7 +69,7 @@ final class Workflows
 
                 return $active;
             }
-            if (! $diagnostic && ! $this->analytics->committedSales($business, $source)->exists()) {
+            if (! $diagnostic && ! $this->analytics->hasCommittedData($business, $source)) {
                 throw ValidationException::withMessages(['workflow' => $source === null ? 'Commit a sales CSV before starting an analysis.' : 'The selected source has no committed sales.']);
             }
 

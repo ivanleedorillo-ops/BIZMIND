@@ -74,9 +74,14 @@ function socialPose(action: Action, seated: boolean): Pose {
         return pair[1];
     if (!display) return speaker ? speechPose : seated ? 'listen' : 'idle';
     if (gesture === 'handshake' && !seated && since < 760) return 'shake';
-    if (gesture === 'highFive' && since < 720) return 'high-five';
-    if (gesture === 'greet' || gesture === 'goodbye')
-        return since < 680 ? 'wave' : speechPose;
+    if (gesture === 'highFive' && since < 720)
+        return since < 160 || since > 560 ? 'raise-start' : 'high-five';
+    if (gesture === 'greet' || gesture === 'goodbye') {
+        if (since < 180) return seated ? 'sit-raise-start' : 'raise-start';
+        if (since < 560) return seated ? 'sit-wave' : 'wave';
+        if (since < 720) return seated ? 'sit-raise-start' : 'raise-start';
+        return speechPose;
+    }
     if (gesture === 'nod')
         return since % 980 < 260
             ? seated
@@ -88,8 +93,12 @@ function socialPose(action: Action, seated: boolean): Pose {
     if (gesture === 'tilt') return seated ? 'sit-tilt' : 'tilt';
     if (gesture === 'surprise' && since < 650) return 'surprise';
     if (gesture === 'laugh' && since % 950 < 530) return 'laugh';
-    if (gesture === 'point' && since % 970 < 500)
-        return seated ? 'sit-talk' : 'point';
+    if (gesture === 'point' && since % 970 < 540) {
+        const step = since % 970;
+        if (step < 140 || step > 420)
+            return seated ? 'sit-raise-start' : 'raise-start';
+        return seated ? 'sit-point' : 'point';
+    }
     if (gesture === 'shrug') return 'shrug';
     if (gesture === 'arms') return 'fold';
     if (gesture === 'think') return 'think';
@@ -115,7 +124,7 @@ export function choosePose(action: Action): Pose {
             ? strides[Math.floor(time / 85) % strides.length]
             : 'idle';
     if (state === 'meeting')
-        return role === 'A04' && phase < 2 ? 'present' : 'listen';
+        return role === 'A04' && phase < 2 ? 'sit-present' : 'listen';
     if (state === 'working') {
         if (role === 'A01') return phase === 3 ? 'mouse' : 'type';
         return phase === 2 ? 'think' : phase === 3 ? 'read' : 'write';
@@ -123,7 +132,7 @@ export function choosePose(action: Action): Pose {
     if (social)
         return socialPose(action, activity === 'eat' || activity === 'rest');
     if (speech && (activity === 'chat' || !activity))
-        return phase === 1 ? 'wave' : 'talk';
+        return phase === 1 ? 'speech-open' : 'talk';
     if (activity === 'chat') return 'look';
     const pair = activity ? actions[activity] : undefined;
     if (pair) return pair[animate && phase >= 2 ? 1 : 0];

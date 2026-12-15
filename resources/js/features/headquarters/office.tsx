@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RoleCode, Selection } from './activity';
-import { OfficeAudio } from './office-audio';
-import type { AudioLevels } from './office-audio';
+import { getOfficeMusic, loadMusicSettings } from './office-audio';
+import type { MusicSettings } from './office-audio';
 import { defaultDialogue } from './office-dialogue';
 import OfficeDialogueSettings from './office-dialogue-settings';
 import type { OfficeLifeSnapshot } from './office-life';
@@ -56,7 +56,6 @@ export default function Office({
     const panel = useRef<HTMLDivElement>(null);
     const effectsRef = useRef<HTMLDivElement>(null);
     const renderer = useRef<Renderer>(null);
-    const audio = useRef<OfficeAudio>(null);
     const latest = useRef<Omit<OfficeState, 'reducedMotion'>>(state);
     const select = useRef(onSelect);
     const publish = useRef(onLife);
@@ -75,12 +74,9 @@ export default function Office({
     const [fullscreen, setFullscreen] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [audioError, setAudioError] = useState(false);
-    const [levels, setLevels] = useState<AudioLevels>({
-        enabled: false,
-        master: 0.45,
-        effects: 0.55,
-        ambience: 0.3,
-    });
+    const [music, setMusic] = useState<MusicSettings>(() =>
+        loadMusicSettings(),
+    );
     const agentSelected = stations.some(
         (station) => station.role === state.selection,
     );
@@ -189,33 +185,22 @@ export default function Office({
     }, [expanded]);
 
     useEffect(() => {
-        const apply = () =>
-            audio.current?.setLevels({
-                ...levels,
-                enabled: levels.enabled && !document.hidden,
-            });
-        apply();
-        document.addEventListener('visibilitychange', apply);
-        return () => document.removeEventListener('visibilitychange', apply);
-    }, [levels]);
+        const controller = getOfficeMusic();
+        controller.acquire(loadMusicSettings());
+        return () => controller.release();
+    }, []);
 
-    async function toggleAudio() {
+    async function updateMusic(next: MusicSettings) {
         setAudioError(false);
-        if (levels.enabled) {
-            audio.current?.close();
-            audio.current = null;
-            setLevels({ ...levels, enabled: false });
-            return;
-        }
-        try {
-            audio.current ??= new OfficeAudio();
-            await audio.current.enable();
-            setLevels((current) => ({ ...current, enabled: true }));
-        } catch {
-            audio.current?.close();
-            audio.current = null;
+        setMusic(next);
+        const ok = await getOfficeMusic().apply(next);
+        if (!ok && next.enabled) {
             setAudioError(true);
         }
+    }
+
+    async function toggleMusic() {
+        await updateMusic({ ...music, enabled: !music.enabled });
     }
 
     function camera(action: CameraControl) {
@@ -277,7 +262,6 @@ export default function Office({
                     (snapshot) => {
                         if (active) publish.current(snapshot);
                     },
-                    (sound) => audio.current?.play(sound),
                 );
             })
             .catch(() => {
@@ -289,8 +273,6 @@ export default function Office({
             renderer.current = null;
             media.removeEventListener('change', reset);
             dispose?.();
-            audio.current?.close();
-            audio.current = null;
         };
     }, []);
 
@@ -388,14 +370,14 @@ export default function Office({
                     )}
                     <CameraButton
                         label={
-                            levels.enabled
-                                ? 'Mute office sound'
-                                : 'Play office sound'
+                            music.enabled
+                                ? 'Mute background music'
+                                : 'Enable background music'
                         }
-                        pressed={levels.enabled}
-                        onClick={() => void toggleAudio()}
+                        pressed={music.enabled}
+                        onClick={() => void toggleMusic()}
                     >
-                        {levels.enabled ? (
+                        {music.enabled ? (
                             <Volume2 className="size-3.5 text-[var(--office-mint)]" />
                         ) : (
                             <VolumeX className="size-3.5" />
@@ -419,8 +401,11 @@ export default function Office({
                             <span className="hidden md:inline">Effects</span>
                         </button>
                         {openMenu === 'effects' && (
-                            <div className="absolute right-0 z-20 mt-1 w-max space-y-2 rounded-md border border-white/15 bg-[#2b2e29] p-3 text-[var(--office-ink)] shadow-xl">
-                                <label className="flex cursor-pointer gap-2">
+                            <div className="absolute right-0 z-20 mt-1 w-56 space-y-2.5 rounded-md border border-white/15 bg-[#2b2e29] p-3 text-[var(--office-ink)] shadow-xl">
+                                <p className="text-[11px] font-semibold tracking-wide text-[#c2beb2] uppercase">
+                                    Office Settings
+                                </p>
+                                <label className="flex cursor-pointer items-center gap-2">
                                     <input
                                         type="checkbox"
                                         className="accent-[var(--office-mint)]"
@@ -431,7 +416,7 @@ export default function Office({
                                     />
                                     Environmental effects
                                 </label>
-                                <label className="flex cursor-pointer gap-2">
+                                <label className="flex cursor-pointer items-center gap-2">
                                     <input
                                         type="checkbox"
                                         className="accent-[var(--office-mint)]"
@@ -443,48 +428,43 @@ export default function Office({
                                     />
                                     Day and night cycle
                                 </label>
-                                <label className="flex cursor-pointer gap-2 border-t border-white/12 pt-2">
-                                    <input
-                                        type="checkbox"
-                                        className="accent-[var(--office-mint)]"
-                                        checked={levels.enabled}
-                                        onChange={() => void toggleAudio()}
-                                    />
-                                    Play office sound
-                                </label>
-                                {(
-                                    [
-                                        ['master', 'Master volume'],
-                                        ['effects', 'Effects volume'],
-                                        ['ambience', 'Ambient volume'],
-                                    ] as const
-                                ).map(([channel, label]) => (
-                                    <label
-                                        className="flex items-center justify-between gap-3"
-                                        key={channel}
-                                    >
-                                        {label}
+                                <div className="space-y-2 border-t border-white/12 pt-2.5">
+                                    <p className="text-[11px] font-semibold tracking-wide text-[#c2beb2] uppercase">
+                                        Background Music
+                                    </p>
+                                    <label className="flex cursor-pointer items-center gap-2">
+                                        <input
+                                            type="checkbox"
+                                            className="accent-[var(--office-mint)]"
+                                            checked={music.enabled}
+                                            onChange={() => void toggleMusic()}
+                                        />
+                                        Enable background music
+                                    </label>
+                                    <label className="flex items-center justify-between gap-3">
+                                        <span>Volume</span>
                                         <input
                                             type="range"
+                                            aria-label="Background music volume"
                                             min={0}
                                             max={1}
                                             step={0.05}
-                                            value={levels[channel]}
-                                            className="w-20 accent-[var(--office-mint)]"
+                                            value={music.volume}
+                                            className="w-24 accent-[var(--office-mint)]"
                                             onChange={(event) =>
-                                                setLevels({
-                                                    ...levels,
-                                                    [channel]:
-                                                        event.target
-                                                            .valueAsNumber,
+                                                void updateMusic({
+                                                    ...music,
+                                                    volume: event.target
+                                                        .valueAsNumber,
                                                 })
                                             }
                                         />
                                     </label>
-                                ))}
+                                </div>
                                 {audioError && (
                                     <p role="status" className="text-amber-200">
-                                        Sound is unavailable in this browser.
+                                        Background music is unavailable in this
+                                        browser.
                                     </p>
                                 )}
                             </div>

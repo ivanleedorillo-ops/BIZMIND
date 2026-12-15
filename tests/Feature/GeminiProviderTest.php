@@ -186,6 +186,63 @@ class GeminiProviderTest extends TestCase
         $this->assertDatabaseCount('strategic_plans', 0);
     }
 
+    public function test_gemini_503_high_demand_retries_cleanly_instead_of_failing_with_usage_unknown(): void
+    {
+        $owner = User::factory()->create();
+        $business = Business::factory()->create(['currency_code' => 'SGD', 'timezone' => 'Asia/Singapore']);
+        $business->members()->create(['user_id' => $owner->id, 'role' => BusinessRole::Owner]);
+        $this->actingAs($owner);
+        $this->importCustomCsv($business, $owner);
+
+        config([
+            'ai-providers.gemini_live_enabled' => true,
+            'ai-providers.gemini_api_key' => self::KEY,
+            'ai-providers.gemini_model' => 'gemini-2.5-flash',
+        ]);
+
+        // Two consecutive 503 UNAVAILABLE responses trigger in-request retry + queue retry -> succeeds cleanly!
+        $calls = 0;
+        Http::fake([
+            self::API_PATTERN => function (ProviderRequest $request) use (&$calls) {
+                $calls++;
+                if ($calls <= 2) {
+                    return Http::response([
+                        'error' => ['code' => 503, 'message' => 'This model is currently experiencing high demand.', 'status' => 'UNAVAILABLE'],
+                    ], 503);
+                }
+
+                return $this->geminiReply($request);
+            },
+        ]);
+
+        $this->post(route('businesses.workflows.store', $business), ['mode' => 'gemini'])->assertRedirect();
+        $run = $business->workflows()->sole();
+
+        $this->drain($run);
+        $this->assertTrue($run->refresh()->isActive());
+        $this->assertDatabaseHas('ai_tasks', [
+            'ai_workflow_id' => $run->id,
+            'status' => 'waiting',
+            'failure_code' => 'rate_limited',
+        ]);
+        $this->assertNotSame('usage_unknown', $run->failure_code);
+
+        // Advance past the 10-second retry delay and drain remaining stages -> completes cleanly!
+        $this->travel(11)->seconds();
+        $engine = app(Workflows::class);
+        for ($step = 0; $step < 15; $step++) {
+            $task = $run->tasks()->whereIn('status', ['queued', 'waiting'])
+                ->where('available_at', '<=', now())->orderBy('id')->first();
+            if ($task === null) {
+                break;
+            }
+            (new RunWorkflowTask($business->id, $run->id, $task->id))->handle($engine);
+        }
+
+        $this->assertSame('completed', $run->refresh()->status);
+        $this->assertSame(1, $business->reports()->count());
+    }
+
     private function importCustomCsv(Business $business, User $owner): void
     {
         $csv = implode("\n", [

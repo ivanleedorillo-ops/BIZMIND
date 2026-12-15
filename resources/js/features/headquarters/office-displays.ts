@@ -1,6 +1,7 @@
 import type { RoleCode, State } from './activity';
 import { box, front, line, panel, polygon, trim } from './office-geometry';
 import type { Graphics, Palette } from './office-geometry';
+import { presentationFace, presentationLength } from './office-map';
 import type { Tile } from './office-map';
 
 type Display = 'screen' | 'board' | 'tv' | 'console' | 'opsMonitor';
@@ -8,25 +9,35 @@ const wood: Palette = [0xc6a077, 0x795744, 0xa57d56];
 const frame: Palette = [0x48616b, 0x263a46, 0x354d58];
 const brass: Palette = [0xd0ae78, 0x9a764d, 0xb89360];
 
-export function displayLayout([c, r]: Tile, kind: Display) {
+export function displayLayout([c, r]: Tile, kind: Display, span = 1) {
     const side =
         (kind !== 'board' && kind !== 'opsMonitor' && kind !== 'console') ||
         (kind === 'board' && c === 5);
-    const edge = (side ? c : r) + 0.672;
+    const edge = (side ? c : r) + presentationFace;
     const along = side ? r : c;
     const base =
         kind === 'board'
             ? 23
-            : kind === 'screen' || kind === 'opsMonitor'
-              ? 22
-              : 20;
+            : kind === 'screen'
+              ? span > 1
+                  ? 19
+                  : 22
+              : kind === 'opsMonitor'
+                ? 22
+                : 20;
+    const height =
+        kind === 'board' ? 24 : kind === 'screen' && span > 1 ? 24 : 21;
     return {
         axis: side ? ('column' as const) : ('row' as const),
         surface: front(side ? 'column' : 'row', edge, along),
         base,
-        top: base + (kind === 'board' ? 24 : 21),
+        top: base + height,
         side,
-        ground: [c + 0.93, r + 0.93] as Tile,
+        span,
+        ground: [
+            c + (side ? 0.93 : span - 0.07),
+            r + (side ? span - 0.07 : 0.93),
+        ] as Tile,
         facing: (side ? [1, 0] : [0, 1]) as Tile,
     };
 }
@@ -35,9 +46,10 @@ export function drawDisplay(
     g: Graphics,
     tile: Tile,
     kind: Exclude<Display, 'opsMonitor'>,
+    span = 1,
 ) {
     const [c, r] = tile;
-    const { side, axis, base, top } = displayLayout(tile, kind);
+    const { side, axis, base, top } = displayLayout(tile, kind, span);
     const part = (
         u: number,
         v: number,
@@ -62,6 +74,31 @@ export function drawDisplay(
         for (const u of [0.199, 0.732]) {
             part(u, 0.632, 0.063, 0.091, 16, 4, frame);
         }
+    } else if (kind === 'screen' && span > 1) {
+        // Unified 2-tile Conference Room Business Planning Display (smart board + planning surface)
+        const leftLeg = 0.24;
+        const rightLeg = span - 0.32;
+        for (const u of [leftLeg, rightLeg]) {
+            part(u, 0.32, 0.09, 0.48, 0, 2.5, frame);
+            part(u + 0.01, 0.5, 0.07, 0.09, 2.5, base - 2, frame);
+        }
+        // Horizontal architectural stabilizer bar
+        part(
+            leftLeg + 0.05,
+            0.5,
+            rightLeg - leftLeg - 0.04,
+            0.075,
+            10,
+            2,
+            wood,
+        );
+        // Warm oak outer display bezel + matte charcoal smart-board housing
+        part(0.08, 0.555, span - 0.16, 0.115, base, top - base, wood);
+        part(0.11, 0.568, span - 0.22, 0.102, base + 1, top - base - 2, frame);
+        // Bottom oak marker & stylus tray with subtle brass accent
+        part(0.16, 0.635, span - 0.32, 0.11, base - 1.6, 1.6, wood);
+        part(0.32, 0.7, 0.14, 0.03, base, 1, brass);
+        part(span - 0.52, 0.7, 0.16, 0.03, base, 1, brass);
     } else {
         const stand = kind === 'board' ? wood : frame;
         for (const u of [0.154, 0.79]) {
@@ -70,20 +107,22 @@ export function drawDisplay(
         }
         part(0.211, 0.503, 0.56, 0.074, 11, 2, stand);
     }
-    part(
-        0.06,
-        0.567,
-        0.88,
-        0.102,
-        base,
-        top - base,
-        kind === 'board' ? wood : frame,
-    );
+    if (!(kind === 'screen' && span > 1)) {
+        part(
+            0.06,
+            0.567,
+            0.88,
+            0.102,
+            base,
+            top - base,
+            kind === 'board' ? wood : frame,
+        );
+    }
     if (kind === 'board') {
         drawPlanningBoard(g, tile, 0);
         part(0.11, 0.632, 0.781, 0.111, base - 1.6, 1.5, wood);
         part(0.27, 0.699, 0.11, 0.029, base, 1, brass);
-    } else if (kind === 'screen') drawPresentation(g, tile, 0, false);
+    } else if (kind === 'screen') drawPresentation(g, tile, 0, false, span);
     else drawTelevision(g, tile, kind, 0);
 }
 
@@ -115,14 +154,80 @@ export function drawPresentation(
     tile: Tile,
     elapsed: number,
     active = true,
+    span = presentationLength,
 ) {
-    const { surface: s, base: z, top } = displayLayout(tile, 'screen');
+    const { surface: s, base: z, top } = displayLayout(tile, 'screen', span);
+    const beat = active ? Math.floor(elapsed / 370) : 0;
+
+    if (span > 1) {
+        // Unified 2-tile Business Planning Display:
+        // Left panel = Analytics & Forecast Charts; Right panel = Strategic Planning Board
+        panel(g, s, 0.14, span - 0.14, z + 2, top - 2, 0x2a3736);
+        // Subtle top header bar across unified display
+        panel(g, s, 0.16, span - 0.16, top - 5.5, top - 2.6, 0x384945);
+        trim(g, s, top - 4.1, 0xd8c398, 0.2, 0.46);
+        trim(g, s, top - 4.1, 0xa8c2a4, 0.56, 0.88);
+        trim(g, s, top - 4.1, 0xc7bea9, 1.08, 1.52);
+
+        // Left Half (u = 0.18..0.98): Revenue Bar Chart & Trend Line
+        panel(g, s, 0.18, 0.98, z + 3, top - 6.5, 0x222f2e);
+        trim(g, s, z + 4.5, 0x566963, 0.22, 0.94);
+        const slide = Math.floor(beat / 8) % 2;
+        const marks = slide ? [4, 7, 8, 10, 12] : [5, 8, 6, 11, 9];
+        for (const [index, value] of marks.entries()) {
+            const left = 0.24 + index * 0.135;
+            const h = value + (active && beat % 5 === index ? 1 : 0);
+            panel(
+                g,
+                s,
+                left,
+                left + 0.08,
+                z + 5,
+                z + 5 + h,
+                index === beat % 5 && active ? 0xd8b882 : 0x7ea58c,
+            );
+        }
+        // Subtle trend line across chart peaks
+        line(g, s(0.27, z + 11), s(0.54, z + 14), 0xe6d3a7, 0.8, 1);
+        line(g, s(0.54, z + 14), s(0.88, z + 17), 0xa6c49e, 0.85, 1);
+
+        // Vertical divider between Analytics and Planning panels
+        line(g, s(1.01, z + 3), s(1.01, top - 6.2), 0x4c5e57, 0.9, 1);
+
+        // Right Half (u = 1.05..1.84): Warm Paper Strategic Planning Board with 3 Priority Columns
+        panel(g, s, 1.05, span - 0.18, z + 3, top - 6.5, 0xe8e0cf);
+        for (const colX of [1.31, 1.57])
+            line(g, s(colX, z + 3.6), s(colX, top - 7), 0xc5bca8);
+        const cardHues = [0xdcb97f, 0x9eb89e, 0xd19b84];
+        for (const [i, hue] of cardHues.entries()) {
+            const cx = 1.09 + i * 0.25;
+            const cy = z + 9.2 + (i % 2) * 1.8;
+            panel(g, s, cx, cx + 0.18, cy, cy + 4.8, hue);
+            trim(g, s, cy + 3.2, 0x5c5346, cx + 0.03, cx + 0.14);
+            trim(g, s, cy + 1.5, 0x7a6e5c, cx + 0.03, cx + 0.11);
+            // Lower priority row
+            panel(g, s, cx, cx + 0.18, z + 4.4, z + 7.6, 0xd8d0be);
+            if (active && i <= beat % 3) {
+                trim(g, s, z + 5.8, 0x4e6e58, cx + 0.03, cx + 0.14);
+            }
+        }
+        // Subtle status indicator LED on lower right frame
+        trim(
+            g,
+            s,
+            z + 1.1,
+            active ? 0xa6c49e : 0x738579,
+            span - 0.26,
+            span - 0.2,
+        );
+        return;
+    }
+
     panel(g, s, 0.096, 0.904, z + 2, top - 2, 0x24414b);
     panel(g, s, 0.121, 0.333, z + 3, top - 3, 0x375d66);
     trim(g, s, top - 5, 0xc6dfcd, 0.155, 0.275);
     for (const row of [0, 1, 2])
         trim(g, s, top - 8 - row * 2, 0x80a69d, 0.161, 0.283 - row * 0.022);
-    const beat = active ? Math.floor(elapsed / 370) : 0;
     const slide = Math.floor(beat / 8) % 2;
     const marks = slide ? [4, 7, 8, 9, 12] : [4, 8, 6, 11, 9];
     trim(g, s, z + 4, 0x5a777c, 0.373, 0.858);

@@ -46,6 +46,11 @@ type Plan = {
         items: Record<string, Evidence>;
         quality: {
             confirmed_days: number;
+            recorded_days?: number;
+            recorded_pct?: number;
+            confirmed_pct?: number;
+            coverage_status?: string;
+            dataset_type?: string;
             days: number;
             source_count: number;
             costed_lines: number;
@@ -71,6 +76,8 @@ type ReportContext = {
         grossProfit: string | null;
         grossMargin: string | null;
         growth: string | null;
+        provisionalGrowth?: string | null;
+        growthStatus?: string | null;
     };
     products: {
         id: number;
@@ -195,8 +202,10 @@ export default function StrategicPlan({
                                 </p>
                                 <p className="text-muted-foreground">
                                     This plan uses revision {workflow.revision}.
-                                    The business is now on revision{' '}
-                                    {latestRevision}.
+                                    Sales data or reporting coverage has since
+                                    updated to revision {latestRevision}. Run a
+                                    new analysis to regenerate recommendations
+                                    on confirmed metrics.
                                 </p>
                             </div>
                             {refreshUrl && (
@@ -207,7 +216,7 @@ export default function StrategicPlan({
                                     data-print-hidden
                                 >
                                     <Link href={refreshUrl}>
-                                        Review latest data
+                                        Re-run analysis on latest data
                                     </Link>
                                 </Button>
                             )}
@@ -490,11 +499,14 @@ export default function StrategicPlan({
                         Source evidence and limitations
                     </h2>
                     <p className="text-sm">
-                        Coverage is confirmed for {quality.confirmed_days} of{' '}
-                        {quality.days} days across {quality.source_count}{' '}
-                        sources. Unit cost is available for{' '}
-                        {quality.costed_lines} of {quality.sale_lines} sales
-                        lines.
+                        Recorded sales cover{' '}
+                        {quality.recorded_days ?? quality.confirmed_days} of{' '}
+                        {quality.days} days; completeness is confirmed for{' '}
+                        {quality.confirmed_days} of {quality.days} days across{' '}
+                        {quality.source_count}{' '}
+                        {quality.source_count === 1 ? 'source' : 'sources'}.
+                        Unit cost is available for {quality.costed_lines} of{' '}
+                        {quality.sale_lines} sales lines.
                     </p>
                     <dl className="divide-y rounded-md border px-3">
                         {Object.entries(items).map(([id, item]) => (
@@ -584,6 +596,15 @@ function Performance({ context }: { context: ReportContext }) {
     const hasRange = forecast.projection.some(
         (week) => week.lower !== null && week.upper !== null,
     );
+    const growthDisplay =
+        sales.growth !== null
+            ? `${Number(sales.growth) > 0 ? '+' : ''}${exactDecimal(sales.growth)}%`
+            : sales.provisionalGrowth !== undefined &&
+                sales.provisionalGrowth !== null
+              ? `${Number(sales.provisionalGrowth) > 0 ? '+' : ''}${exactDecimal(sales.provisionalGrowth)}% (Provisional)`
+              : sales.growthStatus === 'new_revenue'
+                ? 'New revenue'
+                : 'Unavailable';
     const measures = [
         ['Recorded net revenue', money(sales.revenue, currency)],
         [
@@ -593,7 +614,7 @@ function Performance({ context }: { context: ReportContext }) {
                 : new Intl.NumberFormat().format(sales.transactions),
         ],
         ['Average transaction', money(sales.average, currency)],
-        ['Revenue growth', decimal(sales.growth, '%')],
+        ['Revenue growth', growthDisplay],
         ['Gross profit', money(sales.grossProfit, currency)],
         ['Gross margin', decimal(sales.grossMargin, '%')],
     ];

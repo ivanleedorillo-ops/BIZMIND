@@ -79,6 +79,11 @@ export const poses = [
     'idle-breath',
     'adjust',
     'watch',
+    'raise-start',
+    'sit-raise-start',
+    'sit-present',
+    'sit-point',
+    'sit-wave',
 ] as const;
 export type Pose = (typeof poses)[number];
 export const characters = 'hq-characters';
@@ -192,6 +197,82 @@ export const wardrobe: Record<RoleCode, Wardrobe> = {
     },
 };
 
+type ArmPose = {
+    shoulder: readonly [number, number];
+    elbow: readonly [number, number];
+    wrist: readonly [number, number];
+};
+
+function drawArticulatedArm(
+    ctx: CanvasRenderingContext2D,
+    arm: ArmPose,
+    colors: {
+        outline: string;
+        upper: string;
+        lower: string;
+        shirt: string;
+        skin: string;
+        skinShade: string;
+        cuffAccent?: string;
+    },
+) {
+    const [sx, sy] = arm.shoulder;
+    const [ex, ey] = arm.elbow;
+    const [wx, wy] = arm.wrist;
+
+    const strokeSegment = (
+        x0: number,
+        y0: number,
+        x1: number,
+        y1: number,
+        size: number,
+        color: string,
+    ) => {
+        const steps = Math.max(
+            1,
+            Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))),
+        );
+        const half = Math.floor(size / 2);
+        ctx.fillStyle = color;
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const x = Math.round(x0 + (x1 - x0) * t) - half;
+            const y = Math.round(y0 + (y1 - y0) * t) - half;
+            ctx.fillRect(x, y, size, size);
+        }
+    };
+
+    // Pass 1: continuous 4px outline from shoulder -> elbow -> wrist (zero detached gaps)
+    strokeSegment(sx, sy, ex, ey, 4, colors.outline);
+    strokeSegment(ex, ey, wx, wy, 4, colors.outline);
+
+    // Pass 2: tailored 2px inner sleeve (upper blazer + forearm highlight)
+    strokeSegment(sx, sy, ex, ey, 2, colors.upper);
+    strokeSegment(ex, ey, wx, wy, 2, colors.lower);
+
+    // Pass 3: crisp shirt cuff right behind the wrist & proportionate 3x3 hand
+    const dx = wx - ex;
+    const dy = wy - ey;
+    const len = Math.hypot(dx, dy) || 1;
+    const cuffX = Math.round(wx - (dx / len) * 1.4);
+    const cuffY = Math.round(wy - (dy / len) * 1.4);
+    ctx.fillStyle = colors.shirt;
+    ctx.fillRect(cuffX - 1, cuffY - 1, 2, 2);
+    if (colors.cuffAccent) {
+        ctx.fillStyle = colors.cuffAccent;
+        ctx.fillRect(cuffX - 1, cuffY, 1, 1);
+    }
+
+    const hx = Math.round(wx) - 1;
+    const hy = Math.round(wy) - 1;
+    ctx.fillStyle = colors.outline;
+    ctx.fillRect(hx - 1, hy - 1, 5, 5);
+    ctx.fillStyle = colors.skin;
+    ctx.fillRect(hx, hy, 3, 3);
+    ctx.fillStyle = colors.skinShade;
+    ctx.fillRect(hx, hy + 2, 3, 1);
+}
+
 function characterMotion(role: RoleCode, pose: Pose) {
     const bend =
         pose === 'sit-prep'
@@ -230,67 +311,254 @@ function characterMotion(role: RoleCode, pose: Pose) {
     const head =
         torso - 14 + (gesture === 'nod' ? 2 : gesture === 'surprise' ? -2 : 0);
     const tilt = gesture === 'tilt' || pose === 'aim' ? -2 : bend;
-    const high = [
-        'wave',
-        'stretch',
-        'reach',
-        'present',
-        'high-five',
-        'surprise',
-    ].includes(gesture);
-    const extended = ['offer', 'receive', 'point', 'shake', 'strike'].includes(
-        gesture,
-    );
-    const mid =
-        carrying ||
+
+    const build = wardrobe[role].build;
+    const bodyX = 11 - build;
+    const bodyW = 14 + build * 2;
+    const fS: readonly [number, number] = [bodyX - 1, torso + 3];
+    const nS: readonly [number, number] = [bodyX + bodyW, torso + 3];
+
+    // Default relaxed arm poses (standing or seated)
+    let farArm: ArmPose = seated
+        ? {
+              shoulder: fS,
+              elbow: [fS[0] - 1, torso + 6],
+              wrist: [fS[0] + 1, torso + 9],
+          }
+        : {
+              shoulder: fS,
+              elbow: [fS[0] - 1, torso + 7],
+              wrist: [fS[0] - 1, torso + 11],
+          };
+    let nearArm: ArmPose = seated
+        ? {
+              shoulder: nS,
+              elbow: [nS[0] + 1, torso + 6],
+              wrist: [nS[0] - 1, torso + 9],
+          }
+        : {
+              shoulder: nS,
+              elbow: [nS[0] + 1, torso + 7],
+              wrist: [nS[0] + 1, torso + 11],
+          };
+
+    if (carrying) {
+        // Steady carrying arms while walking
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0], torso + 7],
+            wrist: [fS[0] + 3, torso + 6],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 1, torso + 7],
+            wrist: [nS[0] + 2, torso + 6],
+        };
+    } else if (walk >= 0) {
+        // Opposite arm-to-leg walking swing synced cleanly to the 6-frame gait
+        const swing = Math.round(stride * 0.75);
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0] - 1 + Math.round(swing * 0.45), torso + 7],
+            wrist: [
+                fS[0] - 1 + swing,
+                torso + 11 - Math.round(Math.abs(swing) * 0.25),
+            ],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 1 - Math.round(swing * 0.45), torso + 7],
+            wrist: [
+                nS[0] + 1 - swing,
+                torso + 11 - Math.round(Math.abs(swing) * 0.25),
+            ],
+        };
+    } else if (gesture === 'raise-start') {
+        // Intermediate transition frame: shoulder lifts, elbow bends cleanly at chest height
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 3, torso + 3],
+        };
+    } else if (gesture === 'wave' || gesture === 'high-five') {
+        // Natural bent-elbow raised forearm cleanly beside shoulder (clear of head)
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 3, torso + 5],
+            wrist: [nS[0] + 4, torso - 2],
+        };
+    } else if (gesture === 'present' || gesture === 'point') {
+        // Confident diagonal presentation / pointing gesture toward display or audience
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0] - 1, torso + 6],
+            wrist: [fS[0] + 2, torso + 8],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 3, torso + 5],
+            wrist: [nS[0] + 6, torso + 1],
+        };
+    } else if (gesture === 'talk') {
+        // Subtle one-handed conversational gesture at mid-torso
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 3, torso + 6],
+        };
+    } else if (gesture === 'speech-open' || gesture === 'laugh') {
+        // Balanced open-hand explanation / warm laugh
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0] - 2, torso + 6],
+            wrist: [fS[0] - 2, torso + 7],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 4, torso + 6],
+        };
+    } else if (gesture === 'speech-accent') {
+        // Restrained emphatic gesture at upper chest (never shooting above head)
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 5, torso + 3],
+        };
+    } else if (gesture === 'shrug') {
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0] - 2, torso + 6],
+            wrist: [fS[0] - 4, torso + 4],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 4, torso + 4],
+        };
+    } else if (gesture === 'surprise') {
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0] - 2, torso + 5],
+            wrist: [fS[0] - 3, torso + 1],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 5],
+            wrist: [nS[0] + 3, torso + 1],
+        };
+    } else if (gesture === 'stretch') {
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0] - 2, torso + 1],
+            wrist: [fS[0] - 2, torso - 4],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 1],
+            wrist: [nS[0] + 2, torso - 4],
+        };
+    } else if (gesture === 'offer' || gesture === 'shake') {
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 5, torso + 5],
+        };
+    } else if (gesture === 'receive') {
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0], torso + 6],
+            wrist: [fS[0] + 2, torso + 6],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 4, torso + 6],
+        };
+    } else if (gesture === 'sip' || gesture === 'eat') {
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 1, torso],
+        };
+    } else if (gesture === 'think' || gesture === 'adjust') {
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] - 1, torso + 1],
+        };
+    } else if (
+        gesture === 'type' ||
+        gesture === 'type-tap' ||
+        gesture === 'mouse' ||
+        gesture === 'write'
+    ) {
+        const tap = gesture === 'type-tap' ? -1 : 0;
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0], torso + 6],
+            wrist: [fS[0] + 3, torso + 6 + (gesture === 'mouse' ? 1 : tap)],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 3, torso + 6 - tap],
+        };
+    } else if (gesture === 'read' || gesture === 'page') {
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0], torso + 6],
+            wrist: [fS[0] + 3, torso + 7],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + 2, torso + (gesture === 'page' ? 5 : 7)],
+        };
+    } else if (gesture === 'reach') {
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 5],
+            wrist: [nS[0] + 5, torso + 2],
+        };
+    } else if (
         [
-            'think',
-            'sip',
-            'eat',
-            'talk',
-            'write',
-            'type',
-            'mouse',
-            'game',
-            'cook',
             'cup',
-            'read',
             'carry',
-            'water',
-            'speech-open',
-            'speech-accent',
-            'laugh',
-            'grip',
+            'cook',
             'pour',
             'serve',
+            'water',
+            'grip',
             'chew',
-            'page',
-            'aim',
+            'game',
             'arcade-left',
             'arcade-right',
-            'adjust',
-            'watch',
-        ].includes(gesture);
-    const handX = extended
-        ? gesture === 'receive'
-            ? 28
-            : 31
-        : high || gesture === 'arcade-right'
-          ? 28
-          : mid
-            ? 27
-            : 24;
-    const handY = high
-        ? torso - 5
-        : gesture === 'point' || gesture === 'speech-accent'
-          ? torso + 1
-          : extended
-            ? torso + 5
-            : ['sip', 'eat', 'think', 'adjust'].includes(gesture)
-              ? torso - 3
-              : mid
-                ? torso + 6
-                : torso + 11 - stride;
+            'aim',
+            'strike',
+        ].includes(gesture)
+    ) {
+        const lift =
+            gesture === 'pour' || gesture === 'water' || gesture === 'strike'
+                ? 4
+                : 6;
+        const reachX =
+            gesture === 'strike' || gesture === 'arcade-right' ? 5 : 3;
+        farArm = {
+            shoulder: fS,
+            elbow: [fS[0], torso + 6],
+            wrist: [fS[0] + 2, torso + 7],
+        };
+        nearArm = {
+            shoulder: nS,
+            elbow: [nS[0] + 2, torso + 6],
+            wrist: [nS[0] + reachX, torso + lift],
+        };
+    }
+
+    const handX = nearArm.wrist[0];
+    const handY = nearArm.wrist[1];
+
     return {
         bend,
         gesture,
@@ -301,6 +569,8 @@ function characterMotion(role: RoleCode, pose: Pose) {
         torso,
         head,
         tilt,
+        farArm,
+        nearArm,
         handX,
         handY,
     };
@@ -344,8 +614,8 @@ export function drawCharacter(
         torso,
         head,
         tilt,
-        handX,
-        handY,
+        farArm,
+        nearArm,
     } = characterMotion(role, pose);
 
     ctx.save();
@@ -368,6 +638,27 @@ export function drawCharacter(
         px(9, head + 5, 5, 13, outline);
         px(10, head + 6, 4, 11 + bob, hair);
         px(11, head + 7, 1, 8, hairLight);
+    }
+
+    // Far arm rendered BEHIND torso for authentic isometric depth layering
+    const armPalette = {
+        outline,
+        upper: blazer,
+        lower: lapel,
+        shirt,
+        skin,
+        skinShade,
+        cuffAccent: role === 'A05' ? tie : undefined,
+    };
+    const isRearDesk =
+        rear && (pose === 'type' || pose === 'type-tap' || pose === 'mouse');
+    if (!isRearDesk && !(gesture === 'fold' && !rear)) {
+        drawArticulatedArm(ctx, farArm, {
+            ...armPalette,
+            upper: blazerShadow,
+            lower: blazer,
+            cuffAccent: undefined,
+        });
     }
 
     // Legs & tailored trousers + dark leather shoes anchored cleanly at y = 51
@@ -435,19 +726,33 @@ export function drawCharacter(
         px(12, torso + 4, 2, 1, shirtShade);
     }
 
-    // Arms & hands (with keyboard-reaching rear arms when typing at desk)
-    if (rear && (pose === 'type' || pose === 'type-tap' || pose === 'mouse')) {
+    // Near arm & hands (articulated shoulder -> elbow -> wrist; rear desk typing aligned to keyboard)
+    if (isRearDesk) {
         const tap = pose === 'type-tap' ? 1 : 0;
-        px(24, torso + 2, 5, 7, outline);
-        px(25, torso + 2, 3, 6, blazer);
-        px(27, torso + 1, 4, 5, lapel);
-        px(28, torso - 4, 4, 6, lapel);
-        px(29, torso - 6 - tap, 3, 3, shirt);
-        px(30, torso - 9 - tap, 4, 3, skin);
+        drawArticulatedArm(
+            ctx,
+            {
+                shoulder: [bodyX + bodyW, torso + 3],
+                elbow: [bodyX + bodyW + 3, torso],
+                wrist: [bodyX + bodyW + 5, torso - 5 - tap],
+            },
+            armPalette,
+        );
         if (pose === 'mouse') {
-            px(9, torso - 2, 4, 7, blazer);
-            px(10, torso - 7, 4, 6, lapel);
-            px(11, torso - 10, 4, 4, skin);
+            drawArticulatedArm(
+                ctx,
+                {
+                    shoulder: [bodyX - 1, torso + 3],
+                    elbow: [bodyX - 2, torso - 1],
+                    wrist: [bodyX, torso - 6],
+                },
+                {
+                    ...armPalette,
+                    upper: blazerShadow,
+                    lower: blazer,
+                    cuffAccent: undefined,
+                },
+            );
         }
     } else if (gesture === 'fold' && !rear) {
         // Upper sleeves bent cleanly into folded arms (no duplicate hanging hands)
@@ -461,48 +766,7 @@ export function drawCharacter(
         px(bodyX + 2, torso + 8, bodyW - 4, 2, lapel);
         px(bodyX + bodyW - 6, torso + 8, 3, 2, skin);
     } else {
-        const farHand = torso + 11 + (walk >= 0 ? stride : 0);
-        // Far arm
-        px(bodyX - 3, torso + 2, 4, 9, outline);
-        px(
-            bodyX - 2,
-            torso + 2,
-            2,
-            Math.max(4, farHand - torso - 2),
-            blazerShadow,
-        );
-        px(bodyX - 2, farHand - 1, 2, 1, shirt);
-        px(bodyX - 2, farHand, 2, 3, skin);
-        // Near arm
-        px(bodyX + bodyW - 1, torso + 2, 4, 8, outline);
-        px(bodyX + bodyW, torso + 2, 2, 6, lapel);
-        px(
-            Math.min(25, handX),
-            Math.min(torso + 6, handY),
-            4,
-            Math.abs(handY - torso - 6) + 2,
-            blazer,
-        );
-        if (handX > 26) {
-            px(26, handY + 1, handX - 25, 3, outline);
-            px(26, handY, handX - 25, 2, lapel);
-        }
-        px(handX - 1, handY, 2, 2, shirt);
-        px(handX, handY, 3, 3, skin);
-        if (role === 'A05') px(handX, handY, 2, 1, tie);
-    }
-
-    if (gesture === 'shrug' || gesture === 'surprise') {
-        px(6, torso + 3, 6, 4, lapel);
-        px(5, torso + 2, 3, 3, skin);
-        if (gesture === 'shrug') {
-            px(25, torso + 3, 6, 4, lapel);
-            px(30, torso + 2, 3, 3, skin);
-        }
-    }
-    if (pose === 'stretch') {
-        px(6, torso - 5, 4, 11, lapel);
-        px(6, torso - 8, 3, 3, skin);
+        drawArticulatedArm(ctx, nearArm, armPalette);
     }
 
     // Neck connecting torso and head
@@ -691,8 +955,23 @@ export const characterFrame = (role: RoleCode, direction: Facing, pose: Pose) =>
 
 export function propGrip(role: RoleCode, direction: Facing, pose: Pose) {
     const side = direction.endsWith('left') ? -1 : 1;
-    const { handX, handY } = characterMotion(role, pose);
-    return { x: side * (handX + 1 - width / 2), y: handY + 1 - height, side };
+    const { handX, handY, gesture } = characterMotion(role, pose);
+    const behind =
+        direction.startsWith('back') &&
+        ![
+            'wave',
+            'high-five',
+            'present',
+            'point',
+            'raise-start',
+            'celebrate',
+        ].includes(gesture);
+    return {
+        x: side * (handX + 1 - width / 2),
+        y: handY + 1 - height,
+        side,
+        behind,
+    };
 }
 
 export function createCharacterAtlas(scene: Phaser.Scene) {

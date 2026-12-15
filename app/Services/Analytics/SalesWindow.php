@@ -9,7 +9,7 @@ final readonly class SalesWindow
 {
     public const FIRST_DATE = '1000-01-01';
 
-    public const GROUPS = ['day', 'week', 'month', 'year'];
+    public const GROUPS = ['day', 'week', 'month', 'quarter', 'year'];
 
     public int $firstDay;
 
@@ -49,6 +49,7 @@ final readonly class SalesWindow
         return match ($this->group) {
             'week' => $date->startOfWeek(CarbonImmutable::MONDAY)->toDateString(),
             'month' => $date->startOfMonth()->toDateString(),
+            'quarter' => $date->firstOfQuarter()->toDateString(),
             'year' => $date->startOfYear()->toDateString(),
             default => $date->toDateString(),
         };

@@ -9,7 +9,15 @@ import { workstationAt } from './office-data-layout';
 import { box, front, panel, trim } from './office-geometry';
 import { drawFridgeOpening } from './office-kitchen-art';
 import type { Prop } from './office-dialogue';
-import { coffeeCupAt, gardenBed, project, receptionClock } from './office-map';
+import {
+    coffeeCupAt,
+    gardenBed,
+    presentationBoard,
+    presentationScreen,
+    project,
+    receptionClock,
+    sameTile,
+} from './office-map';
 import type { Tile } from './office-map';
 import type { ActivityName } from './office-personalities';
 
@@ -209,7 +217,11 @@ export function drawObjectResponse(
         panel(ink, lip, 0.114, 0.884, 11, 16, 0xa17a57);
         trim(ink, lip, 13, 0xe0bd8d, 0.455, 0.554);
     } else if (activity === 'board') {
-        drawPlanningBoard(ink, tile, elapsed);
+        if (sameTile(tile, presentationBoard)) {
+            drawPresentation(ink, presentationScreen, elapsed);
+        } else {
+            drawPlanningBoard(ink, tile, elapsed);
+        }
     } else if (activity === 'decorate') {
         const p = project(...workstationAt(tile).attachments.lamp);
         pixel(p, 0x806951, -1, 0, 2, 13);

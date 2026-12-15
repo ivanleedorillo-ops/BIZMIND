@@ -9,6 +9,8 @@ use App\Models\Forecast;
 use App\Services\Analytics\AnalyticsSnapshots;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\Analytics\SalesWindow;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 
 final class RevenueForecasts
@@ -17,7 +19,15 @@ final class RevenueForecasts
 
     public const RECORDED_SPEC = 'weekly-recorded-sales-v1';
 
+    public const MONTHLY_SPEC = 'monthly-summary-v1';
+
     private const HISTORY_WEEKS = 104;
+
+    private const MONTHLY_REQUIRED = 6;
+
+    private const MONTHLY_HOLDOUT = 2;
+
+    private const MONTHLY_HORIZON = 3;
 
     public function __construct(private AnalyticsSnapshots $snapshots, private RevenueForecastEngine $engine, private SalesAnalytics $analytics) {}
 
@@ -64,22 +74,24 @@ final class RevenueForecasts
 
     /**
      * Find the most recent complete run of recorded weeks on or before the requested date.
+     * Supports both detailed transactions and daily summary datasets.
      *
      * @param  list<string>  $availableSources
      */
     public function loadRecorded(Business $business, string $through, string $source, array $availableSources): Forecast
     {
-        $bounds = $this->analytics->committedSales($business, $source)
-            ->selectRaw('MIN(business_date) AS first_sale, MAX(business_date) AS last_sale')->first();
+        $range = $this->analytics->availableDateRange($business, $source);
+        $firstSale = $range['min'];
+        $lastSale = $range['max'];
 
-        if ($bounds?->last_sale !== null) {
-            $lastSunday = CarbonImmutable::parse(min($through, $bounds->last_sale), 'UTC')
+        if ($lastSale !== null) {
+            $lastSunday = CarbonImmutable::parse(min($through, $lastSale), 'UTC')
                 ->startOfWeek(CarbonImmutable::SUNDAY)->toDateString();
             if ($lastSunday >= SalesWindow::FIRST_DATE) {
                 $through = $lastSunday;
             }
         }
-        $firstObservedDay = $bounds?->first_sale !== null && $bounds->first_sale <= $through ? $bounds->first_sale : null;
+        $firstObservedDay = $firstSale !== null && $firstSale <= $through ? $firstSale : null;
         $snapshot = $this->snapshot($business, $through, $source, $availableSources, $firstObservedDay);
         $available = $this->latestUsableCutoff($snapshot, true);
         if ($available !== null && $available !== $through) {
@@ -88,6 +100,47 @@ final class RevenueForecasts
         }
 
         return $this->save($business, $snapshot, $through, self::RECORDED_SPEC);
+    }
+
+    /**
+     * Adaptive monthly forecasting for monthly summary, product summary, and wide-format datasets (Types D, E, F).
+     * Requires at least 6 consecutive calendar months (4 training + 2 holdout) and projects 3 months ahead.
+     *
+     * @param  list<string>  $availableSources
+     */
+    public function loadMonthlySummary(Business $business, ?string $source, array $availableSources): Forecast
+    {
+        $range = $this->analytics->availableDateRange($business, $source);
+        $today = CarbonImmutable::today($business->timezone)->toDateString();
+        $to = $range['max'] ?? $today;
+        $from = $range['min'] ?? CarbonImmutable::parse($to, 'UTC')->startOfMonth()->toDateString();
+        $from = max(SalesWindow::FIRST_DATE, $from);
+        if ($from > $to) {
+            $from = $to;
+        }
+        // Align to calendar month boundaries within the 10-year SalesWindow limit
+        $toEnd = CarbonImmutable::parse($to, 'UTC')->endOfMonth()->toDateString();
+        $fromStart = max(
+            SalesWindow::FIRST_DATE,
+            CarbonImmutable::parse($from, 'UTC')->startOfMonth()->toDateString(),
+            SalesWindow::date(SalesWindow::dayNumber($toEnd) - 3600)->startOfMonth()->toDateString(),
+        );
+
+        $snapshot = $this->snapshots->load($business, new SalesWindow($fromStart, $toEnd, 'month', $source), $availableSources);
+
+        return $business->forecasts()->firstOrCreate([
+            'analytics_result_id' => $snapshot->id,
+            'forecast_spec_key' => self::MONTHLY_SPEC,
+        ], function () use ($snapshot, $toEnd) {
+            $data = $this->evaluateMonthly($snapshot);
+
+            return [
+                'cutoff_date' => $toEnd,
+                'horizon_weeks' => self::MONTHLY_HORIZON,
+                'status' => $data['reason'] === null ? ForecastStatus::Ready : ForecastStatus::InsufficientHistory,
+                'forecast_and_evaluation' => $data,
+            ];
+        });
     }
 
     /** @param list<string> $availableSources */
@@ -148,7 +201,9 @@ final class RevenueForecasts
     /** @param array<string, mixed> $bucket */
     private function weeklyRevenue(array $bucket, bool $recorded): ?string
     {
-        $usable = $recorded ? ($bucket['transactions'] ?? 0) > 0 : $bucket['confirmed_days'] === 7;
+        $usable = $recorded
+            ? (($bucket['transactions'] ?? 0) > 0 || ($bucket['recorded_days'] ?? 0) > 0)
+            : $bucket['confirmed_days'] === 7;
 
         return $bucket['days'] === 7 && $usable ? $bucket['revenue'] : null;
     }
@@ -174,7 +229,12 @@ final class RevenueForecasts
 
         $eligibleWeeks = count($eligible);
         $requiredWeeks = RevenueForecastEngine::REQUIRED_WEEKS;
-        $context = ['history' => $history, 'eligible_weeks' => $eligibleWeeks, 'required_weeks' => $requiredWeeks];
+        $context = [
+            'granularity' => 'week',
+            'history' => $history,
+            'eligible_weeks' => $eligibleWeeks,
+            'required_weeks' => $requiredWeeks,
+        ];
 
         if ($eligibleWeeks < $requiredWeeks) {
             $reason = match (true) {
@@ -213,5 +273,215 @@ final class RevenueForecasts
             'training_weeks' => $eligibleWeeks - RevenueForecastEngine::HORIZON, 'holdout' => $holdout,
             'models' => $results['models'], 'projection' => $projection, 'range_blocks' => $results['range_blocks'],
         ];
+    }
+
+    /**
+     * Evaluate monthly summary datasets deterministically across 4 models
+     * (Naive, 3-Month Moving Average, Exponential Smoothing, and Linear Trend).
+     *
+     * @return array<string, mixed>
+     */
+    private function evaluateMonthly(AnalyticsResult $snapshot): array
+    {
+        $history = [];
+        $eligible = [];
+        $allConfirmed = true;
+
+        foreach ($snapshot->metrics_and_provenance['trend'] as $bucket) {
+            $hasRevenue = $bucket['revenue'] !== null && (($bucket['recorded_days'] ?? 0) > 0 || $bucket['confirmed_days'] === $bucket['days']);
+            $month = [
+                'from' => $bucket['from'],
+                'to' => $bucket['to'],
+                'days' => $bucket['days'],
+                'confirmed_days' => $bucket['confirmed_days'],
+                'revenue' => $hasRevenue ? $bucket['revenue'] : null,
+            ];
+            $history[] = $month;
+            if ($month['revenue'] === null) {
+                $eligible = [];
+                $allConfirmed = true;
+            } else {
+                $eligible[] = $month;
+                if ($bucket['confirmed_days'] < $bucket['days']) {
+                    $allConfirmed = false;
+                }
+            }
+        }
+
+        $eligibleCount = count($eligible);
+        $context = [
+            'granularity' => 'month',
+            'confirmed_complete' => $eligibleCount >= self::MONTHLY_REQUIRED && $allConfirmed,
+            'history' => $history,
+            'eligible_weeks' => $eligibleCount,
+            'required_weeks' => self::MONTHLY_REQUIRED,
+        ];
+
+        if ($eligibleCount < self::MONTHLY_REQUIRED) {
+            $reason = $snapshot->metrics_and_provenance['selected_sources'] === [] ? 'no_sources' : 'monthly_history_short';
+
+            return [
+                ...$context, 'reason' => $reason, 'model' => null, 'model_label' => null,
+                'training_weeks' => 0, 'holdout' => [], 'models' => [], 'projection' => [], 'range_blocks' => 0,
+            ];
+        }
+
+        $scale = in_array($snapshot->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
+        $series = array_map(static fn (array $m) => BigDecimal::of((string) $m['revenue']), $eligible);
+        $training = array_slice($series, 0, -self::MONTHLY_HOLDOUT);
+        $holdoutValues = array_slice($series, -self::MONTHLY_HOLDOUT);
+
+        $candidates = [
+            'naive' => 'Naive (last month)',
+            'moving_average' => 'Three-month moving average',
+            'exponential_smoothing' => 'Exponential smoothing',
+            'linear_trend' => 'Linear trend',
+        ];
+
+        $bestKey = 'naive';
+        $bestLabel = $candidates['naive'];
+        $lowestError = null;
+        $bestHoldoutPreds = [];
+        $scores = [];
+
+        foreach ($candidates as $key => $label) {
+            $preds = $this->predictMonthly($key, $training, self::MONTHLY_HOLDOUT, $scale);
+            $absTotal = BigDecimal::zero();
+            $sqTotal = BigDecimal::zero();
+            $pctTotal = BigDecimal::zero();
+
+            foreach ($holdoutValues as $idx => $actual) {
+                $err = $actual->minus($preds[$idx])->abs();
+                $absTotal = $absTotal->plus($err);
+                $sqTotal = $sqTotal->plus($err->power(2));
+                if ($actual->isZero()) {
+                    $pctTotal = null;
+                } elseif ($pctTotal !== null) {
+                    $pctTotal = $pctTotal->plus($err->dividedBy($actual, 12, RoundingMode::HalfUp));
+                }
+            }
+
+            $mae = (string) $absTotal->dividedBy(self::MONTHLY_HOLDOUT, $scale, RoundingMode::HalfUp);
+            $rmse = (string) $sqTotal->dividedByExact(self::MONTHLY_HOLDOUT)->sqrt($scale, RoundingMode::HalfUp);
+            $mape = $pctTotal === null ? null : (string) $pctTotal->multipliedBy(100)->dividedBy(self::MONTHLY_HOLDOUT, 2, RoundingMode::HalfUp);
+
+            $scores[] = [
+                'model' => $key,
+                'label' => $label,
+                'mae' => $mae,
+                'rmse' => $rmse,
+                'mape' => $mape,
+                'holdout_prediction' => (string) $preds[0],
+            ];
+
+            if ($lowestError === null || $absTotal->isLessThan($lowestError)) {
+                $bestKey = $key;
+                $bestLabel = $label;
+                $lowestError = $absTotal;
+                $bestHoldoutPreds = $preds;
+            }
+        }
+
+        $holdout = [];
+        foreach (array_slice($eligible, -self::MONTHLY_HOLDOUT) as $idx => $month) {
+            $holdout[] = [
+                'from' => $month['from'],
+                'to' => $month['to'],
+                'actual' => $month['revenue'],
+                'predicted' => (string) $bestHoldoutPreds[$idx],
+            ];
+        }
+
+        $futureValues = $this->predictMonthly($bestKey, $series, self::MONTHLY_HORIZON, $scale);
+        $lastEnd = CarbonImmutable::parse((string) end($eligible)['to'], 'UTC')->startOfMonth();
+        $projection = [];
+        foreach ($futureValues as $step => $value) {
+            $monthStart = $lastEnd->addMonths($step + 1)->startOfMonth();
+            $projection[] = [
+                'from' => $monthStart->toDateString(),
+                'to' => $monthStart->endOfMonth()->toDateString(),
+                'value' => (string) $value,
+                'lower' => null,
+                'upper' => null,
+            ];
+        }
+
+        return [
+            ...$context,
+            'reason' => null,
+            'model' => $bestKey,
+            'model_label' => $bestLabel,
+            'training_weeks' => $eligibleCount - self::MONTHLY_HOLDOUT,
+            'holdout' => $holdout,
+            'models' => $scores,
+            'projection' => $projection,
+            'range_blocks' => 0,
+        ];
+    }
+
+    /**
+     * @param  list<BigDecimal>  $series
+     * @param  non-negative-int  $scale
+     * @return list<BigDecimal>
+     */
+    private function predictMonthly(string $model, array $series, int $steps, int $scale): array
+    {
+        $n = count($series);
+        if ($model === 'naive') {
+            $val = $series[$n - 1]->toScale($scale, RoundingMode::HalfUp);
+
+            return array_fill(0, $steps, $val);
+        }
+        if ($model === 'moving_average') {
+            $slice = array_slice($series, -min(3, $n));
+            $sum = BigDecimal::zero();
+            foreach ($slice as $v) {
+                $sum = $sum->plus($v);
+            }
+            $val = $sum->dividedBy(count($slice), $scale, RoundingMode::HalfUp);
+
+            return array_fill(0, $steps, $val);
+        }
+        if ($model === 'exponential_smoothing') {
+            $alpha = BigDecimal::of('0.4');
+            $oneMinus = BigDecimal::of('0.6');
+            $level = $series[0];
+            for ($i = 1; $i < $n; $i++) {
+                $level = $alpha->multipliedBy($series[$i])->plus($oneMinus->multipliedBy($level));
+            }
+            $val = $level->toScale($scale, RoundingMode::HalfUp);
+
+            return array_fill(0, $steps, $val);
+        }
+
+        // Ordinary least-squares linear trend on t = 0..n-1
+        $sumT = BigDecimal::zero();
+        $sumY = BigDecimal::zero();
+        $sumTT = BigDecimal::zero();
+        $sumTY = BigDecimal::zero();
+        foreach ($series as $t => $y) {
+            $bt = BigDecimal::of($t);
+            $sumT = $sumT->plus($bt);
+            $sumY = $sumY->plus($y);
+            $sumTT = $sumTT->plus($bt->multipliedBy($bt));
+            $sumTY = $sumTY->plus($bt->multipliedBy($y));
+        }
+        $bn = BigDecimal::of($n);
+        $denom = $bn->multipliedBy($sumTT)->minus($sumT->multipliedBy($sumT));
+        if ($denom->isZero()) {
+            $val = $series[$n - 1]->toScale($scale, RoundingMode::HalfUp);
+
+            return array_fill(0, $steps, $val);
+        }
+        $slope = $bn->multipliedBy($sumTY)->minus($sumT->multipliedBy($sumY))->dividedBy($denom, 12, RoundingMode::HalfUp);
+        $intercept = $sumY->minus($slope->multipliedBy($sumT))->dividedBy($bn, 12, RoundingMode::HalfUp);
+
+        $out = [];
+        for ($s = 0; $s < $steps; $s++) {
+            $pred = $intercept->plus($slope->multipliedBy(BigDecimal::of($n + $s)));
+            $out[] = $pred->isNegative() ? BigDecimal::zero()->toScale($scale) : $pred->toScale($scale, RoundingMode::HalfUp);
+        }
+
+        return $out;
     }
 }

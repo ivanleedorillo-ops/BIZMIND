@@ -79,10 +79,22 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             ->timeout($this->timeout);
 
         try {
-            if (! $this->permitted()) {
-                return new WorkflowProviderResult(null, 0, 0, 'provider_disabled');
-            }
-            $response = $client->post($url, $body);
+            $attempts = 0;
+            do {
+                if (! $this->permitted()) {
+                    return new WorkflowProviderResult(null, 0, 0, 'provider_disabled');
+                }
+                $response = $client->post($url, $body);
+                $attempts++;
+                if ($response->status() === 503 && $attempts < 2) {
+                    if (! app()->runningUnitTests()) {
+                        usleep(1_500_000);
+                    }
+
+                    continue;
+                }
+                break;
+            } while ($attempts < 2);
         } catch (ConnectionException $exception) {
             Log::warning('Gemini provider connection failure.', [
                 'model' => $request->model,
@@ -178,6 +190,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             429 => (str_contains($message, 'daily') || str_contains($message, 'billing'))
                 ? 'provider_quota'
                 : 'rate_limited',
+            502, 503, 504 => 'rate_limited',
             default => null,
         };
 

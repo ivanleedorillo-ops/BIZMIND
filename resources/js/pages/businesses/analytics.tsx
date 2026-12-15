@@ -1,12 +1,15 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     CalendarDays,
+    CheckCircle2,
     ChevronRight,
     Coins,
     Database,
     ListFilter,
     Percent,
     Receipt,
+    ShieldCheck,
     TrendingDown,
     TrendingUp,
     Wallet,
@@ -17,11 +20,11 @@ import AnalyticsChart from '@/components/businesses/analytics-chart';
 import DataPage from '@/components/businesses/data-page';
 import InputError from '@/components/input-error';
 import { StatusBadge } from '@/components/status-badge';
+import { TableExport } from '@/components/table-export';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { EmptyState } from '@/components/ui/empty-state';
-import { TableExport } from '@/components/table-export';
 import { exactDecimal, money } from '@/lib/sales-display';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +42,7 @@ type Bucket = Metrics & {
     to: string;
     days: number;
     confirmed_days: number;
+    recorded_days?: number;
 };
 type Ranking = {
     total: number;
@@ -47,9 +51,48 @@ type Ranking = {
         name: string;
         sku: string | null;
         revenue: string;
-        quantity: string;
+        quantity: string | null;
         gross_profit: string | null;
     }[];
+};
+type UnconfirmedImport = {
+    id: number;
+    name: string;
+    source: string | null;
+    dataset_type: string;
+    completeness_status: string;
+    reporting_frequency: string | null;
+    recorded_start: string | null;
+    recorded_end: string | null;
+    recorded_periods: number | null;
+    confirm_url: string;
+};
+type CoverageIntelligence = {
+    status:
+        | 'confirmed'
+        | 'awaiting_confirmation'
+        | 'partial'
+        | 'conflicting'
+        | 'missing';
+    status_label: string;
+    dataset_type?: string;
+    reporting_frequency: string;
+    total_days: number;
+    recorded_days: number;
+    recorded_pct: number;
+    confirmed_days: number;
+    confirmed_pct: number;
+    confirmed_zero_days: number;
+    inferred_days: number;
+    missing_days: number;
+    missing_pct: number;
+    partial_days: number;
+    conflicting_days: number;
+    previous_recorded_days: number;
+    previous_confirmed_days: number;
+    synthetic_transactions: boolean;
+    warnings: string[];
+    unconfirmed_imports: UnconfirmedImport[];
 };
 type Snapshot = {
     id: number;
@@ -65,14 +108,24 @@ type Snapshot = {
         summary: Metrics;
         days: number;
         current_coverage: number;
+        coverage?: CoverageIntelligence;
         previous: {
             from: string;
             to: string;
             confirmed_days: number;
+            recorded_days?: number;
             revenue: string | null;
         };
         growth: string | null;
         growth_reason: 'coverage' | 'baseline' | null;
+        provisional_growth?: string | null;
+        growth_status?:
+            | 'confirmed'
+            | 'provisional'
+            | 'new_revenue'
+            | 'no_change'
+            | 'unavailable';
+        growth_detail?: string;
         trend: Bucket[];
         products: Ranking;
         categories: Ranking;
@@ -89,6 +142,11 @@ type Snapshot = {
             revision: number;
             coverage_start: string | null;
             coverage_end: string | null;
+            recorded_start?: string | null;
+            recorded_end?: string | null;
+            dataset_type?: string | null;
+            completeness_status?: string | null;
+            reporting_frequency?: string | null;
         }[];
     };
 };
@@ -96,6 +154,8 @@ type Props = {
     embedded?: boolean;
     business: { name: string; url: string };
     snapshot: Snapshot;
+    availableRange?: { min: string | null; max: string | null };
+    canConfirmCoverage?: boolean;
     availableSources: string[];
     analyticsUrl: string;
     snapshotUrl: string;
@@ -110,6 +170,16 @@ const dayFormat = new Intl.DateTimeFormat(undefined, {
     timeZone: 'UTC',
 });
 
+const datasetTypeLabels: Record<string, string> = {
+    detailed: 'Detailed transactions',
+    lines_no_id: 'Sales lines (auto IDs)',
+    daily_summary: 'Daily summary',
+    monthly_summary: 'Monthly summary',
+    product_summary: 'Product summary',
+    wide_format: 'Wide-format report',
+    mixed: 'Mixed datasets',
+};
+
 function count(value: number | null): string {
     return value === null ? 'Unavailable' : integerFormat.format(value);
 }
@@ -119,16 +189,36 @@ function percentage(value: string | null, signed = false): string {
     return `${signed && Number(value) > 0 ? '+' : ''}${exactDecimal(value)}%`;
 }
 
+function shiftDays(iso: string, delta: number): string {
+    const dt = new Date(`${iso}T00:00:00Z`);
+    dt.setUTCDate(dt.getUTCDate() + delta);
+    return dt.toISOString().slice(0, 10);
+}
+
+function shiftMonths(iso: string, months: number): string {
+    const dt = new Date(`${iso}T00:00:00Z`);
+    dt.setUTCMonth(dt.getUTCMonth() + months);
+    return dt.toISOString().slice(0, 10);
+}
+
+function dayDiff(from: string, to: string): number {
+    const start = Date.parse(`${from}T00:00:00Z`);
+    const end = Date.parse(`${to}T00:00:00Z`);
+    return Math.max(1, Math.round((end - start) / 86_400_000) + 1);
+}
+
 function Filters({
     snapshot,
     sources,
     url,
     embedded,
+    availableRange,
 }: {
     snapshot: Snapshot;
     sources: string[];
     url: string;
     embedded?: boolean;
+    availableRange?: { min: string | null; max: string | null };
 }) {
     const form = useForm({
         from: snapshot.from,
@@ -136,6 +226,29 @@ function Filters({
         group: snapshot.group,
         source: snapshot.source ?? '',
     });
+
+    const anchorEnd = availableRange?.max ?? snapshot.to;
+    const minAvailable = availableRange?.min ?? null;
+
+    function submitFilters(
+        nextFrom: string,
+        nextTo: string,
+        nextGroup: string,
+        nextSource: string,
+    ) {
+        const clampedFrom = nextFrom < '1000-01-01' ? '1000-01-01' : nextFrom;
+        const payload = {
+            from: clampedFrom,
+            to: nextTo,
+            group: nextGroup,
+            source: nextSource,
+            ...(embedded ? { panel: 'analytics' } : {}),
+        };
+        router.get(url, payload, {
+            preserveState: 'errors',
+            preserveScroll: embedded,
+        });
+    }
 
     function apply(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -145,12 +258,88 @@ function Filters({
         form.get(url, { preserveState: 'errors', preserveScroll: embedded });
     }
 
+    function applyPreset(
+        preset: '7d' | '30d' | '90d' | '6m' | '12m' | 'ytd' | 'all',
+    ) {
+        const to = anchorEnd;
+        let from = shiftDays(to, -29);
+        let group = form.data.group;
+
+        if (preset === '7d') {
+            from = shiftDays(to, -6);
+            group = 'day';
+        } else if (preset === '30d') {
+            from = shiftDays(to, -29);
+            group = 'day';
+        } else if (preset === '90d') {
+            from = shiftDays(to, -89);
+            group = 'week';
+        } else if (preset === '6m') {
+            from = shiftMonths(to, -6);
+            group = 'month';
+        } else if (preset === '12m') {
+            from = shiftDays(shiftMonths(to, -12), 1);
+            group = 'month';
+        } else if (preset === 'ytd') {
+            from = `${to.slice(0, 4)}-01-01`;
+            group = dayDiff(from, to) > 90 ? 'month' : 'day';
+        } else if (preset === 'all') {
+            from = minAvailable ?? shiftDays(to, -364);
+            const span = dayDiff(from, to);
+            group = span > 366 ? 'month' : span > 90 ? 'week' : 'day';
+        }
+
+        if (from > to) from = to;
+        submitFilters(from, to, group, form.data.source);
+    }
+
+    const presets: {
+        key: '7d' | '30d' | '90d' | '6m' | '12m' | 'ytd' | 'all';
+        label: string;
+    }[] = [
+        { key: '7d', label: '7D' },
+        { key: '30d', label: '30D' },
+        { key: '90d', label: '90D' },
+        { key: '6m', label: '6M' },
+        { key: '12m', label: '12M' },
+        { key: 'ytd', label: 'This year' },
+        ...(minAvailable ? [{ key: 'all' as const, label: 'All data' }] : []),
+    ];
+
     return (
         <form
             onSubmit={apply}
             aria-label="Sales analytics filters"
-            className="pixel-panel p-4 md:p-5"
+            className="pixel-panel space-y-3 p-4 md:p-5"
         >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+                <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Reporting period presets"
+                >
+                    <span className="mr-1 text-xs font-medium text-muted-foreground">
+                        Quick range:
+                    </span>
+                    {presets.map((preset) => (
+                        <Button
+                            key={preset.key}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 text-xs"
+                            onClick={() => applyPreset(preset.key)}
+                        >
+                            {preset.label}
+                        </Button>
+                    ))}
+                </div>
+                {minAvailable && anchorEnd && (
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                        Available: {minAvailable} → {anchorEnd}
+                    </span>
+                )}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_0.85fr_1.1fr_auto] lg:items-start">
                 <div className="space-y-2">
                     <Label htmlFor="analytics-from">From</Label>
@@ -193,6 +382,7 @@ function Filters({
                         <option value="day">Day</option>
                         <option value="week">Week</option>
                         <option value="month">Month</option>
+                        <option value="quarter">Quarter</option>
                         <option value="year">Year</option>
                     </select>
                     <InputError message={form.errors.group} />
@@ -233,6 +423,439 @@ function Filters({
     );
 }
 
+function CoverageIntelligencePanel({
+    snapshot,
+    snapshotUrl,
+    canConfirmCoverage,
+    embedded,
+}: {
+    snapshot: Snapshot;
+    snapshotUrl: string;
+    canConfirmCoverage: boolean;
+    embedded?: boolean;
+}) {
+    const cov = snapshot.data.coverage;
+    const totalDays = cov?.total_days ?? snapshot.data.days;
+    const recordedDays = cov?.recorded_days ?? snapshot.data.current_coverage;
+    const recordedPct =
+        cov?.recorded_pct ??
+        (totalDays > 0
+            ? Math.round((recordedDays / totalDays) * 1000) / 10
+            : 0);
+    const confirmedDays = cov?.confirmed_days ?? snapshot.data.current_coverage;
+    const confirmedPct =
+        cov?.confirmed_pct ??
+        (totalDays > 0
+            ? Math.round((confirmedDays / totalDays) * 1000) / 10
+            : 0);
+    const unconfirmedImports = cov?.unconfirmed_imports ?? [];
+
+    const [openConfirm, setOpenConfirm] = useState(false);
+    const [selectedImportId, setSelectedImportId] = useState<number>(
+        unconfirmedImports[0]?.id ?? 0,
+    );
+    const activeImport =
+        unconfirmedImports.find((item) => item.id === selectedImportId) ??
+        unconfirmedImports[0] ??
+        null;
+
+    const confirmForm = useForm({
+        decision: 'complete' as 'complete' | 'partial' | 'unsure',
+        coverage_start: activeImport?.recorded_start ?? snapshot.from,
+        coverage_end: activeImport?.recorded_end ?? snapshot.to,
+        confirmed_zero_dates_text: '',
+    });
+
+    function selectImport(id: number) {
+        setSelectedImportId(id);
+        const found = unconfirmedImports.find((item) => item.id === id);
+        if (found) {
+            confirmForm.setData({
+                ...confirmForm.data,
+                coverage_start: found.recorded_start ?? snapshot.from,
+                coverage_end: found.recorded_end ?? snapshot.to,
+            });
+        }
+    }
+
+    function submitConfirmation(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!activeImport) return;
+        const zeroDates = confirmForm.data.confirmed_zero_dates_text
+            .split(/[\s,]+/)
+            .map((v) => v.trim())
+            .filter(Boolean);
+        confirmForm.transform((data) => ({
+            decision: data.decision,
+            coverage_start:
+                data.decision === 'complete' ? data.coverage_start : null,
+            coverage_end:
+                data.decision === 'complete' ? data.coverage_end : null,
+            confirmed_zero_dates: zeroDates,
+            return_to: 'analytics',
+            office: embedded ? 1 : 0,
+        }));
+        confirmForm.post(activeImport.confirm_url, {
+            preserveScroll: true,
+            onSuccess: () => setOpenConfirm(false),
+        });
+    }
+
+    const statusTone =
+        cov?.status === 'confirmed'
+            ? 'success'
+            : cov?.status === 'conflicting'
+              ? 'danger'
+              : cov?.status === 'awaiting_confirmation' ||
+                  cov?.status === 'partial'
+                ? 'warning'
+                : 'neutral';
+
+    return (
+        <section
+            aria-label="Sales data coverage intelligence"
+            className="pixel-panel space-y-3 bg-muted/25 p-4 text-sm"
+        >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <CalendarDays
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-primary"
+                    />
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold">
+                                Sales data coverage ({snapshot.from} –{' '}
+                                {snapshot.to})
+                            </p>
+                            <StatusBadge
+                                label={
+                                    cov?.status_label ??
+                                    `${confirmedPct}% confirmed`
+                                }
+                                tone={statusTone}
+                                dot
+                            />
+                            {cov?.dataset_type && (
+                                <span className="rounded-sm border bg-card px-2 py-0.5 text-xs text-muted-foreground">
+                                    {datasetTypeLabels[cov.dataset_type] ??
+                                        cov.dataset_type}{' '}
+                                    · {cov.reporting_frequency}
+                                </span>
+                            )}
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                    <span className="font-medium text-foreground">
+                                        Recorded sales
+                                    </span>
+                                    <span className="font-mono text-muted-foreground tabular-nums">
+                                        {recordedDays} of {totalDays} days (
+                                        {recordedPct}%)
+                                    </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                    <div
+                                        className="h-full bg-sky-600 transition-all dark:bg-sky-400"
+                                        style={{
+                                            width: `${Math.min(100, recordedPct)}%`,
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                    <span className="font-medium text-foreground">
+                                        Confirmed completeness
+                                    </span>
+                                    <span className="font-mono text-muted-foreground tabular-nums">
+                                        {confirmedDays} of {totalDays} days (
+                                        {confirmedPct}%)
+                                    </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                    <div
+                                        className="h-full bg-emerald-600 transition-all dark:bg-emerald-400"
+                                        style={{
+                                            width: `${Math.min(100, confirmedPct)}%`,
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <span>
+                                {snapshot.data.selected_sources.length
+                                    ? `${snapshot.data.selected_sources.length} ${snapshot.data.selected_sources.length === 1 ? 'source' : 'sources'} in scope`
+                                    : 'No committed sales sources yet'}
+                            </span>
+                            {(cov?.confirmed_zero_days ?? 0) > 0 && (
+                                <span>
+                                    {cov?.confirmed_zero_days} confirmed
+                                    zero-sales day(s)
+                                </span>
+                            )}
+                            {(cov?.missing_days ?? 0) > 0 && (
+                                <span>
+                                    {cov?.missing_days} missing day(s) (
+                                    {cov?.missing_pct}%)
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </div>
+                <div className="flex flex-col items-start gap-2 sm:items-end">
+                    <Link
+                        href={snapshotUrl}
+                        className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
+                    >
+                        <Database aria-hidden="true" className="size-4" />{' '}
+                        Dataset revision {snapshot.revision}
+                    </Link>
+                    {snapshot.revision !== snapshot.latest_revision && (
+                        <p className="text-xs text-muted-foreground">
+                            Saved snapshot · Latest revision is{' '}
+                            {snapshot.latest_revision}.
+                        </p>
+                    )}
+                    {canConfirmCoverage &&
+                        unconfirmedImports.length > 0 &&
+                        !openConfirm && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setOpenConfirm(true)}
+                            >
+                                <ShieldCheck aria-hidden="true" />
+                                Confirm completeness
+                            </Button>
+                        )}
+                </div>
+            </div>
+
+            {cov && cov.warnings.length > 0 && (
+                <div
+                    role="status"
+                    className="pixel-callout pixel-callout-warning space-y-1 text-xs"
+                >
+                    {cov.warnings.map((warning) => (
+                        <p key={warning} className="flex items-start gap-1.5">
+                            <AlertTriangle
+                                aria-hidden="true"
+                                className="mt-0.5 size-3.5 shrink-0"
+                            />
+                            <span>{warning}</span>
+                        </p>
+                    ))}
+                </div>
+            )}
+
+            {canConfirmCoverage && openConfirm && activeImport !== null && (
+                <form
+                    onSubmit={submitConfirmation}
+                    className="space-y-3 rounded-md border bg-card p-4 text-sm"
+                    aria-label="Confirm reporting coverage"
+                >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <p className="font-semibold">
+                                Confirm reporting completeness without
+                                re-uploading
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                Imported file{' '}
+                                <span className="font-mono text-foreground">
+                                    {activeImport.name}
+                                </span>{' '}
+                                {activeImport.recorded_start &&
+                                    activeImport.recorded_end &&
+                                    `(${activeImport.recorded_start} to ${activeImport.recorded_end})`}
+                                . Confirming increments dataset revision and
+                                unlocks official revenue growth & forecasts.
+                            </p>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setOpenConfirm(false)}
+                        >
+                            Cancel
+                        </Button>
+                    </div>
+
+                    {unconfirmedImports.length > 1 && (
+                        <div className="space-y-1">
+                            <Label htmlFor="cov-import-select">
+                                Import to confirm
+                            </Label>
+                            <select
+                                id="cov-import-select"
+                                className="pixel-select"
+                                value={activeImport.id}
+                                onChange={(e) =>
+                                    selectImport(Number(e.target.value))
+                                }
+                            >
+                                {unconfirmedImports.map((imp) => (
+                                    <option key={imp.id} value={imp.id}>
+                                        {imp.name} ({imp.source ?? 'source'} ·{' '}
+                                        {imp.recorded_start ?? '?'} –{' '}
+                                        {imp.recorded_end ?? '?'})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
+                    <div className="grid gap-2 sm:grid-cols-3">
+                        {[
+                            {
+                                value: 'complete' as const,
+                                title: 'Complete sales report',
+                                desc: 'Includes all sales for this range (days without rows had zero sales).',
+                            },
+                            {
+                                value: 'partial' as const,
+                                title: 'Partial sales records',
+                                desc: 'Only a subset of dates, branches, or products is included.',
+                            },
+                            {
+                                value: 'unsure' as const,
+                                title: 'Not sure yet',
+                                desc: 'Keep growth and forecasts marked as provisional.',
+                            },
+                        ].map((opt) => (
+                            <label
+                                key={opt.value}
+                                className={cn(
+                                    'flex cursor-pointer flex-col gap-1 rounded-sm border p-3 text-xs transition-colors',
+                                    confirmForm.data.decision === opt.value
+                                        ? 'border-primary bg-primary/8'
+                                        : 'bg-muted/20 hover:bg-muted/40',
+                                )}
+                            >
+                                <span className="flex items-center gap-2 font-semibold text-foreground">
+                                    <input
+                                        type="radio"
+                                        name="coverage-decision"
+                                        className="accent-primary"
+                                        checked={
+                                            confirmForm.data.decision ===
+                                            opt.value
+                                        }
+                                        onChange={() =>
+                                            confirmForm.setData(
+                                                'decision',
+                                                opt.value,
+                                            )
+                                        }
+                                    />
+                                    {opt.title}
+                                </span>
+                                <span className="text-muted-foreground">
+                                    {opt.desc}
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+
+                    {confirmForm.data.decision === 'complete' && (
+                        <details className="rounded-sm border bg-muted/20 p-3 text-xs">
+                            <summary className="cursor-pointer font-medium">
+                                Advanced coverage dates & confirmed zero-sales
+                                days (optional)
+                            </summary>
+                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <Label htmlFor="cov-start">
+                                        First covered day
+                                    </Label>
+                                    <Input
+                                        id="cov-start"
+                                        type="date"
+                                        required
+                                        value={confirmForm.data.coverage_start}
+                                        onChange={(e) =>
+                                            confirmForm.setData(
+                                                'coverage_start',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={
+                                            confirmForm.errors.coverage_start
+                                        }
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="cov-end">
+                                        Last covered day
+                                    </Label>
+                                    <Input
+                                        id="cov-end"
+                                        type="date"
+                                        required
+                                        value={confirmForm.data.coverage_end}
+                                        onChange={(e) =>
+                                            confirmForm.setData(
+                                                'coverage_end',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={
+                                            confirmForm.errors.coverage_end
+                                        }
+                                    />
+                                </div>
+                                <div className="space-y-1 sm:col-span-2">
+                                    <Label htmlFor="cov-zero-dates">
+                                        Additional confirmed zero-sales dates
+                                        (YYYY-MM-DD, comma separated)
+                                    </Label>
+                                    <Input
+                                        id="cov-zero-dates"
+                                        type="text"
+                                        placeholder="e.g. 2026-12-25, 2026-12-26"
+                                        value={
+                                            confirmForm.data
+                                                .confirmed_zero_dates_text
+                                        }
+                                        onChange={(e) =>
+                                            confirmForm.setData(
+                                                'confirmed_zero_dates_text',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </div>
+                        </details>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={confirmForm.processing}
+                        >
+                            <CheckCircle2 aria-hidden="true" />
+                            {confirmForm.processing
+                                ? 'Saving…'
+                                : 'Save coverage status'}
+                        </Button>
+                        <InputError message={confirmForm.errors.decision} />
+                    </div>
+                </form>
+            )}
+        </section>
+    );
+}
+
 function Trend({ snapshot }: { snapshot: Snapshot }) {
     const [metric, setMetric] = useState<'revenue' | 'transactions'>('revenue');
     const title =
@@ -247,11 +870,14 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                 const startLabel = crossesYears
                     ? row.from
                     : dayFormat.format(new Date(`${row.from}T00:00:00Z`));
+                const quarterLabel = `${row.from.slice(0, 4)} Q${Math.floor((Number(row.from.slice(5, 7)) - 1) / 3) + 1}`;
                 return {
                     label:
                         snapshot.group === 'year'
                             ? row.from.slice(0, 4)
-                            : startLabel,
+                            : snapshot.group === 'quarter'
+                              ? quarterLabel
+                              : startLabel,
                     value: value === null ? null : Number(value),
                     tooltip:
                         metric === 'revenue'
@@ -281,7 +907,7 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                         Periods without sales or confirmed coverage appear as
-                        gaps.
+                        gaps rather than fabricated zeros.
                     </p>
                 </div>
                 <div
@@ -319,14 +945,14 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                                 aria-hidden="true"
                                 className="size-2.5 rounded-sm bg-[var(--chart-1)]"
                             />{' '}
-                            Complete coverage
+                            Confirmed complete coverage
                         </span>
                         <span className="flex items-center gap-1.5">
                             <span
                                 aria-hidden="true"
                                 className="size-2.5 rounded-sm bg-[#bd8153]"
                             />{' '}
-                            Observed with incomplete coverage
+                            Recorded sales (unconfirmed completeness)
                         </span>
                     </div>
                 </>
@@ -347,6 +973,7 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                                     'Period',
                                     'Net revenue',
                                     'Transactions',
+                                    'Recorded days',
                                     'Confirmed days',
                                 ].map((label) => (
                                     <th
@@ -371,6 +998,11 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                                     </td>
                                     <td className="px-3 py-2">
                                         {count(row.transactions)}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                        {row.recorded_days ??
+                                            row.confirmed_days}{' '}
+                                        of {row.days}
                                     </td>
                                     <td className="px-3 py-2">
                                         {row.confirmed_days} of {row.days}
@@ -465,7 +1097,14 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
                                             ? 'Product'
                                             : 'Category',
                                 },
-                                { key: 'quantity', header: 'Quantity sold' },
+                                {
+                                    key: 'quantity',
+                                    header: 'Quantity sold',
+                                    render: (r) =>
+                                        r.quantity === null
+                                            ? 'Unavailable'
+                                            : exactDecimal(r.quantity),
+                                },
                                 {
                                     key: 'revenue',
                                     header: 'Net revenue',
@@ -524,7 +1163,9 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
                                             )}
                                         </th>
                                         <td className="px-3 py-2 tabular-nums">
-                                            {exactDecimal(entry.quantity)}
+                                            {entry.quantity === null
+                                                ? 'Unavailable'
+                                                : exactDecimal(entry.quantity)}
                                         </td>
                                         <td className="px-3 py-2 whitespace-nowrap tabular-nums">
                                             {money(
@@ -556,6 +1197,8 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
 export default function Analytics({
     business,
     snapshot,
+    availableRange,
+    canConfirmCoverage = false,
     availableSources,
     analyticsUrl,
     snapshotUrl,
@@ -564,51 +1207,92 @@ export default function Analytics({
     embedded,
 }: Props) {
     const { summary, previous } = snapshot.data;
+    const cov = snapshot.data.coverage;
     const observed = snapshot.data.current_coverage < snapshot.data.days;
-    const coveragePct =
-        snapshot.data.days > 0
-            ? Math.min(
-                  100,
-                  Math.round(
-                      (snapshot.data.current_coverage / snapshot.data.days) *
-                          100,
-                  ),
-              )
-            : 0;
-    const growthNumber =
-        snapshot.data.growth === null ? null : Number(snapshot.data.growth);
+    const growthStatus =
+        snapshot.data.growth_status ??
+        (snapshot.data.growth !== null ? 'confirmed' : 'unavailable');
+    const displayGrowth =
+        snapshot.data.growth ??
+        (growthStatus === 'provisional'
+            ? (snapshot.data.provisional_growth ?? null)
+            : null);
+    const growthNumber = displayGrowth === null ? null : Number(displayGrowth);
+
+    const growthValue =
+        growthStatus === 'new_revenue'
+            ? 'New revenue'
+            : growthStatus === 'no_change' && displayGrowth === null
+              ? 'No change'
+              : percentage(displayGrowth, true);
+
+    const growthBadge =
+        growthStatus === 'confirmed'
+            ? { label: 'Confirmed', tone: 'success' as const }
+            : growthStatus === 'provisional'
+              ? { label: 'Provisional', tone: 'warning' as const }
+              : growthStatus === 'new_revenue'
+                ? { label: 'New', tone: 'info' as const }
+                : growthStatus === 'no_change'
+                  ? { label: 'Unchanged', tone: 'neutral' as const }
+                  : null;
+
+    const growthNote =
+        growthStatus === 'provisional'
+            ? `Recorded sales vs ${money(previous.revenue, snapshot.currency)} (${previous.from} – ${previous.to}) · Confirm completeness to lock`
+            : growthStatus === 'confirmed'
+              ? `Confirmed vs ${money(previous.revenue, snapshot.currency)} (${previous.from} – ${previous.to})`
+              : (snapshot.data.growth_detail ??
+                (snapshot.data.growth_reason === 'coverage'
+                    ? 'Requires complete coverage in both periods'
+                    : snapshot.data.growth_reason === 'baseline'
+                      ? 'Requires positive prior revenue'
+                      : `Previous: ${money(previous.revenue, snapshot.currency)}`));
 
     const metrics = [
         {
             label: 'Net revenue',
             value: money(summary.revenue, snapshot.currency),
             Icon: Wallet,
+            badge: null as {
+                label: string;
+                tone: 'success' | 'warning' | 'info' | 'neutral';
+            } | null,
             note:
                 observed && summary.revenue !== null
-                    ? 'Recorded sales from partial coverage'
+                    ? cov && cov.recorded_days >= cov.total_days
+                        ? 'Recorded sales (awaiting completeness confirmation)'
+                        : 'Recorded sales from unconfirmed coverage'
                     : 'After line discounts',
         },
         {
             label: 'Sales transactions',
             value: count(summary.transactions),
             Icon: Receipt,
-            note: 'Distinct recorded sales',
+            badge: null,
+            note: cov?.synthetic_transactions
+                ? 'Line-level estimates (auto-generated IDs)'
+                : summary.transactions === null && summary.revenue !== null
+                  ? 'Unavailable for aggregated summary data'
+                  : 'Distinct recorded sales',
         },
         {
             label: 'Average transaction',
             value: money(summary.average_transaction_value, snapshot.currency),
             Icon: Coins,
+            badge: null,
             note: summary.transactions
                 ? 'Net revenue per sale'
-                : 'Requires at least one sale',
+                : 'Requires transaction-level sales',
         },
         {
             label: 'Revenue growth',
-            value: percentage(snapshot.data.growth, true),
+            value: growthValue,
             Icon:
                 growthNumber !== null && growthNumber < 0
                     ? TrendingDown
                     : TrendingUp,
+            badge: growthBadge,
             tone:
                 growthNumber === null
                     ? undefined
@@ -617,23 +1301,20 @@ export default function Analytics({
                       : growthNumber < 0
                         ? 'text-rose-700 dark:text-rose-300'
                         : undefined,
-            note:
-                snapshot.data.growth_reason === 'coverage'
-                    ? 'Requires complete coverage in both periods'
-                    : snapshot.data.growth_reason === 'baseline'
-                      ? 'Requires positive prior revenue'
-                      : `Previous: ${money(previous.revenue, snapshot.currency)}`,
+            note: growthNote,
         },
         {
             label: 'Gross profit',
             value: money(summary.gross_profit, snapshot.currency),
             Icon: Wallet,
+            badge: null,
             note: `${count(summary.costed_lines)} of ${count(summary.line_count)} lines have known costs`,
         },
         {
             label: 'Gross margin',
             value: percentage(summary.gross_margin),
             Icon: Percent,
+            badge: null,
             note: 'Requires known costs and positive net revenue',
         },
     ];
@@ -658,64 +1339,28 @@ export default function Analytics({
                 sources={availableSources}
                 url={analyticsUrl}
                 embedded={embedded}
+                availableRange={availableRange}
             />
-            <div className="pixel-panel flex flex-wrap items-center justify-between gap-4 bg-muted/30 px-4 py-3.5 text-sm">
-                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <CalendarDays
-                        aria-hidden="true"
-                        className="mt-0.5 size-4 shrink-0 text-primary"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-medium">
-                                {snapshot.data.current_coverage} of{' '}
-                                {snapshot.data.days} days confirmed
-                            </p>
-                            <StatusBadge
-                                label={`${coveragePct}% coverage`}
-                                tone={
-                                    coveragePct === 100
-                                        ? 'success'
-                                        : coveragePct > 0
-                                          ? 'warning'
-                                          : 'neutral'
-                                }
-                            />
-                        </div>
-                        <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted">
-                            <div
-                                className="h-full bg-primary transition-all"
-                                style={{ width: `${coveragePct}%` }}
-                            />
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                            {snapshot.data.selected_sources.length
-                                ? `${snapshot.data.selected_sources.length} ${snapshot.data.selected_sources.length === 1 ? 'source' : 'sources'} in scope`
-                                : 'No committed sales sources yet'}
-                        </p>
-                    </div>
-                </div>
-                <div className="space-y-0.5 text-sm">
-                    <Link
-                        href={snapshotUrl}
-                        className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
-                    >
-                        <Database aria-hidden="true" className="size-4" />{' '}
-                        Dataset revision {snapshot.revision}
-                    </Link>
-                    {snapshot.revision !== snapshot.latest_revision && (
-                        <p className="text-xs text-muted-foreground">
-                            Saved snapshot. Latest data revision is{' '}
-                            {snapshot.latest_revision}.
-                        </p>
-                    )}
-                </div>
-            </div>
+            <CoverageIntelligencePanel
+                key={`cov-${snapshot.id}-${snapshot.revision}`}
+                snapshot={snapshot}
+                snapshotUrl={snapshotUrl}
+                canConfirmCoverage={canConfirmCoverage}
+                embedded={embedded}
+            />
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {metrics.map(({ label, value, note, Icon, tone }) => (
+                {metrics.map(({ label, value, note, Icon, tone, badge }) => (
                     <div key={label} className="pixel-panel space-y-1.5 p-4">
                         <dt className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
-                            <span>{label}</span>
+                            <span className="flex items-center gap-2">
+                                {label}
+                                {badge && (
+                                    <StatusBadge
+                                        label={badge.label}
+                                        tone={badge.tone}
+                                    />
+                                )}
+                            </span>
                             <Icon
                                 aria-hidden="true"
                                 className="size-4 shrink-0 text-muted-foreground/75"
@@ -820,6 +1465,8 @@ export default function Analytics({
                 <div className="space-y-3 border-t p-4 text-sm">
                     <p className="text-muted-foreground">
                         Previous period {previous.from} to {previous.to} ·{' '}
+                        {previous.recorded_days ?? previous.confirmed_days} of{' '}
+                        {snapshot.data.days} days recorded ·{' '}
                         {previous.confirmed_days} of {snapshot.data.days} days
                         confirmed.
                     </p>
@@ -862,8 +1509,11 @@ export default function Analytics({
                                         <span className="text-muted-foreground">
                                             {item.source} · Revision{' '}
                                             {item.revision}
-                                            {item.coverage_start &&
-                                                ` · ${item.coverage_start} to ${item.coverage_end}`}
+                                            {item.coverage_start
+                                                ? ` · Confirmed ${item.coverage_start} to ${item.coverage_end}`
+                                                : item.recorded_start
+                                                  ? ` · Recorded ${item.recorded_start} to ${item.recorded_end} (unconfirmed)`
+                                                  : ''}
                                         </span>
                                     </li>
                                 ))}

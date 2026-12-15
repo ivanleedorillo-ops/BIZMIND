@@ -9,7 +9,6 @@ import {
 import { drawWalls, swingDoor } from './office-walls';
 import type { WallArt } from './office-walls';
 import { officeAction } from './office-actions';
-import type { OfficeSound } from './office-audio';
 import { OfficeBubbles } from './office-bubbles';
 import type { DialogueAnchor } from './office-bubbles';
 import {
@@ -42,6 +41,8 @@ import {
     groundDepth,
     operations,
     opsMonitor,
+    presentationBoard,
+    presentationDepth,
     presentationScreen,
     project,
     rooms,
@@ -86,7 +87,6 @@ type Avatar = {
     response: Phaser.GameObjects.Graphics;
     hand: Phaser.GameObjects.Graphics;
     held?: Prop;
-    lastSound?: OfficeSound;
     decoration: Phaser.GameObjects.Graphics;
     desk: Tile;
     meetingSeat: Tile;
@@ -123,7 +123,6 @@ class HeadquartersScene extends Phaser.Scene {
     private motionTime = 0;
     private walls: WallArt[] = [];
     private doorPanels: WallArt[] = [];
-    private readonly openingDoors = new Set<string>();
     private effects?: Phaser.GameObjects.Graphics;
     private foliage: Phaser.GameObjects.Graphics[] = [];
     private foliageBeat?: number;
@@ -147,7 +146,6 @@ class HeadquartersScene extends Phaser.Scene {
         private readonly ready: (scene: HeadquartersScene) => void,
         private readonly unavailable: () => void,
         private readonly publish: (snapshot: OfficeLifeSnapshot) => void,
-        private readonly playSound: (sound: OfficeSound) => void,
     ) {
         super('headquarters');
     }
@@ -168,7 +166,7 @@ class HeadquartersScene extends Phaser.Scene {
             this.foliage = drawFurniture(this, this.select);
             this.opsTelemetry = this.add
                 .graphics()
-                .setDepth(groundDepth(opsMonitor, 2.86));
+                .setDepth(groundDepth(opsMonitor, 1.87));
             drawOperationsTelemetry(this.opsTelemetry, opsMonitor);
             createCharacterAtlas(this);
             this.marker = this.add.graphics().setDepth(-1);
@@ -277,15 +275,6 @@ class HeadquartersScene extends Phaser.Scene {
         for (const id of this.transferStarts.keys()) {
             if (!activeTransferIds.has(id)) this.transferStarts.delete(id);
         }
-        if (
-            prior &&
-            stations.some(
-                ({ role }) =>
-                    state.agents[role] === 'working' &&
-                    prior.agents[role] !== 'working',
-            )
-        )
-            this.playSound('assignment');
         if (
             !immediate &&
             state.selection !== prior?.selection &&
@@ -522,6 +511,7 @@ class HeadquartersScene extends Phaser.Scene {
             const p = project(c, r, (frame.seat?.height ?? 0) * sit);
             const feetDepth = groundDepth([c, r], 0.11);
             const atKeyboard = frame.seat?.kind === 'office' && sit > 0;
+            const onBench = frame.seat?.kind === 'bench' && sit > 0.15;
             const depth = atKeyboard
                 ? Math.max(
                       feetDepth,
@@ -530,7 +520,9 @@ class HeadquartersScene extends Phaser.Scene {
                           0.04,
                       ),
                   )
-                : feetDepth;
+                : onBench && frame.seat
+                  ? Math.max(feetDepth, groundDepth(frame.seat.position, 0.08))
+                  : feetDepth;
             avatar.sprite
                 .setPosition(Math.round(p.x), Math.round(p.y))
                 .setDepth(depth);
@@ -558,9 +550,6 @@ class HeadquartersScene extends Phaser.Scene {
                     animate ? pace : 0,
                 );
             avatar.gesture.setVisible(celebrating);
-            if (animate && action.sound && action.sound !== avatar.lastSound)
-                this.playSound(action.sound);
-            avatar.lastSound = action.sound;
             let propPoint: ReturnType<typeof project> | undefined;
             if (action.prop) {
                 const grip = propGrip(frame.role, avatar.facing, pose);
@@ -575,7 +564,7 @@ class HeadquartersScene extends Phaser.Scene {
                     grip.side,
                     pose === 'pour' || pose === 'sip' || pose === 'sit-sip',
                 );
-                avatar.hand.setDepth(depth + 0.09);
+                avatar.hand.setDepth(grip.behind ? depth - 0.02 : depth + 0.09);
             }
             avatar.held = action.prop;
             avatar.hand.setVisible(!!action.prop);
@@ -628,8 +617,8 @@ class HeadquartersScene extends Phaser.Scene {
                         if (frame.state === 'meeting')
                             avatar.response.setDepth(
                                 groundDepth(
-                                    displayLayout(responseAt, 'screen').ground,
-                                    0.02,
+                                    presentationScreen,
+                                    presentationDepth + 0.02,
                                 ),
                             );
                         else
@@ -682,16 +671,26 @@ class HeadquartersScene extends Phaser.Scene {
                                 frame.activity === 'tv' ||
                                 frame.activity === 'board' ||
                                 frame.activity === 'console'
-                            )
+                            ) {
+                                const isUnified =
+                                    frame.activity === 'board' &&
+                                    sameTile(responseAt, presentationBoard);
                                 avatar.response.setDepth(
-                                    groundDepth(
-                                        displayLayout(
-                                            responseAt,
-                                            frame.activity,
-                                        ).ground,
-                                        0.03,
-                                    ),
+                                    isUnified
+                                        ? groundDepth(
+                                              presentationScreen,
+                                              presentationDepth + 0.02,
+                                          )
+                                        : groundDepth(
+                                              displayLayout(
+                                                  responseAt,
+                                                  frame.activity,
+                                                  1,
+                                              ).ground,
+                                              0.03,
+                                          ),
                                 );
+                            }
                             if (frame.activity === 'water')
                                 avatar.response.setDepth(
                                     groundDepth(
@@ -1036,12 +1035,6 @@ class HeadquartersScene extends Phaser.Scene {
         for (const art of this.doorPanels) {
             const { wall, panel, opacity } = art;
             const open = this.life.doorOpenness(wall.key);
-            if (open && !this.openingDoors.has(wall.key)) {
-                this.openingDoors.add(wall.key);
-                this.playSound('door');
-            } else if (!open) {
-                this.openingDoors.delete(wall.key);
-            }
             if (panel) {
                 panel.setAlpha(opacity).setVisible(opacity > 0);
                 const step = Math.round(open * 12);
@@ -1065,21 +1058,14 @@ export function mountOffice(
     ready: (scene: HeadquartersScene) => void,
     unavailable: () => void,
     publish: (snapshot: OfficeLifeSnapshot) => void,
-    playSound: (sound: OfficeSound) => void,
 ) {
     const game = new Phaser.Game({
         type: Phaser.CANVAS,
         width: viewWidth,
         height: viewHeight,
         parent,
-        scene: new HeadquartersScene(
-            select,
-            ready,
-            unavailable,
-            publish,
-            playSound,
-        ),
-        backgroundColor: '#222b37',
+        scene: new HeadquartersScene(select, ready, unavailable, publish),
+        backgroundColor: '#282b27',
         pixelArt: true,
         roundPixels: true,
         banner: false,
