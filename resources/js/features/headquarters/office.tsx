@@ -298,7 +298,7 @@ export default function Office({
         <div
             ref={panel}
             className={cn(
-                'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-[#2f4b44] bg-[#222b37] text-[#d9e9df]',
+                'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border bg-[var(--office-frame)] text-[var(--office-ink)]',
                 expanded ? 'fixed inset-0 z-50' : 'relative rounded-md',
                 fillViewport && !expanded && 'lg:h-full',
             )}
@@ -306,7 +306,7 @@ export default function Office({
             aria-modal={expanded || undefined}
             aria-label="Interactive isometric office"
         >
-            <div className="z-10 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-b border-[#2b4540] bg-[#162d2e] px-2 py-1 text-xs text-[#d9e9df]">
+            <div className="z-10 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-b border-white/10 bg-[var(--office-toolbar)] px-2 py-1 text-xs text-[var(--office-ink)]">
                 <div className="flex items-center gap-0.5">
                     <CameraButton
                         label="Zoom out"
@@ -347,17 +347,17 @@ export default function Office({
 
                 <span
                     aria-hidden="true"
-                    className="mx-0.5 hidden h-4 w-px bg-[#2f4b44] sm:block"
+                    className="mx-0.5 hidden h-4 w-px bg-white/15 sm:block"
                 />
 
                 <label className="flex items-center gap-1">
-                    <span className="hidden text-[#9ec0b1] xl:inline">
+                    <span className="hidden text-[#c2beb2] xl:inline">
                         Walls
                     </span>
                     <select
                         aria-label="Wall visibility"
                         value={wallMode}
-                        className="rounded border border-[#46635d] bg-[#183330] px-1.5 py-0.5 text-xs"
+                        className="rounded border border-white/15 bg-[#262925] px-1.5 py-0.5 text-xs text-[var(--office-ink)]"
                         onChange={(event) =>
                             setWallMode(event.target.value as WallMode)
                         }
@@ -372,7 +372,7 @@ export default function Office({
                     <>
                         <span
                             aria-hidden="true"
-                            className="mx-0.5 hidden h-4 w-px bg-[#2f4b44] sm:block"
+                            className="mx-0.5 hidden h-4 w-px bg-white/15 sm:block"
                         />
                         <div className="flex flex-wrap items-center gap-1">
                             {toolbarExtra}
@@ -382,7 +382,7 @@ export default function Office({
 
                 <div className="ml-auto flex items-center gap-0.5">
                     {statusNote && (
-                        <span className="mr-1.5 hidden text-[11px] text-[#9ec0b1] 2xl:inline">
+                        <span className="mr-1.5 hidden text-[11px] text-[#c2beb2] 2xl:inline">
                             {statusNote}
                         </span>
                     )}
@@ -396,7 +396,7 @@ export default function Office({
                         onClick={() => void toggleAudio()}
                     >
                         {levels.enabled ? (
-                            <Volume2 className="size-3.5 text-emerald-300" />
+                            <Volume2 className="size-3.5 text-[var(--office-mint)]" />
                         ) : (
                             <VolumeX className="size-3.5" />
                         )}
@@ -410,7 +410,7 @@ export default function Office({
                                     openMenu === 'effects' ? null : 'effects',
                                 )
                             }
-                            className="flex cursor-pointer items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-[#2b4b46] aria-expanded:border-[#84af98] aria-expanded:bg-[#2b4b46]"
+                            className="flex cursor-pointer items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-white/10 aria-expanded:border-[var(--office-mint)]/60 aria-expanded:bg-white/10"
                         >
                             <SlidersHorizontal
                                 aria-hidden="true"
@@ -419,11 +419,11 @@ export default function Office({
                             <span className="hidden md:inline">Effects</span>
                         </button>
                         {openMenu === 'effects' && (
-                            <div className="absolute right-0 z-20 mt-1 w-max space-y-2 rounded-md border border-[#567870] bg-[#183330] p-3 shadow-xl">
+                            <div className="absolute right-0 z-20 mt-1 w-max space-y-2 rounded-md border border-white/15 bg-[#2b2e29] p-3 text-[var(--office-ink)] shadow-xl">
                                 <label className="flex cursor-pointer gap-2">
                                     <input
                                         type="checkbox"
-                                        className="accent-emerald-400"
+                                        className="accent-[var(--office-mint)]"
                                         checked={effects}
                                         onChange={(event) =>
                                             setEffects(event.target.checked)
@@ -434,7 +434,7 @@ export default function Office({
                                 <label className="flex cursor-pointer gap-2">
                                     <input
                                         type="checkbox"
-                                        className="accent-emerald-400"
+                                        className="accent-[var(--office-mint)]"
                                         checked={dayCycle}
                                         disabled={!effects}
                                         onChange={(event) =>
@@ -443,10 +443,10 @@ export default function Office({
                                     />
                                     Day and night cycle
                                 </label>
-                                <label className="flex cursor-pointer gap-2 border-t border-[#567870] pt-2">
+                                <label className="flex cursor-pointer gap-2 border-t border-white/12 pt-2">
                                     <input
                                         type="checkbox"
-                                        className="accent-emerald-400"
+                                        className="accent-[var(--office-mint)]"
                                         checked={levels.enabled}
                                         onChange={() => void toggleAudio()}
                                     />
@@ -470,7 +470,7 @@ export default function Office({
                                             max={1}
                                             step={0.05}
                                             value={levels[channel]}
-                                            className="w-20 accent-emerald-400"
+                                            className="w-20 accent-[var(--office-mint)]"
                                             onChange={(event) =>
                                                 setLevels({
                                                     ...levels,
@@ -546,7 +546,7 @@ export default function Office({
                 />
                 {screen !== 'ready' && (
                     <p
-                        className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-sm text-emerald-100/85"
+                        className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center text-sm text-[var(--office-ink)]/85"
                         role="status"
                     >
                         {screen === 'loading'
@@ -580,7 +580,7 @@ function CameraButton({
             aria-pressed={pressed}
             disabled={disabled}
             onClick={onClick}
-            className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-[#2b4b46] focus-visible:outline-2 disabled:opacity-45 aria-pressed:border-[#84af98] aria-pressed:bg-[#2b4b46]"
+            className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-white/10 focus-visible:outline-2 disabled:opacity-45 aria-pressed:border-[var(--office-mint)]/60 aria-pressed:bg-white/10"
         >
             {children}
         </button>

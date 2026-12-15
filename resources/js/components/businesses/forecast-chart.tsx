@@ -76,12 +76,12 @@ export default function ForecastChart({
         const gridColor =
             styles.getPropertyValue('--border').trim() || '#dbe2db';
         const actualColor =
-            styles.getPropertyValue('--chart-1').trim() || '#39917a';
+            styles.getPropertyValue('--chart-1').trim() || '#4b7359';
         const forecastColor =
-            styles.getPropertyValue('--chart-2').trim() || '#597cdd';
-        const rangeFill = dark ? '#92b1ff2e' : '#597cdd30';
-        const tooltipBg = dark ? '#101e1b' : '#162923';
-        const tooltipBorder = dark ? '#38554a' : '#283f35';
+            styles.getPropertyValue('--chart-2').trim() || '#5b799c';
+        const rangeFill = dark ? '#8caad02e' : '#5b799c2c';
+        const tooltipBg = dark ? '#2b2e29' : '#2c312c';
+        const tooltipBorder = dark ? '#444941' : '#4a5049';
 
         const values = (field: keyof Omit<ForecastPoint, 'week'>) =>
             points.map((point) =>

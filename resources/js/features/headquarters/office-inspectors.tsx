@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useAppearance } from '@/hooks/use-appearance';
 import { cn } from '@/lib/utils';
 import type { RoleCode } from './activity';
 import { characterPortrait } from './office-characters';
@@ -113,8 +114,13 @@ export function AgentPortrait({
     role: RoleCode;
     className?: string;
 }) {
+    const { resolvedAppearance } = useAppearance();
+    const background = resolvedAppearance === 'dark' ? 'night' : 'daylight';
     const [portrait, setPortrait] = useState('');
-    useEffect(() => setPortrait(characterPortrait(role)), [role]);
+    useEffect(
+        () => setPortrait(characterPortrait(role, { scale: 2, background })),
+        [role, background],
+    );
     return portrait ? (
         <img
             src={portrait}

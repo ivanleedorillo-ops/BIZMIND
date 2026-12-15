@@ -245,24 +245,52 @@ export function drawChair(
     };
     const upholstered = kind === 'lounge';
     const task = kind === 'office' || kind === 'game';
+    const room = roomAt([c, r]);
     const frame = task ? graphite : kind === 'meeting' ? brass : walnut;
+    const loungeUpholstery = (): { base: Palette; cushion: Palette } => {
+        if (room === 'reception') {
+            return {
+                base: [0x7d9b8d, 0x4b675b, 0x648275],
+                cushion: [0x8fad9f, 0x58776a, 0x729385],
+            };
+        }
+        if (room === 'executive') {
+            return {
+                base: [0xb99874, 0x7e634a, 0x9c7e5f],
+                cushion: [0xc8a987, 0x8d7157, 0xab8d6d],
+            };
+        }
+        // Employee Lounge warm muted terracotta collection
+        return {
+            base: [0xc9856b, 0x8b5647, 0xa96d59],
+            cushion: [0xd8977e, 0x9a6353, 0xba7c67],
+        };
+    };
+    const loungeTone = upholstered ? loungeUpholstery() : null;
     const cushion: Palette =
         kind === 'game'
             ? [0x716384, 0x413a56, 0x524967]
-            : upholstered
-              ? [0xc5866e, 0x865349, 0xa5695c]
+            : loungeTone
+              ? loungeTone.base
               : kind === 'dining'
                 ? [0xd5c69c, 0x8d775d, 0xad9975]
                 : jade;
-    const cushionLight: Palette = upholstered
-        ? [0xd39880, 0x945f55, 0xb5796a]
-        : cushion;
+    const cushionLight: Palette = loungeTone ? loungeTone.cushion : cushion;
 
     const drawBase = layer === 'all' || layer === 'base';
     const drawBack = layer === 'all' || layer === 'back';
 
     if (drawBase) {
-        tile(g, x + 0.18, y + 0.19, 0.65, 0.64, 0, 0x373433, 0.25);
+        tile(
+            g,
+            x + (upholstered ? 0.13 : 0.18),
+            y + (upholstered ? 0.13 : 0.19),
+            upholstered ? 0.74 : 0.65,
+            upholstered ? 0.74 : 0.64,
+            0,
+            0x2f2823,
+            0.24,
+        );
         if (task) {
             part(0.19, 0.446, 0.62, 0.092, 1, 2, frame);
             part(0.455, 0.19, 0.09, 0.62, 1, 2, frame);
@@ -275,14 +303,18 @@ export function drawChair(
             ])
                 part(u, v, 0.075, 0.077, 0, 2, graphite);
         } else if (upholstered) {
-            // Tapered walnut legs + solid upholstered lounge plinth matching the 3-seater sofa
-            for (const u of [0.2, 0.73])
-                for (const v of [0.22, 0.71])
-                    part(u, v, 0.072, 0.072, 0, 4, walnut);
-            part(0.16, 0.17, 0.68, 0.66, 4, 4, walnut);
-            part(0.17, 0.17, 0.66, 0.64, 7.5, 4.5, cushion);
-            // Plush sculpted seat cushion with subtle lip
-            part(0.22, 0.19, 0.56, 0.5, 11.5, 2.8, cushionLight);
+            // Reconstructed modern club armchair matching the unified 3-seater sofa:
+            // 4 tapered walnut legs, solid timber plinth, seamless seat deck, and plush inset seat cushion
+            for (const u of [0.18, 0.74])
+                for (const v of [0.18, 0.74])
+                    part(u, v, 0.075, 0.075, 0, 3.8, walnut);
+            part(0.14, 0.14, 0.72, 0.72, 3.5, 2.1, walnut);
+            part(0.12, 0.12, 0.76, 0.76, 5.4, 3.6, cushion);
+            // Far armrest anchored solidly from plinth up
+            part(0.12, 0.13, 0.13, 0.74, 5.4, 10.2, cushion);
+            part(0.13, 0.15, 0.11, 0.68, 15.3, 1.5, cushionLight);
+            // Generous slightly inset seat cushion
+            part(0.255, 0.14, 0.49, 0.54, 8.9, 3.8, cushionLight);
         } else {
             for (const u of [0.27, 0.66])
                 for (const v of [0.27, 0.63])
@@ -299,13 +331,12 @@ export function drawChair(
                 part(u, 0.69, 0.065, 0.071, 11, 13, frame);
             for (const z of [15, 21]) part(0.246, 0.69, 0.503, 0.08, z, 2, oak);
         } else if (upholstered) {
-            // Matching tailored lounge armchair backrest & rounded padded armrests
-            part(0.16, 0.68, 0.68, 0.16, 11, 13, cushion);
-            part(0.21, 0.62, 0.58, 0.11, 13, 9.5, cushionLight);
-            for (const u of [0.15, 0.75]) {
-                part(u, 0.2, 0.1, 0.62, 10, 7.5, cushion);
-                part(u + 0.01, 0.22, 0.08, 0.56, 17, 1.8, cushionLight);
-            }
+            // Cohesive rear backrest frame, tailored back cushion, and near structural armrest
+            part(0.12, 0.73, 0.76, 0.15, 5.4, 16.0, cushion);
+            part(0.255, 0.61, 0.49, 0.14, 12.1, 8.1, cushionLight);
+            // Near armrest anchored down to the plinth
+            part(0.75, 0.13, 0.13, 0.74, 5.4, 10.2, cushion);
+            part(0.76, 0.15, 0.11, 0.68, 15.3, 1.5, cushionLight);
         } else {
             const top = kind === 'game' ? 26 : 21;
             part(0.227, 0.683, 0.54, 0.106, 10, top - 10, frame);
@@ -423,24 +454,34 @@ export function drawConferenceTable(g: Graphics, [c, r]: Tile) {
     }
 }
 
-export function drawSofaPart(
+export type SofaSlot =
+    | 'all'
+    | 'base-left'
+    | 'base-mid'
+    | 'base-right'
+    | 'back-left'
+    | 'back-right';
+
+// Reconstructed unified 3-seater modern office sofa with 4 tapered walnut legs,
+// continuous plinth & deck, 3 equal inset seat cushions, 3 aligned back cushions,
+// and full-height anchored armrests (zero floating cube props or disjointed halves).
+export function drawSofa(
     g: Graphics,
     c: number,
     r: number,
-    start: boolean,
-    end: boolean,
-    layer: 'all' | 'base' | 'back' = 'all',
+    vertical: boolean,
+    slot: SofaSlot = 'all',
 ) {
-    const lounge = roomAt([c, r]) === 'lounge';
-    const fabric: Palette = lounge ? [0xc5866e, 0x865349, 0xa5695c] : jade;
-    const cushionTop: Palette = lounge
-        ? [0xd39880, 0x945f55, 0xb5796a]
-        : [0x93b2a7, 0x54776e, 0x76988f];
-    const accentPillow: Palette = lounge
-        ? [0xe3d1ae, 0xa59272, 0xc7b491]
-        : [0xd9c7a3, 0x978566, 0xbaaa86];
-    const origin = start ? 0.05 : 0;
-    const span = 1 - origin - (end ? 0.05 : 0);
+    const room = roomAt([c, r]);
+    const terracotta = room === 'lounge';
+    const fabric: Palette = terracotta
+        ? [0xc9856b, 0x8b5647, 0xa96d59]
+        : [0x7d9b8d, 0x4b675b, 0x648275];
+    const cushionTop: Palette = terracotta
+        ? [0xd8977e, 0x9a6353, 0xba7c67]
+        : [0x8fad9f, 0x58776a, 0x729385];
+    const welt: number = terracotta ? 0x945c4c : 0x506e62;
+
     const part = (
         u: number,
         v: number,
@@ -450,85 +491,102 @@ export function drawSofaPart(
         h: number,
         mat: Palette,
     ) => {
-        if (lounge) box(g, c + v, r + origin + u, length, width, z, h, mat);
-        else box(g, c + origin + u, r + v, width, length, z, h, mat);
+        if (vertical) box(g, c + v, r + u, length, width, z, h, mat);
+        else box(g, c + u, r + v, width, length, z, h, mat);
+    };
+    const shadow = (u: number, v: number, width: number, length: number) => {
+        if (vertical) tile(g, c + v, r + u, length, width, 0, 0x2f2823, 0.24);
+        else tile(g, c + u, r + v, width, length, 0, 0x2f2823, 0.24);
     };
 
-    const drawBase = layer === 'all' || layer === 'base';
-    const drawBack = layer === 'all' || layer === 'back';
+    const draw = (target: Exclude<SofaSlot, 'all'>) =>
+        slot === 'all' || slot === target;
 
-    if (drawBase) {
-        // Tapered walnut legs + clean timber plinth base
-        if (start) {
-            part(0.06, 0.14, 0.08, 0.08, 0, 4, walnut);
-            part(0.06, 0.78, 0.08, 0.08, 0, 4, walnut);
-        }
-        if (end) {
-            part(span - 0.14, 0.14, 0.08, 0.08, 0, 4, walnut);
-            part(span - 0.14, 0.78, 0.08, 0.08, 0, 4, walnut);
-        }
-        part(0, 0.12, span, 0.76, 3.5, 3, walnut);
-        // Upholstered lower frame
-        part(0, 0.1, span, 0.8, 6, 4.5, fabric);
-        // Sculpted 3-seater cushions (each 1-tile half gets clean cushion seams forming 3 balanced seats across the 2-tile sofa)
-        const insetStart = start ? 0.13 : 0.02;
-        const insetEnd = end ? 0.13 : 0.02;
-        const usable = span - insetStart - insetEnd;
-        const midSplit = start ? usable * 0.64 : usable * 0.36;
-        part(insetStart, 0.12, midSplit - 0.02, 0.56, 10, 3.5, cushionTop);
-        part(
-            insetStart + midSplit + 0.015,
-            0.12,
-            usable - midSplit - 0.015,
-            0.56,
-            10,
-            3.5,
-            cushionTop,
-        );
-        // Subtle front welt trim
-        const seatFront = front(
-            lounge ? 'column' : 'row',
-            (lounge ? c : r) + 0.1,
-            (lounge ? r : c) + origin,
-        );
-        trim(g, seatFront, 9.5, fabric[0], 0.05, span - 0.05);
+    if (draw('base-left')) {
+        shadow(0.06, 0.12, 0.68, 0.78);
+        // Far tapered walnut legs
+        part(0.1, 0.17, 0.075, 0.075, 0, 3.8, walnut);
+        part(0.1, 0.77, 0.075, 0.075, 0, 3.8, walnut);
+        // Continuous walnut plinth & upholstered lower deck (left section)
+        part(0.05, 0.12, 0.69, 0.76, 3.5, 2.1, walnut);
+        part(0.04, 0.1, 0.7, 0.78, 5.4, 3.6, fabric);
+        // Far structural armrest anchored seamlessly from the plinth up
+        part(0.04, 0.11, 0.14, 0.77, 5.4, 10.2, fabric);
+        part(0.05, 0.13, 0.12, 0.71, 15.3, 1.5, cushionTop);
+        // Seat cushion #1 (slightly inset, crisp seam edge)
+        part(0.19, 0.12, 0.52, 0.55, 8.9, 3.9, cushionTop);
     }
 
-    if (drawBack) {
-        // Tailored backrest structure + sculpted tufted back cushions
-        part(0, 0.69, span, 0.21, 10, 14.5, fabric);
-        const insetStart = start ? 0.13 : 0.02;
-        const insetEnd = end ? 0.13 : 0.02;
-        const usable = span - insetStart - insetEnd;
-        const midSplit = start ? usable * 0.64 : usable * 0.36;
-        part(insetStart, 0.63, midSplit - 0.02, 0.12, 13, 10, cushionTop);
-        part(
-            insetStart + midSplit + 0.015,
-            0.63,
-            usable - midSplit - 0.015,
-            0.12,
-            13,
-            10,
-            cushionTop,
+    if (draw('base-mid')) {
+        shadow(0.72, 0.12, 0.56, 0.78);
+        part(0.72, 0.12, 0.56, 0.76, 3.5, 2.1, walnut);
+        part(0.72, 0.1, 0.56, 0.78, 5.4, 3.6, fabric);
+        // Seat cushion #2 (center equal-width cushion)
+        part(0.735, 0.12, 0.53, 0.55, 8.9, 3.9, cushionTop);
+    }
+
+    if (draw('base-right')) {
+        shadow(1.26, 0.12, 0.68, 0.78);
+        // Near tapered walnut legs
+        part(1.825, 0.17, 0.075, 0.075, 0, 3.8, walnut);
+        part(1.825, 0.77, 0.075, 0.075, 0, 3.8, walnut);
+        part(1.26, 0.12, 0.69, 0.76, 3.5, 2.1, walnut);
+        part(1.26, 0.1, 0.7, 0.78, 5.4, 3.6, fabric);
+        // Seat cushion #3 (near equal-width cushion)
+        part(1.29, 0.12, 0.52, 0.55, 8.9, 3.9, cushionTop);
+        // Subtle front deck welt accent
+        const seatFront = front(
+            vertical ? 'column' : 'row',
+            (vertical ? c : r) + 0.1,
+            vertical ? r : c,
         );
-        // Rear architectural trim along the outer back panel
-        const face = front(
-            lounge ? 'column' : 'row',
-            (lounge ? c : r) + 0.902,
-            (lounge ? r : c) + origin,
+        trim(g, seatFront, 8.8, welt, 0.18, 1.82);
+    }
+
+    if (draw('back-left')) {
+        // Unified rear backrest frame (left + center section)
+        part(0.04, 0.73, 1.24, 0.17, 5.4, 16.2, fabric);
+        // Back cushion #1 & #2 aligned directly above seat cushions #1 & #2
+        part(0.19, 0.61, 0.52, 0.14, 12.2, 8.2, cushionTop);
+        part(0.735, 0.61, 0.53, 0.14, 12.2, 8.2, cushionTop);
+    }
+
+    if (draw('back-right')) {
+        // Unified rear backrest frame (right section, overlaps internal seam cleanly)
+        part(1.26, 0.73, 0.7, 0.17, 5.4, 16.2, fabric);
+        // Back cushion #3 aligned directly above seat cushion #3
+        part(1.29, 0.61, 0.52, 0.14, 12.2, 8.2, cushionTop);
+        // Near structural armrest anchored cleanly from the plinth up
+        part(1.82, 0.11, 0.14, 0.77, 5.4, 10.2, fabric);
+        part(1.83, 0.13, 0.12, 0.71, 15.3, 1.5, cushionTop);
+        // Clean horizontal upholstery trim along the outer rear shell
+        const rearFace = front(
+            vertical ? 'column' : 'row',
+            (vertical ? c : r) + 0.902,
+            vertical ? r : c,
         );
-        trim(g, face, 23, fabric[0], 0.04, span - 0.04);
-        trim(g, face, 14, walnut[0], 0.06, span - 0.06);
-        // Sculpted padded armrests + throw pillow on the corner end
-        if (start) {
-            part(0, 0.14, 0.13, 0.74, 10, 8, fabric);
-            part(0.01, 0.16, 0.11, 0.68, 17.5, 2, cushionTop);
-            part(0.14, 0.52, 0.14, 0.15, 13.5, 6.5, accentPillow);
-        }
-        if (end) {
-            part(span - 0.13, 0.14, 0.13, 0.74, 10, 8, fabric);
-            part(span - 0.12, 0.16, 0.11, 0.68, 17.5, 2, cushionTop);
-        }
+        trim(g, rearFace, 20.6, cushionTop[0], 0.08, 1.92);
+        trim(g, rearFace, 13.0, welt, 0.08, 1.92);
+    }
+}
+
+export function drawSofaPart(
+    g: Graphics,
+    c: number,
+    r: number,
+    start: boolean,
+    end: boolean,
+    layer: 'all' | 'base' | 'back' = 'all',
+) {
+    const vertical = roomAt([c, r]) === 'lounge';
+    if (start && end) {
+        drawSofa(g, c, r, vertical, 'all');
+        return;
+    }
+    if (layer === 'back') {
+        drawSofa(g, c, r, vertical, start ? 'back-left' : 'back-right');
+    } else {
+        drawSofa(g, c, r, vertical, start ? 'base-left' : 'base-right');
     }
 }
 

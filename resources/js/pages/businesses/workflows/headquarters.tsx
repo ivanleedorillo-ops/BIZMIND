@@ -611,7 +611,7 @@ function HeadquartersView({
                         ? 'Pause simulated office life'
                         : 'Resume simulated office life'
                 }
-                className="inline-flex items-center gap-1 rounded border border-[#46635d] bg-[#183330] px-2 py-1 text-xs hover:bg-[#254340]"
+                className="inline-flex items-center gap-1 rounded border border-white/15 bg-[#262925] px-2 py-1 text-xs text-[var(--office-ink)] hover:bg-white/10"
             >
                 {playOffice ? (
                     <Pause className="size-3" aria-hidden="true" />

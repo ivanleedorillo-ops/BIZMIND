@@ -57,12 +57,12 @@ export default function OfficeDialogueSettings({
                 type="button"
                 aria-expanded={open}
                 onClick={onToggle}
-                className="cursor-pointer rounded border border-transparent px-2 py-1 hover:bg-[#2b4b46] aria-expanded:border-[#84af98] aria-expanded:bg-[#2b4b46]"
+                className="cursor-pointer rounded border border-transparent px-2 py-1 hover:bg-white/10 aria-expanded:border-[var(--office-mint)]/60 aria-expanded:bg-white/10"
             >
                 Dialogue
             </button>
             {open && (
-                <div className="absolute right-0 z-20 mt-1 max-h-[min(60vh,22rem)] w-60 space-y-2 overflow-y-auto rounded-md border border-[#567870] bg-[#183330] p-3 shadow-xl">
+                <div className="absolute right-0 z-20 mt-1 max-h-[min(60vh,22rem)] w-60 space-y-2 overflow-y-auto rounded-md border border-white/15 bg-[#2b2e29] p-3 text-[var(--office-ink)] shadow-xl">
                     {toggles.map(([key, label]) => (
                         <label
                             key={key}
@@ -70,7 +70,7 @@ export default function OfficeDialogueSettings({
                         >
                             <input
                                 type="checkbox"
-                                className="accent-emerald-400"
+                                className="accent-[var(--office-mint)]"
                                 checked={value[key]}
                                 onChange={(event) =>
                                     change({
@@ -82,14 +82,14 @@ export default function OfficeDialogueSettings({
                             {label}
                         </label>
                     ))}
-                    <label className="flex items-center justify-between gap-2 border-t border-[#567870] pt-2">
+                    <label className="flex items-center justify-between gap-2 border-t border-white/12 pt-2">
                         Dialogue text size
                         <input
                             type="range"
                             min={11}
                             max={17}
                             step={1}
-                            className="w-16 accent-emerald-400"
+                            className="w-16 accent-[var(--office-mint)]"
                             value={value.textSize}
                             onChange={(event) =>
                                 change({
@@ -107,7 +107,7 @@ export default function OfficeDialogueSettings({
                             {label}
                             <select
                                 value={value[key]}
-                                className="rounded border border-[#536e68] bg-[#183330] px-1.5 py-1"
+                                className="rounded border border-white/15 bg-[#262925] px-1.5 py-1 text-[var(--office-ink)]"
                                 onChange={(event) =>
                                     change({
                                         ...value,

@@ -46,7 +46,7 @@ import {
     drawGardenBed,
     drawGardenFoliage,
     drawPlant,
-    drawSofaPart,
+    drawSofa,
 } from './office-interior-art';
 export {
     drawChair,
@@ -54,20 +54,20 @@ export {
     drawDesk,
     drawFixture,
     drawPlant,
-    drawSofaPart,
+    drawSofa,
 } from './office-interior-art';
 
 export function drawFloor(g: Graphics) {
-    g.fillStyle(0x222b37).fillRect(0, 0, viewWidth, viewHeight);
+    g.fillStyle(0x282b27).fillRect(0, 0, viewWidth, viewHeight);
     for (let i = 0; i < 11; i++)
-        g.fillStyle(0x40536c, 0.045).fillEllipse(
+        g.fillStyle(0x4a4d44, 0.045).fillEllipse(
             viewWidth / 2,
             viewHeight * 0.59,
             1250 - i * 49,
             650 - i * 32,
         );
 
-    tile(g, -0.12, -0.12, columns + 0.48, rows + 0.48, -17, 0x111825, 0.7);
+    tile(g, -0.12, -0.12, columns + 0.48, rows + 0.48, -17, 0x171916, 0.72);
     box(g, 0, 0, columns, rows, -11, 11, [0xaaa297, 0x453b37, 0x5f5148]);
     const [west, north, east, south] = arrivalLanding.bounds;
     box(
@@ -375,7 +375,21 @@ export function drawFurniture(
                 drawGardenFoliage(leaves, index);
                 gardenFoliage.push(leaves);
             }
-        } else if (fixture.kind === 'sofa' || fixture.kind === 'bench') {
+        } else if (fixture.kind === 'sofa') {
+            const vertical = depth > 1;
+            const seat0: Tile = vertical
+                ? [c + 0.38, r + 0.52]
+                : [c + 0.52, r + 0.38];
+            const seat1: Tile = vertical
+                ? [c + 0.38, r + 1.52]
+                : [c + 1.52, r + 0.38];
+            // Unified 3-seater modern office sofa with exact per-cushion depth planes
+            drawSofa(add(seat0, -0.12), c, r, vertical, 'base-left');
+            drawSofa(add(seat0, 0.08), c, r, vertical, 'base-mid');
+            drawSofa(add(seat1, -0.12), c, r, vertical, 'base-right');
+            drawSofa(add(seat0, 0.22), c, r, vertical, 'back-left');
+            drawSofa(add(seat1, 0.22), c, r, vertical, 'back-right');
+        } else if (fixture.kind === 'bench') {
             const count = Math.max(span, depth);
             for (let i = 0; i < count; i++) {
                 const partC = c + (span > 1 ? i : 0);
@@ -384,33 +398,13 @@ export function drawFurniture(
                     depth > 1
                         ? [partC + 0.24, partR + 0.5]
                         : [partC + 0.5, partR + 0.23];
-                if (fixture.kind === 'sofa') {
-                    // Split sofa base (behind seated legs) and rear backrest (cradling back, clear of head)
-                    drawSofaPart(
-                        add(anchor, -0.06),
-                        partC,
-                        partR,
-                        i === 0,
-                        i === count - 1,
-                        'base',
-                    );
-                    drawSofaPart(
-                        add(anchor, 0.22),
-                        partC,
-                        partR,
-                        i === 0,
-                        i === count - 1,
-                        'back',
-                    );
-                } else {
-                    drawBenchPart(
-                        add(anchor, -0.04),
-                        partC,
-                        partR,
-                        i === 0,
-                        i === count - 1,
-                    );
-                }
+                drawBenchPart(
+                    add(anchor, -0.04),
+                    partC,
+                    partR,
+                    i === 0,
+                    i === count - 1,
+                );
             }
         } else {
             if (fixture.kind === 'shelf')

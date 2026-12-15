@@ -9,91 +9,53 @@ import {
     FileUp,
     Megaphone,
     ShieldCheck,
-    Sparkles,
     Users,
 } from 'lucide-react';
+import { useState } from 'react';
 import AppLogo from '@/components/app-logo';
+import {
+    PixelAgentPortrait,
+    PixelWorkforceGroup,
+    WORKFORCE_AGENTS,
+} from '@/components/pixel-workforce';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { ContextualHelp } from '@/components/tour';
 import { Button } from '@/components/ui/button';
+import type { RoleCode } from '@/features/headquarters/activity';
+import { cn } from '@/lib/utils';
 import { dashboard, login, register } from '@/routes';
 
 const steps = [
     {
         icon: FileUp,
-        step: '01',
+        step: 'Step 1',
         title: 'Bring your business data',
         detail: 'Upload or drop a sales CSV into Headquarters, map columns with validation previews, and commit verified records cleanly.',
         help: 'Upload any sales CSV, TSV, or delimited file. BIZMIND validates rows, prevents duplicates, and preserves dataset revisions before committing.',
     },
     {
         icon: Users,
-        step: '02',
+        step: 'Step 2',
         title: 'Meet your AI workforce',
         detail: 'Watch Mira, Jon, Lina, Amara, and Dev collaborate live in the pixel-art office — from desk profiling to Conference Room reviews.',
         help: 'Run live Gemini, OpenAI, or deterministic mock workflows and watch each specialist execute their real stage in AI Headquarters.',
     },
     {
         icon: ChartNoAxesCombined,
-        step: '03',
+        step: 'Step 3',
         title: 'Discover actionable insights',
         detail: 'Inspect exact sales analytics, chronological four-week revenue forecasts, and printable strategic plans pinned to your data.',
         help: 'Every metric, forecast range, and strategic action traces directly back to your committed dataset revision.',
     },
 ];
 
-const workforce = [
-    {
-        name: 'Mira',
-        role: 'Data Intelligence',
-        department: 'Data Engineering',
-        portrait: '/images/agents/mira.webp',
-        color: '#2f4c73',
-        accent: '#67b9f2',
-        icon: Database,
-        detail: 'Validates CSV imports, decimal ledgers, coverage ranges, and prepares grounded forecast baselines.',
-    },
-    {
-        name: 'Jon',
-        role: 'Sales Intelligence',
-        department: 'Sales & Financial Analysis',
-        portrait: '/images/agents/jon.webp',
-        color: '#556252',
-        accent: '#82d6a0',
-        icon: BarChart3,
-        detail: 'Analyzes revenue trends, product performance, margins, and recurring weekly sales patterns.',
-    },
-    {
-        name: 'Lina',
-        role: 'Marketing Intelligence',
-        department: 'Marketing & Growth',
-        portrait: '/images/agents/lina.webp',
-        color: '#6e4d69',
-        accent: '#c3a1ef',
-        icon: Megaphone,
-        detail: 'Identifies catalog-backed growth opportunities and flags unsupported marketing assumptions.',
-    },
-    {
-        name: 'Amara',
-        role: 'Strategic Intelligence',
-        department: 'Quality Review',
-        portrait: '/images/agents/amara.webp',
-        color: '#745d4a',
-        accent: '#f2a477',
-        icon: ShieldCheck,
-        detail: 'Chairs Conference Room reviews to reconcile findings, verify evidence, and request targeted revisions.',
-    },
-    {
-        name: 'Dev',
-        role: 'Executive Office',
-        department: 'Strategic Planning',
-        portrait: '/images/agents/dev.webp',
-        color: '#2d3845',
-        accent: '#f2cf79',
-        icon: Compass,
-        detail: 'Synthesizes approved analyses into prioritized strategic plans with owners, timelines, and decision rules.',
-    },
-];
+const roleIcons: Record<RoleCode, typeof Database> = {
+    A01: Database,
+    A02: BarChart3,
+    A03: Megaphone,
+    A04: ShieldCheck,
+    A05: Compass,
+};
 
 const guarantees = [
     'Exact decimal ledger arithmetic',
@@ -104,12 +66,13 @@ const guarantees = [
 
 export default function Landing() {
     const { auth } = usePage().props;
+    const [selectedRole, setSelectedRole] = useState<RoleCode | null>(null);
 
     return (
         <div className="flex min-h-svh flex-col bg-background text-foreground">
             <Head title="Intelligent Business Workforce & Sales Analytics" />
 
-            {/* Compact Branded Public Navigation */}
+            {/* Clean Branded Public Navigation */}
             <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur-xs">
                 <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-5 md:px-10">
                     <Link
@@ -125,13 +88,13 @@ export default function Landing() {
                     >
                         <a
                             href="#workforce"
-                            className="hidden rounded-sm px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-block"
+                            className="hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground sm:inline-block"
                         >
                             AI Workforce
                         </a>
                         <a
                             href="#how-it-works"
-                            className="hidden rounded-sm px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-block"
+                            className="hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground sm:inline-block"
                         >
                             How it works
                         </a>
@@ -155,26 +118,22 @@ export default function Landing() {
             </header>
 
             <main className="flex-1">
-                {/* Hero Section with Original 5-Agent Group Portrait */}
-                <div className="pixel-grid border-b">
-                    <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 py-10 md:px-10 lg:grid-cols-[0.88fr_1.12fr] lg:gap-12 lg:py-16">
-                        <section className="space-y-5">
-                            <p className="inline-flex items-center gap-2 rounded-sm border bg-card px-3 py-1 font-mono text-xs text-muted-foreground">
-                                <Sparkles
-                                    aria-hidden="true"
-                                    className="size-3.5 text-primary"
-                                />
-                                Business intelligence & collaborative AI team
+                {/* Warm Office Hero with Authentic Code-Rendered 5-Agent Pixel Workforce */}
+                <section className="border-b bg-card/55">
+                    <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 py-10 md:px-10 lg:grid-cols-[0.86fr_1.14fr] lg:gap-12 lg:py-16">
+                        <div className="space-y-5">
+                            <p className="text-sm font-medium text-primary">
+                                Business intelligence inside a living pixel-art
+                                office
                             </p>
-                            <h1 className="max-w-[14ch] text-[clamp(2.25rem,4.6vw,3.75rem)] leading-[1.04] font-semibold tracking-[-0.045em]">
+                            <h1 className="max-w-[14ch] text-[clamp(2.15rem,4.2vw,3.45rem)] leading-[1.06] font-semibold tracking-[-0.03em]">
                                 Meet your intelligent business workforce.
                             </h1>
-                            <p className="max-w-lg text-base leading-relaxed text-muted-foreground md:text-[1.0625rem]">
-                                Five specialized AI agents working together to
-                                transform your sales data into verified
-                                analytics, revenue forecasts, and actionable
-                                strategic plans inside a living pixel-art
-                                headquarters.
+                            <p className="max-w-lg text-base leading-relaxed text-muted-foreground">
+                                Five specialized AI employees working together
+                                inside BIZMIND Headquarters to turn your sales
+                                data into verified analytics, revenue forecasts,
+                                and actionable strategic plans.
                             </p>
                             <div className="flex flex-wrap items-center gap-3 pt-1">
                                 <Button asChild size="lg">
@@ -201,7 +160,7 @@ export default function Landing() {
                                 {guarantees.map((item) => (
                                     <li
                                         key={item}
-                                        className="flex items-center gap-1.5"
+                                        className="flex items-center gap-2"
                                     >
                                         <CheckCircle2
                                             aria-hidden="true"
@@ -211,61 +170,58 @@ export default function Landing() {
                                     </li>
                                 ))}
                             </ul>
-                        </section>
+                        </div>
 
-                        <figure className="overflow-hidden rounded-md border border-[#2a4a3f] bg-[#132924] text-[#e7f2ec] shadow-[5px_5px_0_var(--surface-edge)]">
-                            <figcaption className="flex items-center justify-between gap-2 border-b border-white/12 px-4 py-2.5 font-mono text-xs tracking-wide">
-                                <span className="flex items-center gap-2">
-                                    <span
-                                        aria-hidden="true"
-                                        className="size-2 rounded-xs bg-[var(--office-mint)]"
-                                    />
-                                    BIZMIND AI Workforce
+                        <figure className="space-y-2.5">
+                            <PixelWorkforceGroup
+                                animated
+                                showNameplates
+                                selectedRole={selectedRole}
+                                onSelectRole={(role) =>
+                                    setSelectedRole((prev) =>
+                                        prev === role ? null : role,
+                                    )
+                                }
+                                className="shadow-sm"
+                            />
+                            <figcaption className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+                                <span>
+                                    Your five BIZMIND specialists in their
+                                    modern headquarters
                                 </span>
-                                <span className="text-[11px] text-[#9ec0b1]">
-                                    Mira · Jon · Dev · Lina · Amara
+                                <span className="hidden sm:inline">
+                                    Rendered directly from in-game character
+                                    sprites
                                 </span>
                             </figcaption>
-                            <div className="aspect-[16/9] w-full overflow-hidden bg-[#153129]">
-                                <img
-                                    src="/images/bizmind-workforce-portrait.webp"
-                                    width={1344}
-                                    height={756}
-                                    alt="Official BIZMIND AI workforce team portrait featuring Mira, Jon, Dev, Lina, and Amara in professional office attire"
-                                    className="block h-full w-full object-cover object-top"
-                                    fetchPriority="high"
-                                />
-                            </div>
                         </figure>
                     </div>
-                </div>
+                </section>
 
-                {/* How It Works — Three-Step Process */}
+                {/* How It Works — Three-Step Office Workflow */}
                 <section
                     id="how-it-works"
                     aria-labelledby="how-it-works-heading"
-                    className="mx-auto max-w-7xl px-5 py-10 md:px-10 md:py-12"
+                    className="mx-auto max-w-7xl px-5 py-10 md:px-10 md:py-14"
                 >
-                    <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-                        <div>
-                            <p className="font-mono text-xs tracking-wider text-primary uppercase">
-                                Workflow
-                            </p>
-                            <h2
-                                id="how-it-works-heading"
-                                className="mt-1 text-xl font-semibold tracking-tight md:text-2xl"
-                            >
-                                From sales CSV to strategic plan in three clear
-                                steps
-                            </h2>
-                        </div>
+                    <div className="mb-7 max-w-2xl">
+                        <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+                            How it works
+                        </p>
+                        <h2
+                            id="how-it-works-heading"
+                            className="mt-1.5 text-xl font-semibold tracking-tight md:text-2xl"
+                        >
+                            From sales CSV to strategic plan in three clear
+                            steps
+                        </h2>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-5 sm:grid-cols-3">
                         {steps.map(
                             ({ icon: Icon, step, title, detail, help }) => (
                                 <article
                                     key={title}
-                                    className="pixel-panel flex flex-col gap-3 p-5 transition-colors hover:border-primary/45"
+                                    className="pixel-panel flex flex-col gap-3.5 p-5 transition-colors hover:border-primary/45"
                                 >
                                     <div className="flex items-center justify-between gap-2">
                                         <span className="pixel-icon-tile">
@@ -275,8 +231,8 @@ export default function Landing() {
                                             />
                                         </span>
                                         <div className="flex items-center gap-1.5">
-                                            <span className="rounded-sm bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
-                                                STEP {step}
+                                            <span className="rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
+                                                {step}
                                             </span>
                                             <ContextualHelp
                                                 title={title}
@@ -299,30 +255,30 @@ export default function Landing() {
                     </div>
                 </section>
 
-                {/* Five-Agent Workforce Introduction */}
+                {/* Five-Agent Workforce Introduction — Authentic Code-Rendered Portraits */}
                 <section
                     id="workforce"
                     aria-labelledby="landing-team"
                     className="mx-auto max-w-7xl px-5 pb-14 md:px-10"
                 >
                     <div className="pixel-panel space-y-6 p-5 md:p-7">
-                        <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
+                        <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-5">
                             <div>
-                                <p className="font-mono text-xs tracking-wider text-primary uppercase">
+                                <p className="text-xs font-semibold tracking-wider text-primary uppercase">
                                     Inside AI Headquarters
                                 </p>
                                 <h2
                                     id="landing-team"
-                                    className="mt-1 text-xl font-semibold tracking-tight md:text-2xl"
+                                    className="mt-1.5 text-xl font-semibold tracking-tight md:text-2xl"
                                 >
                                     Five specialists grounded in your verified
                                     data
                                 </h2>
-                                <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                                    Each role has an assigned office, a clear
-                                    analytical mandate, and structured handoffs
-                                    reviewed before every strategic plan is
-                                    published.
+                                <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
+                                    Every employee you meet here is the same
+                                    pixel-art specialist working at their desk
+                                    and collaborating in the Conference Room
+                                    inside your headquarters.
                                 </p>
                             </div>
                             <Button asChild variant="outline" size="sm">
@@ -338,49 +294,61 @@ export default function Landing() {
                         </div>
 
                         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                            {workforce.map((agent) => {
-                                const RoleIcon = agent.icon;
+                            {WORKFORCE_AGENTS.map((agent) => {
+                                const RoleIcon = roleIcons[agent.role];
+                                const isSelected = selectedRole === agent.role;
                                 return (
                                     <li
-                                        key={agent.name}
-                                        className="group flex flex-col overflow-hidden rounded-md border bg-card transition-colors hover:border-primary/50"
+                                        key={agent.role}
+                                        onClick={() =>
+                                            setSelectedRole((prev) =>
+                                                prev === agent.role
+                                                    ? null
+                                                    : agent.role,
+                                            )
+                                        }
+                                        className={cn(
+                                            'group flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-card transition-all hover:border-primary/50',
+                                            isSelected &&
+                                                'border-primary ring-2 ring-primary/25',
+                                        )}
                                     >
-                                        <div className="relative aspect-square w-full overflow-hidden border-b bg-[#18312b]">
-                                            <img
-                                                src={agent.portrait}
-                                                width={256}
-                                                height={256}
-                                                alt={`${agent.name} — ${agent.role}`}
-                                                loading="lazy"
-                                                className="block h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                                        <div className="relative aspect-square w-full overflow-hidden border-b bg-secondary/70">
+                                            <PixelAgentPortrait
+                                                role={agent.role}
+                                                variant="portrait"
+                                                scale={6}
+                                                animated
+                                                alt={`${agent.name} — ${agent.department}`}
+                                                className="h-full w-full"
                                             />
                                             <span
                                                 aria-hidden="true"
-                                                className="absolute bottom-2 left-2 inline-flex size-6 items-center justify-center rounded-sm border border-white/20 text-white shadow-xs"
+                                                className="absolute bottom-2.5 left-2.5 inline-flex size-6 items-center justify-center rounded-md border border-white/25 text-white shadow-xs"
                                                 style={{
                                                     backgroundColor:
-                                                        agent.color,
+                                                        agent.blazer,
                                                 }}
                                             >
                                                 <RoleIcon className="size-3.5" />
                                             </span>
                                         </div>
-                                        <div className="flex flex-1 flex-col p-3.5">
+                                        <div className="flex flex-1 flex-col p-4">
                                             <div className="flex items-center justify-between gap-2">
                                                 <h3 className="text-sm font-semibold">
                                                     {agent.name}
                                                 </h3>
                                                 <span
                                                     aria-hidden="true"
-                                                    className="size-2 rounded-xs"
+                                                    className="size-2 rounded-full"
                                                     style={{
                                                         backgroundColor:
                                                             agent.accent,
                                                     }}
                                                 />
                                             </div>
-                                            <p className="mt-0.5 font-mono text-[11px] font-medium text-primary">
-                                                {agent.role}
+                                            <p className="mt-0.5 text-xs font-medium text-primary">
+                                                {agent.department}
                                             </p>
                                             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                                                 {agent.detail}

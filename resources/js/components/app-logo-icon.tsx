@@ -163,18 +163,18 @@ export default function AppLogoIcon({
             className={cn('pixel-mark size-8 shrink-0', className)}
             {...props}
         >
-            <rect width="32" height="32" rx="6" fill="#15382C" />
+            <rect width="32" height="32" rx="6" fill="#3B5944" />
             <rect
                 x="0.75"
                 y="0.75"
                 width="30.5"
                 height="30.5"
                 rx="5.25"
-                stroke="#2D624F"
+                stroke="#587A61"
                 strokeWidth="1.5"
             />
             <path
-                fill="#F4F1E6"
+                fill="#F7F3EA"
                 fillRule="evenodd"
                 clipRule="evenodd"
                 d="M7 7H17.5C19.985 7 22 9.015 22 11.5C22 13.09 21.175 14.487 19.93 15.285C21.74 16.055 23 17.85 23 19.95C23 22.74 20.74 25 17.95 25H7V7ZM11 10.5V14H16.8C17.794 14 18.6 13.216 18.6 12.25C18.6 11.284 17.794 10.5 16.8 10.5H11ZM11 17.5V21.5H17.4C18.505 21.5 19.4 20.605 19.4 19.5C19.4 18.395 18.505 17.5 17.4 17.5H11Z"
@@ -185,7 +185,7 @@ export default function AppLogoIcon({
                 width="2.5"
                 height="2.5"
                 rx="0.5"
-                fill="#42B585"
+                fill="#6B9875"
             />
             <rect
                 x="15.75"
@@ -193,7 +193,7 @@ export default function AppLogoIcon({
                 width="2.5"
                 height="2.5"
                 rx="0.5"
-                fill="#77D9AE"
+                fill="#A6C49E"
             />
             <rect
                 x="12.5"
@@ -201,7 +201,7 @@ export default function AppLogoIcon({
                 width="2.5"
                 height="2.5"
                 rx="0.5"
-                fill="#42B585"
+                fill="#6B9875"
             />
             <rect
                 x="15.75"
@@ -209,16 +209,16 @@ export default function AppLogoIcon({
                 width="2.25"
                 height="2.5"
                 rx="0.5"
-                fill="#77D9AE"
+                fill="#A6C49E"
             />
-            <rect x="23" y="5" width="4" height="4" rx="1" fill="#A6EECA" />
+            <rect x="23" y="5" width="4" height="4" rx="1" fill="#E3C48A" />
             <rect
                 x="20.5"
                 y="8.5"
                 width="2.2"
                 height="2.2"
                 rx="0.4"
-                fill="#59C99B"
+                fill="#A6C49E"
             />
         </svg>
     );

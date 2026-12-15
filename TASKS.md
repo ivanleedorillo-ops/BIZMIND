@@ -1,5 +1,14 @@
 # BIZMIND tasks
 
+## Office-themed UI/UX redesign, code-rendered pixel workforce, actual HQ preview, and sofa reconstruction
+
+- [x] Export shared Canvas 2D character renderer (`drawCharacter`, `drawPortrait`, `wardrobe`) from `office-characters.ts` and build reusable `PixelWorkforceGroup` and `PixelAgentPortrait` components (`pixel-workforce.tsx`) with crisp integer pixel scaling and optional subtle idle blinking/breathing (disabled on auth pages and reduced motion).
+- [x] Remove all AI-generated character portraits and fictional 3-room office banner files (`public/images/bizmind-workforce-portrait.*`, `bizmind-overview-banner.*`, `agents/*`) and replace Landing, Login, and Register visuals with the code-rendered pixel workforce.
+- [x] Reconstruct all 3-seater sofas (`drawSofa`) and matching modern club armchairs (`drawChair`, `kind === 'lounge'`) with unified walnut-plinth construction, 3 equal inset seat/back cushions, full-height armrests, room-specific palettes (terracotta, sage green, warm camel), and corrected seated cushion anchors (`office-interior-art.ts`, `office-art.ts`, `office-map.ts`).
+- [x] Create reproducible real-office preview generator (`scripts/capture-office-preview.mjs`), capture `public/images/office-preview.webp` directly from the updated Phaser HQ scene, and integrate into `businesses/show.tsx`.
+- [x] Replace cyber-green dark mode and technical grid backgrounds with warm Daytime Office (`#f4f1ea`) and Nighttime Office (`#232522`) design tokens across `app.css`, `app.blade.php`, navigation, HQ toolbar/overlays, charts, landing, auth, and overview while preserving two-mode Light/Dark switching and Export dropdown fixes.
+- [x] Verify with `vp check`, `tsc --noEmit`, 30 Vitest tests, 26 `office-life` tests, `vp build`, Pint, 129 Laravel SQLite tests, and headless Chrome visual/functional/responsive QA across `1280×720`–`2560×1440` + `390×844` mobile in Daytime & Nighttime modes.
+
 ## Brand identity, landing & overview redesign, office rendering fixes, and UI bug fixes
 
 - [x] Create original BIZMIND connected-grid "B" monogram brand suite (`public/favicon.svg`, `public/images/app-icon.png`, `public/images/brand/*`) and integrate across nav, landing, auth, report print header, and favicon (`app-logo-icon.tsx`, `app-logo.tsx`, `app.blade.php`, `auth-simple-layout.tsx`, `workflows/report.tsx`).

@@ -1155,22 +1155,22 @@ export const seats: readonly Seat[] = [
     ...sofaApproaches.map(({ tile }): Seat => ({
         tile,
         face: [tile[0], tile[1] - 1],
-        position: [tile[0] + 0.5, operationsSofa[1] + 0.23],
-        height: 5,
+        position: [tile[0] + 0.52, operationsSofa[1] + 0.38],
+        height: 4,
         kind: 'sofa',
     })),
     {
         tile: [9, 16],
         face: [9, 15],
-        position: [9.5, 16.5],
-        height: 2,
+        position: [9.5, 16.44],
+        height: 4,
         kind: 'lounge',
     },
     {
         tile: [8, 16],
         face: [8, 15],
-        position: [8.5, 16.5],
-        height: 2,
+        position: [8.5, 16.44],
+        height: 4,
         kind: 'lounge',
     },
     ...stations.map(({ seat, desk }): Seat => ({
@@ -1193,8 +1193,11 @@ export const seats: readonly Seat[] = [
         .map(({ tile }): Seat => ({
             tile,
             face: [tile[0] - 1, tile[1]],
-            position: [tile[0] + 1.24, tile[1] + 0.5],
-            height: 5,
+            position:
+                tile[0] === gardenBench[0] - 1
+                    ? [tile[0] + 1.24, tile[1] + 0.5]
+                    : [tile[0] + 1.38, tile[1] + 0.52],
+            height: tile[0] === gardenBench[0] - 1 ? 5 : 4,
             kind: tile[0] === gardenBench[0] - 1 ? 'bench' : 'sofa',
         })),
     ...sharedSpots.chess.flat().map(({ tile, face }): Seat => ({

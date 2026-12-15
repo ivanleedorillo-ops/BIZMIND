@@ -1215,4 +1215,40 @@ void test('conference table depth, kitchen dining depth, and employee lounge ori
             `lounge chair ${tileKey(chairTile)} reachable`,
         );
     }
+
+    // Reconstructed 3-seater sofas seat agents cleanly inside the cushion depth plane
+    // (between base-left/right at -0.12 and back-left/right at +0.22) without clipping
+    for (const [approach, expectedBase, expectedBack] of [
+        [
+            [0, 9],
+            groundDepth([0.52, 10.38], -0.12),
+            groundDepth([0.52, 10.38], 0.22),
+        ],
+        [
+            [1, 9],
+            groundDepth([1.52, 10.38], -0.12),
+            groundDepth([1.52, 10.38], 0.22),
+        ],
+        [
+            [10, 14],
+            groundDepth([11.38, 14.52], -0.12),
+            groundDepth([11.38, 14.52], 0.22),
+        ],
+        [
+            [10, 15],
+            groundDepth([11.38, 15.52], -0.12),
+            groundDepth([11.38, 15.52], 0.22),
+        ],
+    ]) {
+        const seat = seatAt(approach);
+        assert(
+            seat && seat.kind === 'sofa',
+            `sofa seat exists at ${tileKey(approach)}`,
+        );
+        const seatedDepth = groundDepth(seat.position, 0.11);
+        assert(
+            seatedDepth > expectedBase && seatedDepth < expectedBack,
+            `sofa seat ${tileKey(approach)} sits cleanly between base and backrest`,
+        );
+    }
 });

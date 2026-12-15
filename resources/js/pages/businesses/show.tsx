@@ -119,7 +119,7 @@ export default function BusinessOverview({
                 className="pixel-panel overflow-hidden"
             >
                 {/* Business Profile Header */}
-                <div className="pixel-grid flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between md:px-7 md:py-6">
+                <div className="flex flex-col gap-4 border-b bg-secondary/45 p-5 sm:flex-row sm:items-center sm:justify-between md:px-7 md:py-6">
                     <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:gap-4">
                         <span className="pixel-icon-tile shrink-0">
                             <Building2 aria-hidden="true" className="size-5" />
@@ -201,30 +201,27 @@ export default function BusinessOverview({
                     )}
                 </div>
 
-                {/* AI Headquarters Hero + Custom Isometric Workforce Banner */}
+                {/* AI Headquarters Hero + Actual Updated Office Preview */}
                 {headquartersUrl && (
-                    <div className="grid items-stretch bg-[#16342c] text-[#eef6f1] lg:grid-cols-[minmax(280px,0.72fr)_1.28fr]">
-                        <div className="flex flex-col justify-center gap-3 p-6 md:p-7">
-                            <div className="inline-flex w-fit items-center gap-2 rounded-sm border border-white/15 bg-white/8 px-2.5 py-1 font-mono text-[11px] tracking-wide text-[var(--office-mint)]">
+                    <div className="grid items-stretch bg-card lg:grid-cols-[minmax(280px,0.72fr)_1.28fr]">
+                        <div className="flex flex-col justify-center gap-3.5 p-6 md:p-7">
+                            <p className="inline-flex w-fit items-center gap-1.5 text-xs font-semibold tracking-wider text-primary uppercase">
                                 <Monitor
                                     aria-hidden="true"
                                     className="size-3.5"
                                 />
-                                Live AI Workspace
-                            </div>
-                            <h2 className="text-2xl font-semibold tracking-tight">
+                                Interactive Workspace
+                            </p>
+                            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
                                 AI Headquarters
                             </h2>
-                            <p className="max-w-sm text-sm leading-relaxed text-[#c6dcd3]">
+                            <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
                                 Import sales data, watch your five specialists
                                 collaborate in real time, and open forecasts and
                                 strategic plans without leaving the office.
                             </p>
                             <div className="pt-1">
-                                <Button
-                                    asChild
-                                    className="w-fit border-[var(--office-mint)] bg-[var(--office-mint)] text-[#123125] shadow-none hover:bg-[#c9ead6]"
-                                >
+                                <Button asChild className="w-fit">
                                     <Link href={headquartersUrl}>
                                         Open Headquarters
                                         <ArrowUpRight aria-hidden="true" />
@@ -233,16 +230,26 @@ export default function BusinessOverview({
                             </div>
                         </div>
 
-                        <div className="relative flex items-center justify-center overflow-hidden border-t border-white/10 bg-[#2c5d51] lg:border-t-0 lg:border-l">
-                            <img
-                                src="/images/bizmind-overview-banner.webp"
-                                width={1303}
-                                height={567}
-                                alt="Isometric pixel-art cutaway of BIZMIND AI Headquarters showing Mira, Jon, Lina, Amara, and Dev collaborating across data workstations and the conference room"
-                                className="block h-full w-full object-cover object-center"
-                                fetchPriority="high"
-                            />
-                        </div>
+                        <figure className="relative flex flex-col overflow-hidden border-t bg-[var(--office-frame)] lg:border-t-0 lg:border-l">
+                            <div className="relative flex-1 overflow-hidden">
+                                <img
+                                    src="/images/office-preview.webp"
+                                    width={1336}
+                                    height={740}
+                                    alt="Preview of the actual BIZMIND AI Headquarters isometric office showing all five specialist offices, Conference Room, Kitchen, Employee Lounge, Recreation Room, and Garden"
+                                    className="block h-full w-full object-cover object-center [image-rendering:pixelated]"
+                                    fetchPriority="high"
+                                />
+                            </div>
+                            <figcaption className="flex items-center justify-between gap-2 border-t border-white/10 bg-[var(--office-toolbar)] px-3.5 py-2 text-[11px] text-[var(--office-ink)]/85">
+                                <span>
+                                    Representative preview of AI Headquarters
+                                </span>
+                                <span className="hidden text-[var(--office-mint)] sm:inline">
+                                    Open to view live office activity
+                                </span>
+                            </figcaption>
+                        </figure>
                     </div>
                 )}
             </section>
@@ -262,7 +269,7 @@ export default function BusinessOverview({
                 </div>
 
                 <div className="space-y-2.5">
-                    <h3 className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
+                    <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                         1 · Sales data & catalog
                     </h3>
                     <div className="grid gap-3 sm:grid-cols-3">
@@ -279,7 +286,7 @@ export default function BusinessOverview({
                 </div>
 
                 <div className="space-y-2.5">
-                    <h3 className="font-mono text-xs tracking-wider text-muted-foreground uppercase">
+                    <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                         2 · Analytics, forecasting & strategy
                     </h3>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -172,7 +172,7 @@ export function OfficeUploadTrigger({
         <label
             htmlFor={inputId}
             title="Upload a CSV file or drop one directly onto the office floor"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded bg-[var(--office-mint)] px-2 py-1 text-xs font-semibold text-[#14382a] transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--office-mint)] hover:bg-[#d1efdd]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded bg-[var(--office-mint)] px-2 py-1 text-xs font-semibold text-[#1e231d] transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--office-mint)] hover:bg-[#bdd0b0]"
         >
             <Upload className="size-3.5" aria-hidden="true" />
             <span>
@@ -272,14 +272,14 @@ export function OfficeFileDrop({
             {dragging && (
                 <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-md border-2 border-dashed border-emerald-300 bg-[#112424]/85 p-6 text-center backdrop-blur-[1px]"
+                    className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-md border-2 border-dashed border-[var(--office-mint)] bg-[#20221f]/85 p-6 text-center backdrop-blur-[1px]"
                 >
-                    <div className="space-y-2 rounded-md border border-[#567870] bg-[#183330] px-6 py-4 shadow-xl">
+                    <div className="space-y-2 rounded-md border border-white/15 bg-[#2b2e29] px-6 py-4 shadow-xl">
                         <Upload className="mx-auto size-7 text-[var(--office-mint)]" />
-                        <p className="text-sm font-semibold text-[#e9f4ec]">
+                        <p className="text-sm font-semibold text-[var(--office-ink)]">
                             Drop CSV file to stage for Data Engineering
                         </p>
-                        <p className="text-xs text-[#a7c5b8]">
+                        <p className="text-xs text-[#c2beb2]">
                             Column mapping and validation preview will open
                             automatically
                         </p>

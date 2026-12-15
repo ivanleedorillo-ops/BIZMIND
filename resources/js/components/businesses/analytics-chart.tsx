@@ -55,10 +55,10 @@ export default function AnalyticsChart({
         const gridColor =
             styles.getPropertyValue('--border').trim() || '#dbe2db';
         const completeColor =
-            styles.getPropertyValue('--chart-1').trim() || '#36856e';
-        const incompleteColor = dark ? '#d99a6c' : '#bd8153';
-        const tooltipBg = dark ? '#101e1b' : '#162923';
-        const tooltipBorder = dark ? '#38554a' : '#283f35';
+            styles.getPropertyValue('--chart-1').trim() || '#4b7359';
+        const incompleteColor = dark ? '#c9a476' : '#a88459';
+        const tooltipBg = dark ? '#2b2e29' : '#2c312c';
+        const tooltipBorder = dark ? '#444941' : '#4a5049';
 
         const numberAxis = {
             beginAtZero: true,

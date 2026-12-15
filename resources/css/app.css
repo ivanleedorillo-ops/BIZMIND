@@ -61,79 +61,88 @@
     --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* Warm paper, dark ink and mint come from the Headquarters palette. */
+/* Warm Daytime Office and calm Nighttime Office design tokens. */
 :root {
     color-scheme: light;
-    --background: #f4f5ef;
-    --foreground: #172a25;
-    --card: #fcfdf8;
-    --card-foreground: #172a25;
-    --popover: #fcfdf8;
-    --popover-foreground: #172a25;
-    --primary: #1d5548;
-    --primary-foreground: #fff;
-    --secondary: #ddece2;
-    --secondary-foreground: #1b4b3e;
-    --muted: #e9eee6;
-    --muted-foreground: #4d625a;
-    --accent: #e2efe6;
-    --accent-foreground: #163e34;
-    --destructive: #a63236;
-    --destructive-foreground: #a63236;
-    --border: #cbd8cf;
-    --input: #aebfb5;
-    --ring: #2a7560;
-    --chart-1: #25745d;
-    --chart-2: #597cdd;
-    --chart-3: #9b611b;
-    --chart-4: #725696;
-    --chart-5: #a63236;
-    --radius: 0.375rem;
-    --surface-edge: #dbe3db;
-    --surface-grid: #536b5c18;
-    --office-frame: #202a35;
-    --office-ink: #e9f4ec;
-    --office-mint: #b4dfc6;
-    --office-gold: #ebcd92;
-    --sidebar: #162923;
-    --sidebar-foreground: #dfebe3;
-    --sidebar-primary: #b4dfc6;
-    --sidebar-primary-foreground: #162923;
-    --sidebar-accent: #283f35;
-    --sidebar-accent-foreground: #f1fbf4;
-    --sidebar-border: #395248;
-    --sidebar-ring: #9dd2b2;
+    --background: #f4f1ea;
+    --foreground: #26312a;
+    --card: #fffdf8;
+    --card-foreground: #26312a;
+    --popover: #fffdf8;
+    --popover-foreground: #26312a;
+    --primary: #45654e;
+    --primary-foreground: #fffdf8;
+    --secondary: #eae5da;
+    --secondary-foreground: #2f3d33;
+    --muted: #ece8de;
+    --muted-foreground: #5c655c;
+    --accent: #e5ece2;
+    --accent-foreground: #283f30;
+    --destructive: #a83c3c;
+    --destructive-foreground: #a83c3c;
+    --border: #dcd6ca;
+    --input: #c6bfb1;
+    --ring: #54755e;
+    --chart-1: #4b7359;
+    --chart-2: #5b799c;
+    --chart-3: #b08552;
+    --chart-4: #846a87;
+    --chart-5: #b4534e;
+    --radius: 0.5rem;
+    --surface-edge: #e2dcd0;
+    --warm-accent: #a5845d;
+    --office-frame: #282b27;
+    --office-toolbar: #31342f;
+    --office-ink: #f2ede3;
+    --office-mint: #a6bd99;
+    --office-gold: #cfa972;
+    --sidebar: #2c312c;
+    --sidebar-foreground: #f2ede3;
+    --sidebar-primary: #a6bd99;
+    --sidebar-primary-foreground: #1e231d;
+    --sidebar-accent: #3b413b;
+    --sidebar-accent-foreground: #faf7f0;
+    --sidebar-border: #4a5049;
+    --sidebar-ring: #a6bd99;
 }
 
 .dark {
     color-scheme: dark;
-    --background: #131f1e;
-    --foreground: #e6efe8;
-    --card: #1a2a28;
-    --card-foreground: #e6efe8;
-    --popover: #1b2e29;
-    --popover-foreground: #eff8f0;
-    --primary: #b4dfc6;
-    --primary-foreground: #122c23;
-    --secondary: #2b473d;
-    --secondary-foreground: #ddf3e5;
-    --muted: #253733;
-    --muted-foreground: #b1c6ba;
-    --accent: #29473c;
-    --accent-foreground: #e3f4e8;
-    --destructive: #9f353d;
-    --destructive-foreground: #ffb9bd;
-    --border: #38554a;
-    --input: #5c776b;
-    --ring: #9dd2b2;
-    --chart-1: #69c6a1;
-    --chart-2: #92b1ff;
-    --chart-3: #ebb86c;
-    --chart-4: #c0a9e9;
-    --chart-5: #f59a9c;
-    --surface-edge: #101b19;
-    --surface-grid: #abccbb18;
-    --sidebar: #101e1b;
+    --background: #232522;
+    --foreground: #f2ede3;
+    --card: #2d302b;
+    --card-foreground: #f2ede3;
+    --popover: #343832;
+    --popover-foreground: #f5f1e8;
+    --primary: #a6bb98;
+    --primary-foreground: #1e231d;
+    --secondary: #373b34;
+    --secondary-foreground: #ebe5d8;
+    --muted: #32362f;
+    --muted-foreground: #bdbcb1;
+    --accent: #3b4037;
+    --accent-foreground: #f2ede3;
+    --destructive: #b54d4d;
+    --destructive-foreground: #f4b6b2;
+    --border: #444941;
+    --input: #5a6056;
+    --ring: #a6bb98;
+    --chart-1: #8eb389;
+    --chart-2: #8caad0;
+    --chart-3: #d4ae76;
+    --chart-4: #b99ec2;
+    --chart-5: #dc8680;
+    --surface-edge: #1b1d1a;
+    --warm-accent: #c3a47b;
+    --office-frame: #20221f;
+    --office-toolbar: #2b2e29;
+    --office-ink: #f2ede3;
+    --office-mint: #a6bb98;
+    --office-gold: #c9a775;
+    --sidebar: #1c1e1b;
+    --sidebar-foreground: #f0ebe1;
+    --sidebar-accent: #30342e;
+    --sidebar-border: #3e423b;
 }
 
 @layer base {
@@ -162,17 +171,22 @@
 
 @layer components {
     .pixel-grid {
-        background-image:
-            linear-gradient(to right, var(--surface-grid) 1px, transparent 1px),
-            linear-gradient(to bottom, var(--surface-grid) 1px, transparent 1px);
-        background-size: 20px 20px;
+        background-color: var(--background);
     }
 
     .pixel-panel {
         border: 1px solid var(--border);
         border-radius: var(--radius);
         background-color: var(--card);
-        box-shadow: 3px 3px 0 var(--surface-edge);
+        box-shadow:
+            0 1px 2px rgb(38 49 42 / 0.05),
+            0 4px 12px rgb(38 49 42 / 0.04);
+    }
+
+    .dark .pixel-panel {
+        box-shadow:
+            0 1px 2px rgb(0 0 0 / 0.2),
+            0 4px 14px rgb(0 0 0 / 0.16);
     }
 
     .pixel-icon-tile {
@@ -182,24 +196,24 @@
         width: 2.5rem;
         height: 2.5rem;
         border: 1px solid var(--border);
-        border-radius: 2px;
+        border-radius: calc(var(--radius) - 2px);
         background: var(--secondary);
-        color: var(--secondary-foreground);
-        box-shadow: 2px 2px 0 var(--surface-edge);
+        color: var(--primary);
+        box-shadow: 0 1px 2px rgb(38 49 42 / 0.05);
     }
 
     .pixel-heading {
-        font-size: clamp(1.85rem, 2.5vw, 2.55rem);
+        font-size: clamp(1.75rem, 2.4vw, 2.35rem);
         font-weight: 600;
-        letter-spacing: -0.048em;
-        line-height: 1.08;
+        letter-spacing: -0.03em;
+        line-height: 1.12;
         overflow-wrap: anywhere;
     }
 
     .pixel-wordmark {
-        font-family: var(--font-mono);
+        font-family: var(--font-sans);
         font-weight: 700;
-        letter-spacing: 0.09em;
+        letter-spacing: 0.06em;
     }
 
     .pixel-mark {

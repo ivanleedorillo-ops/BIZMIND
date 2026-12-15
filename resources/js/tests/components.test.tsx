@@ -2,6 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AppearanceToggleTab from '@/components/appearance-tabs';
+import {
+    PixelAgentPortrait,
+    PixelWorkforceGroup,
+    WORKFORCE_AGENTS,
+} from '@/components/pixel-workforce';
 import { TableExport } from '@/components/table-export';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -280,5 +285,28 @@ describe('Two-mode Light and Dark appearance', () => {
         fireEvent.click(toggle);
         expect(localStorage.getItem('appearance')).toBe('light');
         expect(document.documentElement.classList.contains('dark')).toBe(false);
+    });
+});
+
+describe('Code-rendered pixel workforce components', () => {
+    it('renders the five actual subagents via canvas without AI-generated images', () => {
+        const { container } = render(
+            <div>
+                <PixelWorkforceGroup animated={false} showNameplates />
+                {WORKFORCE_AGENTS.map((agent) => (
+                    <PixelAgentPortrait
+                        key={agent.role}
+                        role={agent.role}
+                        scale={4}
+                    />
+                ))}
+            </div>,
+        );
+
+        expect(container.querySelectorAll('img')).toHaveLength(0);
+        expect(container.querySelectorAll('canvas')).toHaveLength(6);
+        for (const name of ['Mira', 'Jon', 'Dev', 'Lina', 'Amara']) {
+            expect(screen.getByText(name)).toBeInTheDocument();
+        }
     });
 });

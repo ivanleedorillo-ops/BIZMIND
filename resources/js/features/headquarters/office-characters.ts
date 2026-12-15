@@ -83,10 +83,12 @@ export const poses = [
 export type Pose = (typeof poses)[number];
 export const characters = 'hq-characters';
 const directions: Facing[] = ['left', 'right', 'back-left', 'back-right'];
-const width = 36;
-const height = 52;
+export const characterWidth = 36;
+export const characterHeight = 52;
+const width = characterWidth;
+const height = characterHeight;
 
-type Wardrobe = {
+export type Wardrobe = {
     cut: 'short' | 'swept' | 'long' | 'natural' | 'executive';
     skin: string;
     skinShade: string;
@@ -105,7 +107,7 @@ type Wardrobe = {
     build: number;
 };
 
-const wardrobe: Record<RoleCode, Wardrobe> = {
+export const wardrobe: Record<RoleCode, Wardrobe> = {
     A01: {
         cut: 'short',
         skin: '#ecc09d',
@@ -304,7 +306,7 @@ function characterMotion(role: RoleCode, pose: Pose) {
     };
 }
 
-function drawCharacter(
+export function drawCharacter(
     ctx: CanvasRenderingContext2D,
     role: RoleCode,
     direction: Facing,
@@ -447,6 +449,17 @@ function drawCharacter(
             px(10, torso - 7, 4, 6, lapel);
             px(11, torso - 10, 4, 4, skin);
         }
+    } else if (gesture === 'fold' && !rear) {
+        // Upper sleeves bent cleanly into folded arms (no duplicate hanging hands)
+        px(bodyX - 3, torso + 2, 4, 7, outline);
+        px(bodyX - 2, torso + 2, 2, 5, blazerShadow);
+        px(bodyX + bodyW - 1, torso + 2, 4, 7, outline);
+        px(bodyX + bodyW, torso + 2, 2, 5, lapel);
+        // Folded forearms resting neatly across waist below tie
+        px(bodyX - 2, torso + 7, bodyW + 4, 4, outline);
+        px(bodyX - 1, torso + 8, bodyW + 2, 2, blazer);
+        px(bodyX + 2, torso + 8, bodyW - 4, 2, lapel);
+        px(bodyX + bodyW - 6, torso + 8, 3, 2, skin);
     } else {
         const farHand = torso + 11 + (walk >= 0 ? stride : 0);
         // Far arm
@@ -479,11 +492,6 @@ function drawCharacter(
         if (role === 'A05') px(handX, handY, 2, 1, tie);
     }
 
-    if (gesture === 'fold') {
-        px(10, torso + 6, 16, 4, outline);
-        px(11, torso + 7, 13, 2, lapel);
-        px(19, torso + 7, 3, 2, skin);
-    }
     if (gesture === 'shrug' || gesture === 'surprise') {
         px(6, torso + 3, 6, 4, lapel);
         px(5, torso + 2, 3, 3, skin);
@@ -720,20 +728,74 @@ export function createCharacterAtlas(scene: Phaser.Scene) {
     texture.refresh();
 }
 
-const portraits = new Map<RoleCode, string>();
+const portraits = new Map<string, string>();
 
-// Dedicated 24x24 front-facing executive pixel-art portrait rendered at 2x (48x48)
-// matching the studio portrait sheet for crisp workforce cards and inspector headers.
-function drawPortrait(ctx: CanvasRenderingContext2D, role: RoleCode) {
+export type PortraitBackground =
+    | 'studio'
+    | 'daylight'
+    | 'night'
+    | 'transparent';
+
+export type PortraitOptions = {
+    scale?: number;
+    background?: PortraitBackground;
+    blink?: boolean;
+};
+
+const portraitPalette: Record<
+    Exclude<PortraitBackground, 'transparent'>,
+    { wall: string; trim: string; floor: string; window: string; pane: string }
+> = {
+    studio: {
+        wall: '#344139',
+        trim: '#46544a',
+        floor: '#29332d',
+        window: '#3d4c43',
+        pane: '#495a50',
+    },
+    daylight: {
+        wall: '#eae3d4',
+        trim: '#d9ceb8',
+        floor: '#c9b492',
+        window: '#dfe8e6',
+        pane: '#f6f2e8',
+    },
+    night: {
+        wall: '#343731',
+        trim: '#464a42',
+        floor: '#2b2c27',
+        window: '#2a3235',
+        pane: '#3c4648',
+    },
+};
+
+// Dedicated 24x24 front-facing executive pixel-art portrait rendered at exact integer scale
+// from the single Wardrobe source of truth for crisp workforce cards, landing, auth, and inspector.
+export function drawPortrait(
+    ctx: CanvasRenderingContext2D,
+    role: RoleCode,
+    options: PortraitOptions = {},
+) {
     const style = wardrobe[role];
+    const scale = Math.max(1, Math.round(options.scale ?? 2));
+    const background = options.background ?? 'studio';
+    const blink = Boolean(options.blink);
     const p = (x: number, y: number, w: number, h: number, color: string) => {
         ctx.fillStyle = color;
-        ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
+        ctx.fillRect(x * scale, y * scale, w * scale, h * scale);
     };
 
-    // Deep pine studio background
-    p(0, 0, 24, 24, '#233633');
-    p(0, 20, 24, 4, '#1d2e2b');
+    if (background !== 'transparent') {
+        const bg = portraitPalette[background];
+        p(0, 0, 24, 24, bg.wall);
+        // Subtle architectural office window frame & warm wainscoting backdrop
+        p(2, 1, 20, 12, bg.window);
+        p(3, 2, 8, 10, bg.pane);
+        p(13, 2, 8, 10, bg.pane);
+        p(0, 13, 24, 1, bg.trim);
+        p(0, 19, 24, 5, bg.floor);
+        p(0, 19, 24, 1, bg.trim);
+    }
 
     // Back hair layer for Lina's shoulder-length silhouette
     if (style.cut === 'long') {
@@ -827,8 +889,13 @@ function drawPortrait(ctx: CanvasRenderingContext2D, role: RoleCode) {
     const brow = style.cut === 'executive' ? '#2c333d' : style.hair;
     p(8, 7, 2, 1, brow);
     p(14, 7, 2, 1, brow);
-    p(8, 9, 2, 1, '#1a2328');
-    p(14, 9, 2, 1, '#1a2328');
+    if (blink) {
+        p(8, 9, 2, 1, '#5d473d');
+        p(14, 9, 2, 1, '#5d473d');
+    } else {
+        p(8, 9, 2, 1, '#1a2328');
+        p(14, 9, 2, 1, '#1a2328');
+    }
 
     // Mira's signature dark-frame rectangular glasses
     if (style.glasses) {
@@ -855,16 +922,24 @@ function drawPortrait(ctx: CanvasRenderingContext2D, role: RoleCode) {
     p(10, 12, 4, 1, '#8c5a4a');
 }
 
-export function characterPortrait(role: RoleCode) {
-    const cached = portraits.get(role);
+export function characterPortrait(
+    role: RoleCode,
+    options: PortraitOptions = {},
+) {
+    const scale = Math.max(1, Math.round(options.scale ?? 2));
+    const background = options.background ?? 'studio';
+    const blink = Boolean(options.blink);
+    const key = `${role}:${scale}:${background}:${blink ? 1 : 0}`;
+    const cached = portraits.get(key);
     if (cached) return cached;
     const canvas = document.createElement('canvas');
-    canvas.width = 48;
-    canvas.height = 48;
+    canvas.width = 24 * scale;
+    canvas.height = 24 * scale;
     const context = canvas.getContext('2d');
     if (!context) return '';
-    drawPortrait(context, role);
+    context.imageSmoothingEnabled = false;
+    drawPortrait(context, role, { scale, background, blink });
     const url = canvas.toDataURL();
-    portraits.set(role, url);
+    portraits.set(key, url);
     return url;
 }
