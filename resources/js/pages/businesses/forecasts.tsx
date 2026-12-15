@@ -34,14 +34,16 @@ type Forecast = {
     horizon: number;
     source: string | null;
     data: {
-        granularity?: 'week' | 'month';
+        granularity?: 'week' | 'month' | 'undated';
         reason:
             | 'no_sources'
             | 'cutoff_unconfirmed'
             | 'short_history'
             | 'recorded_history_short'
             | 'monthly_history_short'
+            | 'undated_product_summary'
             | null;
+        message?: string;
         eligible_weeks: number;
         required_weeks: number;
         training_weeks: number;
@@ -100,6 +102,8 @@ const reasons = {
         'The source needs 16 consecutive complete calendar weeks with recorded sales for this estimate.',
     monthly_history_short:
         'Monthly summary datasets need at least 6 consecutive calendar months with recorded revenue for a monthly forecast.',
+    undated_product_summary:
+        'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.',
     short_history:
         'A gap or the start of your coverage limits the consecutive history available through this Sunday.',
 };
@@ -593,6 +597,7 @@ export default function RevenueForecastPage(props: Props) {
     const { business, forecast, savedForecastUrl, analyticsUrl, importsUrl } =
         props;
     const { data } = forecast;
+    const isUndated = data.reason === 'undated_product_summary';
     const recorded = forecast.basis === 'recorded';
     const isMonthly = data.granularity === 'month';
     const unitPlural = isMonthly ? 'months' : 'weeks';
@@ -628,19 +633,23 @@ export default function RevenueForecastPage(props: Props) {
             <ForecastFilters key={forecast.id} {...props} />
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
                 <p>
-                    {forecast.source ?? 'All sources'} · Sales through{' '}
-                    {forecast.cutoff} ({forecast.timezone}) · Dataset revision{' '}
-                    {forecast.revision}
+                    {forecast.source ?? 'All sources'} ·{' '}
+                    {isUndated
+                        ? 'Reporting dates not provided'
+                        : `Sales through ${forecast.cutoff}`}{' '}
+                    ({forecast.timezone}) · Dataset revision {forecast.revision}
                     {forecast.revision !== forecast.latest_revision &&
                         ` · Latest revision ${forecast.latest_revision}`}
                 </p>
                 <StatusBadge
                     label={
-                        recorded
-                            ? 'Recorded-sales estimate'
-                            : 'Confirmed coverage'
+                        isUndated
+                            ? 'Undated product summary'
+                            : recorded
+                              ? 'Recorded-sales estimate'
+                              : 'Confirmed coverage'
                     }
-                    tone={recorded ? 'warning' : 'success'}
+                    tone={isUndated ? 'info' : recorded ? 'warning' : 'success'}
                     dot
                 />
             </div>
@@ -673,28 +682,54 @@ export default function RevenueForecastPage(props: Props) {
                             id="forecast-insufficient"
                             className="text-lg font-semibold"
                         >
-                            Insufficient history
+                            {data.reason === 'undated_product_summary'
+                                ? 'Forecasting unavailable (undated product summary)'
+                                : 'Insufficient history'}
                         </h2>
                         <StatusBadge
-                            label={`${data.eligible_weeks} / ${data.required_weeks} ${unitPlural}`}
-                            tone="warning"
+                            label={
+                                data.reason === 'undated_product_summary'
+                                    ? 'Reporting dates not provided'
+                                    : `${data.eligible_weeks} / ${data.required_weeks} ${unitPlural}`
+                            }
+                            tone={
+                                data.reason === 'undated_product_summary'
+                                    ? 'info'
+                                    : 'warning'
+                            }
                         />
                     </div>
-                    <div className="space-y-1.5">
-                        <p className="text-sm">
-                            {data.eligible_weeks} of {data.required_weeks}{' '}
-                            required consecutive{' '}
-                            {recorded
-                                ? `${unitPlural} with recorded sales.`
-                                : `confirmed ${unitPlural}.`}
-                        </p>
-                        <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-muted">
-                            <div
-                                className="h-full bg-amber-500 transition-all"
-                                style={{ width: `${progressPct}%` }}
-                            />
+                    {isUndated ? (
+                        <div className="space-y-1.5 text-sm text-muted-foreground">
+                            <p>
+                                {data.message ??
+                                    'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.'}
+                            </p>
+                            <p>
+                                Upload a dated daily, monthly, or
+                                transaction-level CSV export to unlock
+                                time-series forecasts. Product profitability
+                                analytics and strategic business plans remain
+                                available for this dataset.
+                            </p>
                         </div>
-                    </div>
+                    ) : (
+                        <div className="space-y-1.5">
+                            <p className="text-sm">
+                                {data.eligible_weeks} of {data.required_weeks}{' '}
+                                required consecutive{' '}
+                                {recorded
+                                    ? `${unitPlural} with recorded sales.`
+                                    : `confirmed ${unitPlural}.`}
+                            </p>
+                            <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-muted">
+                                <div
+                                    className="h-full bg-amber-500 transition-all"
+                                    style={{ width: `${progressPct}%` }}
+                                />
+                            </div>
+                        </div>
+                    )}
                     {props.coverage?.lastSale && (
                         <dl className="grid gap-2 rounded-sm border bg-muted/35 p-3 text-sm sm:grid-cols-2">
                             <div>
@@ -717,29 +752,38 @@ export default function RevenueForecastPage(props: Props) {
                             </div>
                         </dl>
                     )}
-                    {!recorded &&
-                    props.coverage?.lastSale &&
-                    !props.coverage.confirmedThrough ? (
-                        <p className="text-sm text-muted-foreground">
-                            For a confirmed forecast, verify the export's
-                            complete date range. You can also estimate from the
-                            sales already recorded for this source.
-                        </p>
-                    ) : (
-                        data.reason && (
+                    {!isUndated &&
+                        (!recorded &&
+                        props.coverage?.lastSale &&
+                        !props.coverage.confirmedThrough ? (
                             <p className="text-sm text-muted-foreground">
-                                {reasons[data.reason]}
-                                {props.coverage?.suggestedSunday &&
-                                    props.coverage.suggestedSunday !==
-                                        forecast.cutoff &&
-                                    ' Try the suggested Sunday, ' +
-                                        props.coverage.suggestedSunday +
-                                        '.'}
+                                For a confirmed forecast, verify the export's
+                                complete date range. You can also estimate from
+                                the sales already recorded for this source.
                             </p>
-                        )
-                    )}
+                        ) : (
+                            data.reason && (
+                                <p className="text-sm text-muted-foreground">
+                                    {reasons[data.reason]}
+                                    {props.coverage?.suggestedSunday &&
+                                        props.coverage.suggestedSunday !==
+                                            forecast.cutoff &&
+                                        ' Try the suggested Sunday, ' +
+                                            props.coverage.suggestedSunday +
+                                            '.'}
+                                </p>
+                            )
+                        ))}
                     <div className="flex flex-wrap gap-2">
+                        {isUndated && (
+                            <Button asChild size="sm">
+                                <Link href={analyticsUrl}>
+                                    View product analytics
+                                </Link>
+                            </Button>
+                        )}
                         {!recorded &&
+                            !isUndated &&
                             props.coverage?.lastSale &&
                             props.recordedUrl && (
                                 <Button asChild size="sm">
@@ -754,7 +798,7 @@ export default function RevenueForecastPage(props: Props) {
                     </div>
                 </section>
             )}
-            {data.reason && (
+            {data.reason && !isUndated && (
                 <EmptyState
                     variant="no-data"
                     title="Insufficient history for forecast"
@@ -765,70 +809,76 @@ export default function RevenueForecastPage(props: Props) {
                     }}
                 />
             )}
-            <details className={panel}>
-                <summary className="cursor-pointer text-sm font-medium">
-                    {recorded
-                        ? 'Weekly recorded sales and coverage'
-                        : 'Weekly coverage and actuals'}
-                </summary>
-                <div className="mt-3 max-h-96 overflow-auto rounded-md border">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <TableExport
-                            data={data.history.toReversed()}
-                            columns={[
-                                { key: 'to', header: 'Week ending' },
-                                {
-                                    key: 'confirmed_days',
-                                    header: 'Confirmed days',
-                                    render: (r) => `${r.confirmed_days} of 7`,
-                                },
-                                {
-                                    key: 'revenue',
-                                    header: 'Net revenue',
-                                    render: (r) =>
-                                        money(
-                                            r.revenue ?? '',
-                                            forecast.currency,
-                                        ),
-                                },
-                            ]}
-                            filename={`forecast-history-${forecast.cutoff}`}
-                        />
-                    </div>
-                    <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
-                        <caption className="sr-only">
-                            Revenue and confirmed coverage by week
-                        </caption>
-                        <thead className="sticky top-0 bg-muted">
-                            <tr>
-                                <th scope="col">Week ending</th>
-                                <th scope="col" className="text-right">
-                                    Confirmed days
-                                </th>
-                                <th scope="col" className="text-right">
-                                    Net revenue
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {data.history.toReversed().map((week) => (
-                                <tr key={week.to} className="border-t">
-                                    <th scope="row" className="font-medium">
-                                        {week.to}
+            {!isUndated && (
+                <details className={panel}>
+                    <summary className="cursor-pointer text-sm font-medium">
+                        {recorded
+                            ? 'Weekly recorded sales and coverage'
+                            : 'Weekly coverage and actuals'}
+                    </summary>
+                    <div className="mt-3 max-h-96 overflow-auto rounded-md border">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <TableExport
+                                data={data.history.toReversed()}
+                                columns={[
+                                    { key: 'to', header: 'Week ending' },
+                                    {
+                                        key: 'confirmed_days',
+                                        header: 'Confirmed days',
+                                        render: (r) =>
+                                            `${r.confirmed_days} of 7`,
+                                    },
+                                    {
+                                        key: 'revenue',
+                                        header: 'Net revenue',
+                                        render: (r) =>
+                                            money(
+                                                r.revenue ?? '',
+                                                forecast.currency,
+                                            ),
+                                    },
+                                ]}
+                                filename={`forecast-history-${forecast.cutoff}`}
+                            />
+                        </div>
+                        <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
+                            <caption className="sr-only">
+                                Revenue and confirmed coverage by week
+                            </caption>
+                            <thead className="sticky top-0 bg-muted">
+                                <tr>
+                                    <th scope="col">Week ending</th>
+                                    <th scope="col" className="text-right">
+                                        Confirmed days
                                     </th>
-                                    <td className="text-right tabular-nums">
-                                        {week.confirmed_days} of{' '}
-                                        {week.days ?? 7}
-                                    </td>
-                                    <td className="text-right whitespace-nowrap tabular-nums">
-                                        {money(week.revenue, forecast.currency)}
-                                    </td>
+                                    <th scope="col" className="text-right">
+                                        Net revenue
+                                    </th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </details>
+                            </thead>
+                            <tbody>
+                                {data.history.toReversed().map((week) => (
+                                    <tr key={week.to} className="border-t">
+                                        <th scope="row" className="font-medium">
+                                            {week.to}
+                                        </th>
+                                        <td className="text-right tabular-nums">
+                                            {week.confirmed_days} of{' '}
+                                            {week.days ?? 7}
+                                        </td>
+                                        <td className="text-right whitespace-nowrap tabular-nums">
+                                            {money(
+                                                week.revenue,
+                                                forecast.currency,
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            )}
         </DataPage>
     );
 }

@@ -1,7 +1,16 @@
+@page {
+    size: A4 portrait;
+    margin: 14mm 12mm;
+}
+
 @media print {
+    html,
     body:has([data-strategic-report]) {
-        background: white;
-        color: black;
+        background: #ffffff !important;
+        color: #111827 !important;
+        font-size: 10pt !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
     body:has([data-strategic-report]) [data-slot='hq-shell'],
@@ -11,7 +20,7 @@
         height: auto !important;
         min-height: 0 !important;
         overflow: visible !important;
-        background: white;
+        background: #ffffff !important;
     }
 
     body:has([data-strategic-report]) [data-slot='app-top-nav'],
@@ -39,38 +48,79 @@
         padding: 0 !important;
         overflow: visible !important;
         border: 0 !important;
-        background: white !important;
+        background: #ffffff !important;
         box-shadow: none !important;
     }
 
     [data-strategic-report] {
-        --foreground: black;
-        --muted-foreground: #333;
-        --card: white;
-        --muted: #f2f2f2;
-        --border: #ccc;
-        color: black;
+        --background: #ffffff;
+        --foreground: #111827;
+        --muted-foreground: #374151;
+        --card: #ffffff;
+        --muted: #f3f4f6;
+        --border: #d1d5db;
+        --primary: #1f513b;
+        --primary-foreground: #ffffff;
+        color: #111827;
+    }
+
+    /* Collapse desktop TOC grid so full A4 width goes to the consultancy report */
+    [data-strategic-report] .xl\:grid-cols-\[230px_minmax\(0\,1fr\)\] {
+        display: block !important;
+    }
+
+    [data-strategic-report] [data-print-cover] {
+        border: 1.5pt solid #1f513b !important;
+        padding: 14pt !important;
+        margin-bottom: 12pt !important;
+        break-after: avoid-page;
     }
 
     [data-strategic-report] section {
-        margin-block: 0.85rem;
-        padding: 0.65rem;
-        border-color: #ccc;
+        margin-block: 10pt;
+        padding: 10pt;
+        border: 0.75pt solid #d1d5db !important;
+        border-radius: 4pt !important;
+        background: #ffffff !important;
         box-shadow: none !important;
     }
 
     [data-strategic-report] h1,
     [data-strategic-report] h2,
     [data-strategic-report] h3 {
+        color: #111827 !important;
         break-after: avoid-page;
+        page-break-after: avoid;
     }
 
     [data-strategic-report] tr,
-    [data-strategic-report] [data-print-action] {
+    [data-strategic-report] [data-print-action],
+    [data-strategic-report] [data-print-avoid] {
         break-inside: avoid-page;
+        page-break-inside: avoid;
+    }
+
+    [data-strategic-report] thead {
+        display: table-header-group;
+    }
+
+    [data-strategic-report] table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 8.5pt !important;
     }
 
     [data-strategic-report] [data-print-scroll] {
-        overflow: visible;
+        overflow: visible !important;
+    }
+
+    [data-strategic-report] canvas {
+        max-width: 100% !important;
+        height: auto !important;
+    }
+
+    [data-strategic-report] a {
+        color: inherit !important;
+        text-decoration: none !important;
     }
 }

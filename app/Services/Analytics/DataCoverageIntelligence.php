@@ -23,6 +23,8 @@ final class DataCoverageIntelligence
 
     public const COMPLETENESS_UNSURE = 'unsure';
 
+    public const COMPLETENESS_UNDATED = 'undated_summary';
+
     public const FREQUENCIES = [
         'transaction',
         'daily',
@@ -31,6 +33,7 @@ final class DataCoverageIntelligence
         'quarterly',
         'annual',
         'irregular',
+        'undated',
     ];
 
     public const STATUS_LABELS = [
@@ -39,6 +42,7 @@ final class DataCoverageIntelligence
         'partial' => 'Partial coverage',
         'conflicting' => 'Overlapping sources detected',
         'missing' => 'Missing coverage',
+        'undated' => 'Product summary — reporting period not provided',
     ];
 
     /**
@@ -49,6 +53,9 @@ final class DataCoverageIntelligence
      */
     public static function detectFrequency(array $distinctDates, string $datasetType, int $recordCount = 0): string
     {
+        if ($datasetType === DatasetClassifier::TYPE_PRODUCT_SUMMARY && $distinctDates === []) {
+            return 'undated';
+        }
         if (in_array($datasetType, [
             DatasetClassifier::TYPE_MONTHLY_SUMMARY,
             DatasetClassifier::TYPE_PRODUCT_SUMMARY,
@@ -219,7 +226,35 @@ final class DataCoverageIntelligence
         array $conflictingDates,
         iterable $committedImports,
         array $recordedDates = [],
+        bool $isUndatedOnly = false,
     ): array {
+        if ($isUndatedOnly) {
+            return [
+                'status' => 'undated',
+                'status_label' => self::STATUS_LABELS['undated'],
+                'dataset_type' => DatasetClassifier::TYPE_PRODUCT_SUMMARY,
+                'reporting_frequency' => 'undated',
+                'total_days' => 0,
+                'recorded_days' => 0,
+                'recorded_pct' => 0.0,
+                'confirmed_days' => 0,
+                'confirmed_pct' => 0.0,
+                'confirmed_zero_days' => 0,
+                'inferred_days' => 0,
+                'missing_days' => 0,
+                'missing_pct' => 0.0,
+                'partial_days' => 0,
+                'conflicting_days' => 0,
+                'previous_recorded_days' => 0,
+                'previous_confirmed_days' => 0,
+                'synthetic_transactions' => false,
+                'undated_summary' => true,
+                'warnings' => [
+                    'Reporting dates were not included in this product summary. Chronological trends, period growth, and time-series forecasting are unavailable.',
+                ],
+                'unconfirmed_imports' => [],
+            ];
+        }
         $recordedCurrent = 0;
         $recordedPrevious = 0;
         $confirmedCurrent = 0;
@@ -292,6 +327,11 @@ final class DataCoverageIntelligence
 
             if ($overlapsWindow && $import->completeness_status === self::COMPLETENESS_PARTIAL) {
                 $partialImports++;
+            }
+            $isImportUndated = $import->reporting_frequency === 'undated'
+                || $import->completeness_status === self::COMPLETENESS_UNDATED;
+            if ($isImportUndated) {
+                continue;
             }
             if ($overlapsWindow && ($import->coverage_start === null || $import->coverage_end === null)) {
                 $unconfirmedImports[] = [

@@ -146,10 +146,10 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
     private function instructions(WorkflowRole $role): string
     {
         $instruction = match ($role) {
-            WorkflowRole::Sales => 'Select supported sales, cost-coverage, profit and forecast findings. Each finding must match its designated evidence ID in options.',
-            WorkflowRole::Marketing => 'Select a supported marketing experiment or measurement baseline. Use only the finding and its designated evidence ID in options.',
-            WorkflowRole::Review => 'Review findings against the provided evidence. Place every option ID in exactly one of accepted or rejected. Request revisions only for analyst roles with rejected findings. Options map findings to analyst role codes.',
-            WorkflowRole::Strategy => 'Prioritize up to four accepted finding IDs as recommendations. If there are accepted options, choose at least one. If options are empty, return an empty recommendation list.',
+            WorkflowRole::Sales => 'As Jon (Sales Intelligence), select all evidence-backed sales, profitability, concentration, volatility, coverage, and forecast findings supported by the data. Each finding must match its designated evidence ID in options.',
+            WorkflowRole::Marketing => 'As Lina (Marketing Intelligence), select all supported marketing visibility, high-margin promotion, demand-cadence, and controlled bundle experiment findings. Use only the finding IDs and designated evidence IDs in options.',
+            WorkflowRole::Review => 'As Amara (Strategic Intelligence), review analyst findings against the provided evidence. Place every option ID in exactly one of accepted or rejected. Request revisions only for analyst roles with rejected findings. Options map findings to analyst role codes.',
+            WorkflowRole::Strategy => 'As Dev (Executive Intelligence), prioritize up to ten accepted finding IDs into a comprehensive strategic growth plan. Retain every distinct high-value accepted finding rather than discarding valid insights. If options are empty, return an empty list.',
             WorkflowRole::Data => throw new LogicException('No external model is used for data preparation.'),
         };
 
@@ -164,12 +164,12 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
         $evidence = ['type' => 'string', 'enum' => array_values(array_unique($request->options))];
         $list = static fn (array $schema, int $max) => ['type' => 'array', 'items' => $schema, 'maxItems' => $max];
         $fields = match ($request->role) {
-            WorkflowRole::Sales, WorkflowRole::Marketing => ['findings' => $list($this->object(['id' => $item, 'evidence' => $evidence]), 4)],
+            WorkflowRole::Sales, WorkflowRole::Marketing => ['findings' => $list($this->object(['id' => $item, 'evidence' => $evidence]), 8)],
             WorkflowRole::Review => [
-                'accepted' => $list($item, 8), 'rejected' => $list($item, 8),
+                'accepted' => $list($item, 12), 'rejected' => $list($item, 12),
                 'revise' => $list(['type' => 'string', 'enum' => ['A02', 'A03']], 2),
             ],
-            WorkflowRole::Strategy => ['recommendations' => $list($item, $ids === [] ? 0 : 4)],
+            WorkflowRole::Strategy => ['recommendations' => $list($item, $ids === [] ? 0 : 10)],
             WorkflowRole::Data => throw new LogicException('Data preparation has no response schema.'),
         };
 

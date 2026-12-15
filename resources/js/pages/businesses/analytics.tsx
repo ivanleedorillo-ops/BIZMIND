@@ -73,10 +73,12 @@ type CoverageIntelligence = {
         | 'awaiting_confirmation'
         | 'partial'
         | 'conflicting'
-        | 'missing';
+        | 'missing'
+        | 'undated';
     status_label: string;
     dataset_type?: string;
     reporting_frequency: string;
+    undated_summary?: boolean;
     total_days: number;
     recorded_days: number;
     recorded_pct: number;
@@ -501,15 +503,19 @@ function CoverageIntelligencePanel({
         });
     }
 
+    const isUndated =
+        cov?.status === 'undated' || Boolean(cov?.undated_summary);
     const statusTone =
         cov?.status === 'confirmed'
             ? 'success'
-            : cov?.status === 'conflicting'
-              ? 'danger'
-              : cov?.status === 'awaiting_confirmation' ||
-                  cov?.status === 'partial'
-                ? 'warning'
-                : 'neutral';
+            : cov?.status === 'undated'
+              ? 'info'
+              : cov?.status === 'conflicting'
+                ? 'danger'
+                : cov?.status === 'awaiting_confirmation' ||
+                    cov?.status === 'partial'
+                  ? 'warning'
+                  : 'neutral';
 
     return (
         <section
@@ -525,8 +531,9 @@ function CoverageIntelligencePanel({
                     <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                             <p className="font-semibold">
-                                Sales data coverage ({snapshot.from} –{' '}
-                                {snapshot.to})
+                                {isUndated
+                                    ? 'Product sales summary (reporting period not provided)'
+                                    : `Sales data coverage (${snapshot.from} – ${snapshot.to})`}
                             </p>
                             <StatusBadge
                                 label={
@@ -544,46 +551,57 @@ function CoverageIntelligencePanel({
                                 </span>
                             )}
                         </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="font-medium text-foreground">
-                                        Recorded sales
-                                    </span>
-                                    <span className="font-mono text-muted-foreground tabular-nums">
-                                        {recordedDays} of {totalDays} days (
-                                        {recordedPct}%)
-                                    </span>
+                        {isUndated ? (
+                            <p className="text-xs text-muted-foreground">
+                                Showing dataset-wide product revenue, units
+                                sold, gross profit, and gross margin across all
+                                committed product summary rows. Chronological
+                                trends, period growth, weekday patterns, and
+                                time-series forecasting remain unavailable until
+                                dated sales exports are uploaded.
+                            </p>
+                        ) : (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className="font-medium text-foreground">
+                                            Recorded sales
+                                        </span>
+                                        <span className="font-mono text-muted-foreground tabular-nums">
+                                            {recordedDays} of {totalDays} days (
+                                            {recordedPct}%)
+                                        </span>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                        <div
+                                            className="h-full bg-sky-600 transition-all dark:bg-sky-400"
+                                            style={{
+                                                width: `${Math.min(100, recordedPct)}%`,
+                                            }}
+                                        />
+                                    </div>
                                 </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                                    <div
-                                        className="h-full bg-sky-600 transition-all dark:bg-sky-400"
-                                        style={{
-                                            width: `${Math.min(100, recordedPct)}%`,
-                                        }}
-                                    />
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className="font-medium text-foreground">
+                                            Confirmed completeness
+                                        </span>
+                                        <span className="font-mono text-muted-foreground tabular-nums">
+                                            {confirmedDays} of {totalDays} days
+                                            ({confirmedPct}%)
+                                        </span>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                        <div
+                                            className="h-full bg-emerald-600 transition-all dark:bg-emerald-400"
+                                            style={{
+                                                width: `${Math.min(100, confirmedPct)}%`,
+                                            }}
+                                        />
+                                    </div>
                                 </div>
                             </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="font-medium text-foreground">
-                                        Confirmed completeness
-                                    </span>
-                                    <span className="font-mono text-muted-foreground tabular-nums">
-                                        {confirmedDays} of {totalDays} days (
-                                        {confirmedPct}%)
-                                    </span>
-                                </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                                    <div
-                                        className="h-full bg-emerald-600 transition-all dark:bg-emerald-400"
-                                        style={{
-                                            width: `${Math.min(100, confirmedPct)}%`,
-                                        }}
-                                    />
-                                </div>
-                            </div>
-                        </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                             <span>
                                 {snapshot.data.selected_sources.length

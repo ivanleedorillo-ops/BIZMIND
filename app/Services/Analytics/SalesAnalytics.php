@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class SalesAnalytics
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     public function __construct(
         private SalesCoverage $coverage,
@@ -50,6 +50,28 @@ final class SalesAnalytics
     {
         return $this->committedSales($business, $source, $revision)->exists()
             || $this->committedSummaries($business, $source, $revision)->exists();
+    }
+
+    public function hasUndatedSummaries(Business $business, ?string $source = null, ?int $revision = null): bool
+    {
+        return $this->committedSummaries($business, $source, $revision)
+            ->whereNull('period_start')
+            ->exists();
+    }
+
+    public function isUndatedProductSummaryOnly(Business $business, ?string $source = null, ?int $revision = null): bool
+    {
+        if ($this->committedSales($business, $source, $revision)->exists()) {
+            return false;
+        }
+        $hasDatedSummary = $this->committedSummaries($business, $source, $revision)
+            ->whereNotNull('period_start')
+            ->exists();
+        if ($hasDatedSummary) {
+            return false;
+        }
+
+        return $this->hasUndatedSummaries($business, $source, $revision);
     }
 
     public function isMonthlySummaryOnly(Business $business, ?string $source = null, ?int $revision = null): bool
@@ -173,11 +195,21 @@ final class SalesAnalytics
             $categories[$categoryId]['totals']->record($revenue, $cost, $quantity);
         }
 
-        // Unified ingestion layer: incorporate aggregated sales_summaries (Types C, D, E, F)
+        // Handle undated Product Sales Summaries (Type E without reporting dates):
+        // Never invent dates, never include undated rows in dated windows of mixed businesses,
+        // and compute complete product revenue, units, COGS, gross profit, and margin rankings!
+        $undatedOnly = $this->isUndatedProductSummaryOnly($business, $window->source);
+        if ($undatedOnly) {
+            return $this->buildUndatedProductSummary($business, $window, $sources, $allImports, $scale);
+        }
+
+        // Unified ingestion layer: incorporate DATED aggregated sales_summaries (Types C, D, E, F)
         // without double-counting dates that already have detailed transactions and without fabricating transactions.
         $summaryProducts = [];
         $summaryCategories = [];
         $summaries = $this->committedSummaries($business, $window->source)
+            ->whereNotNull('period_start')
+            ->whereNotNull('period_end')
             ->where('period_end', '>=', $queryStart)
             ->where('period_start', '<=', $window->to)
             ->orderBy('id')
@@ -373,6 +405,133 @@ final class SalesAnalytics
             'weekday_profile' => $this->weekdayProfile($weekdays, $scale),
             'sources' => array_values($provenance),
             'selected_sources' => $sources,
+            'undated_summary' => false,
+            'has_undated_summaries' => $this->hasUndatedSummaries($business, $window->source),
+        ];
+    }
+
+    /**
+     * Build complete dataset-wide product performance & financial analytics for undated Product Sales Summaries
+     * without fabricating dates, trends, growth, or transactions.
+     *
+     * @param  list<string>  $sources
+     * @param  iterable<DataImport>  $allImports
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function buildUndatedProductSummary(
+        Business $business,
+        SalesWindow $window,
+        array $sources,
+        iterable $allImports,
+        int $scale,
+    ): array {
+        $current = new SalesTotals;
+        $summaryProducts = [];
+        $summaryCategories = [];
+        $sourceIds = [];
+
+        $summaries = $this->committedSummaries($business, $window->source)
+            ->whereNull('period_start')
+            ->orderBy('id')
+            ->cursor();
+
+        foreach ($summaries as $summary) {
+            $sourceIds[(int) $summary->data_import_id] = true;
+            $revenue = $this->decimal($summary->net_revenue, 4)->toScale($scale, RoundingMode::HalfUp);
+            $cost = $summary->total_cost === null ? null : $this->decimal($summary->total_cost, 4)->toScale($scale, RoundingMode::HalfUp);
+            $quantity = $summary->units_sold === null ? null : $this->decimal($summary->units_sold, 3);
+
+            $current->recordSummary($revenue, $cost, $quantity);
+
+            if (is_string($summary->product_label) && trim($summary->product_label) !== '') {
+                $label = trim($summary->product_label);
+                $key = mb_strtolower($label);
+                $summaryProducts[$key] ??= ['name' => $label, 'totals' => new SalesTotals];
+                $summaryProducts[$key]['totals']->recordSummary($revenue, $cost, $quantity);
+            }
+            if (is_string($summary->category_label) && trim($summary->category_label) !== '') {
+                $catLabel = trim($summary->category_label);
+                $catKey = mb_strtolower($catLabel);
+                $summaryCategories[$catKey] ??= ['name' => $catLabel, 'totals' => new SalesTotals];
+                $summaryCategories[$catKey]['totals']->recordSummary($revenue, $cost, $quantity);
+            }
+        }
+
+        $products = [];
+        ksort($summaryProducts);
+        $syntheticId = -1;
+        foreach ($summaryProducts as $entry) {
+            $products[$syntheticId] = ['id' => $syntheticId, 'sku' => null, 'name' => $entry['name'], 'totals' => $entry['totals']];
+            $syntheticId--;
+        }
+
+        $categories = [];
+        ksort($summaryCategories);
+        $syntheticCatId = -1;
+        foreach ($summaryCategories as $entry) {
+            $categories[$syntheticCatId] = ['id' => $syntheticCatId, 'sku' => null, 'name' => $entry['name'], 'totals' => $entry['totals']];
+            $syntheticCatId--;
+        }
+
+        $coverageIntelligence = $this->intelligence->assessWindow(
+            $business,
+            $window,
+            [],
+            [],
+            [],
+            $allImports,
+            [],
+            isUndatedOnly: true,
+        );
+
+        $provenance = [];
+        foreach ($allImports as $import) {
+            if (! isset($sourceIds[$import->id])) {
+                continue;
+            }
+            $provenance[$import->id] = [
+                'id' => $import->id,
+                'name' => $import->original_name,
+                'source' => $import->source_system,
+                'file_hash' => $import->file_hash,
+                'revision' => $import->committed_revision,
+                'coverage_start' => null,
+                'coverage_end' => null,
+                'recorded_start' => null,
+                'recorded_end' => null,
+                'dataset_type' => $import->dataset_type,
+                'completeness_status' => $import->completeness_status,
+                'reporting_frequency' => 'undated',
+            ];
+        }
+        ksort($provenance, SORT_NUMERIC);
+
+        return [
+            'summary' => $current->metrics($scale, false),
+            'current_coverage' => 0,
+            'coverage' => $coverageIntelligence,
+            'previous' => [
+                'from' => null,
+                'to' => null,
+                'confirmed_days' => 0,
+                'recorded_days' => 0,
+                'revenue' => null,
+            ],
+            'days' => 0,
+            'growth' => null,
+            'growth_reason' => 'undated',
+            'provisional_growth' => null,
+            'growth_status' => 'unavailable',
+            'growth_detail' => 'Chronological reporting dates are not included in this product summary; revenue growth over time is unavailable.',
+            'trend' => [],
+            'products' => $this->rank($products, $scale),
+            'categories' => $this->rank($categories, $scale),
+            'weekday_profile' => $this->weekdayProfile([], $scale),
+            'sources' => array_values($provenance),
+            'selected_sources' => $sources,
+            'undated_summary' => true,
+            'has_undated_summaries' => true,
         ];
     }
 

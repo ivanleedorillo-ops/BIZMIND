@@ -13,6 +13,7 @@ use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\CsvFile;
 use App\Services\DataImport\DatasetClassifier;
 use App\Services\DataImport\ImportOptions;
+use App\Services\Forecasting\RevenueForecasts;
 use App\Services\Providers\ProviderConfiguration;
 use App\Services\Workflows\HqActivity;
 use App\Services\Workflows\WorkflowBudget;
@@ -298,6 +299,11 @@ class WorkflowController extends Controller
         $scores = array_column($projection['models'], null, 'model');
         $score = $projection['model'] === null ? [] : ($scores[$projection['model']] ?? []);
 
+        $monthlyConfirmed = $forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC
+            && (bool) ($projection['confirmed_complete'] ?? false);
+        $recordedForecast = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+            || ($forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC && ! $monthlyConfirmed);
+
         return [
             'embedded' => $office,
             'business' => $this->business($business),
@@ -315,6 +321,7 @@ class WorkflowController extends Controller
             'context' => [
                 'currency' => $analytics->currency_code, 'timezone' => $analytics->business_timezone,
                 'from' => $analytics->date_from, 'to' => $analytics->date_to,
+                'industry' => $business->industry, 'businessType' => $business->business_type,
                 'sales' => [
                     'revenue' => $summary['revenue'], 'transactions' => $summary['transactions'],
                     'average' => $summary['average_transaction_value'], 'grossProfit' => $summary['gross_profit'],
@@ -331,8 +338,12 @@ class WorkflowController extends Controller
                 ], $metrics['sources']),
                 'forecast' => [
                     'cutoff' => $forecast->cutoff_date, 'model' => $projection['model_label'],
+                    'granularity' => $projection['granularity'] ?? 'week',
+                    'basis' => $recordedForecast ? 'recorded' : 'confirmed',
                     'eligibleWeeks' => $projection['eligible_weeks'], 'requiredWeeks' => $projection['required_weeks'],
+                    'history' => array_slice($projection['history'] ?? [], -24),
                     'projection' => $projection['projection'], 'mae' => $score['mae'] ?? null, 'rmse' => $score['rmse'] ?? null,
+                    'mape' => $score['mape'] ?? null,
                 ],
             ],
         ];

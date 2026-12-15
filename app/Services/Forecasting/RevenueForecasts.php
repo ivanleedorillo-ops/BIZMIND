@@ -21,6 +21,8 @@ final class RevenueForecasts
 
     public const MONTHLY_SPEC = 'monthly-summary-v1';
 
+    public const UNDATED_SPEC = 'undated-product-summary-v1';
+
     private const HISTORY_WEEKS = 104;
 
     private const MONTHLY_REQUIRED = 6;
@@ -141,6 +143,42 @@ final class RevenueForecasts
                 'forecast_and_evaluation' => $data,
             ];
         });
+    }
+
+    /**
+     * Explicit unavailable forecast for undated Product Sales Summaries (never fabricates time-series points
+     * and never blocks the 5-agent workflow from generating a product-focused strategic report).
+     *
+     * @param  list<string>  $availableSources
+     */
+    public function loadUndatedUnavailable(Business $business, ?string $source, array $availableSources): Forecast
+    {
+        $today = CarbonImmutable::today($business->timezone)->toDateString();
+        $snapshot = $this->snapshots->load($business, new SalesWindow($today, $today, 'day', $source), $availableSources);
+
+        return $business->forecasts()->firstOrCreate([
+            'analytics_result_id' => $snapshot->id,
+            'forecast_spec_key' => self::UNDATED_SPEC,
+        ], fn () => [
+            'cutoff_date' => $today,
+            'horizon_weeks' => 0,
+            'status' => ForecastStatus::InsufficientHistory,
+            'forecast_and_evaluation' => [
+                'granularity' => 'undated',
+                'reason' => 'undated_product_summary',
+                'message' => 'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.',
+                'eligible_weeks' => 0,
+                'required_weeks' => RevenueForecastEngine::REQUIRED_WEEKS,
+                'training_weeks' => 0,
+                'model' => null,
+                'model_label' => null,
+                'range_blocks' => 0,
+                'history' => [],
+                'projection' => [],
+                'holdout' => [],
+                'models' => [],
+            ],
+        ]);
     }
 
     /** @param list<string> $availableSources */

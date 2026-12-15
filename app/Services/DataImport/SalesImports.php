@@ -226,15 +226,26 @@ class SalesImports
             }
 
             $valid = $review['error_count'] === 0;
-            $semantic = $meta['semantic'] ?? [
-                'dataset' => ['type' => $datasetType, 'supported' => true, 'capabilities' => [], 'limitations' => []],
-                'mapping' => $options->columns,
-                'clarifications' => [],
-                'confidence' => 1.0,
-            ];
-            $semantic['mapping'] = $options->columns;
+            // Always refresh semantic classification, capabilities, limitations & clarifications
+            // whenever the user updates dataset_type or column mappings (eliminates stale warnings!)
+            $semantic = $this->mapper->refreshForManualSelection(
+                $profile,
+                $options->columns,
+                $datasetType,
+                $csv->headers,
+                is_array($meta['semantic'] ?? null) ? $meta['semantic'] : [],
+            );
             $quality = $this->quality->assess($profile, $semantic, $review);
+            $meta['semantic'] = $semantic;
             $meta['quality'] = $quality;
+            if ($options->optionalPeriodStart !== null && $options->optionalPeriodEnd !== null) {
+                $meta['optional_reporting_period'] = [
+                    'start' => $options->optionalPeriodStart,
+                    'end' => $options->optionalPeriodEnd,
+                ];
+            } elseif ($datasetType === DatasetClassifier::TYPE_PRODUCT_SUMMARY) {
+                unset($meta['optional_reporting_period']);
+            }
             $meta['stages'] = [
                 ...($meta['stages'] ?? []),
                 'uploaded' => true, 'inspected' => true, 'mapped' => true, 'validated' => true, 'committed' => false,
@@ -357,10 +368,13 @@ class SalesImports
             if (SummaryDatasetImporter::isSummaryType($datasetType)) {
                 $distinctDates = $lockedBusiness->salesSummaries()
                     ->where('data_import_id', $current->id)
+                    ->whereNotNull('period_start')
                     ->select('period_start')->distinct()->orderBy('period_start')
                     ->pluck('period_start')->map(static fn ($d) => (string) $d)->all();
                 $recordedEnd = $lockedBusiness->salesSummaries()
-                    ->where('data_import_id', $current->id)->max('period_end');
+                    ->where('data_import_id', $current->id)
+                    ->whereNotNull('period_end')
+                    ->max('period_end');
                 $recordedStart = $distinctDates[0] ?? ($review['date_min'] ?? null);
                 $recordedEnd = $recordedEnd !== null ? (string) $recordedEnd : ($review['date_max'] ?? null);
             } else {
@@ -372,19 +386,26 @@ class SalesImports
                 $recordedEnd = $distinctDates !== [] ? $distinctDates[array_key_last($distinctDates)] : ($review['date_max'] ?? null);
             }
             $recordedPeriods = count($distinctDates);
-            $frequency = DataCoverageIntelligence::detectFrequency($distinctDates, $datasetType, (int) ($review['rows'] ?? 0));
-            $hasExplicitCoverage = $options->coverageStart !== null && $options->coverageEnd !== null;
+            $isUndatedProductSummary = $datasetType === DatasetClassifier::TYPE_PRODUCT_SUMMARY && $recordedPeriods === 0;
+            $frequency = $isUndatedProductSummary
+                ? 'undated'
+                : DataCoverageIntelligence::detectFrequency($distinctDates, $datasetType, (int) ($review['rows'] ?? 0));
+            $hasExplicitCoverage = ! $isUndatedProductSummary && $options->coverageStart !== null && $options->coverageEnd !== null;
 
             $current->update([
                 'status' => ImportStatus::Committed,
-                'processing_stage' => $hasExplicitCoverage ? 'committed' : 'awaiting_coverage_confirmation',
-                'completeness_status' => $hasExplicitCoverage
-                    ? DataCoverageIntelligence::COMPLETENESS_COMPLETE
-                    : DataCoverageIntelligence::COMPLETENESS_UNCONFIRMED,
+                'processing_stage' => ($hasExplicitCoverage || $isUndatedProductSummary) ? 'committed' : 'awaiting_coverage_confirmation',
+                'completeness_status' => match (true) {
+                    $isUndatedProductSummary => DataCoverageIntelligence::COMPLETENESS_UNDATED,
+                    $hasExplicitCoverage => DataCoverageIntelligence::COMPLETENESS_COMPLETE,
+                    default => DataCoverageIntelligence::COMPLETENESS_UNCONFIRMED,
+                },
                 'reporting_frequency' => $frequency,
-                'recorded_start' => $recordedStart,
-                'recorded_end' => $recordedEnd,
+                'recorded_start' => $isUndatedProductSummary ? null : $recordedStart,
+                'recorded_end' => $isUndatedProductSummary ? null : $recordedEnd,
                 'recorded_periods' => $recordedPeriods,
+                'coverage_start' => $isUndatedProductSummary ? null : $options->coverageStart,
+                'coverage_end' => $isUndatedProductSummary ? null : $options->coverageEnd,
                 'coverage_confirmed_at' => $hasExplicitCoverage ? now() : null,
                 'coverage_confirmed_by' => $hasExplicitCoverage ? $user->id : null,
                 'coverage_confirmation_method' => $hasExplicitCoverage ? 'manual_preview' : null,

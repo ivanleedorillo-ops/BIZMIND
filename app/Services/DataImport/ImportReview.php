@@ -272,9 +272,16 @@ final class ImportReview
             $discount = ValueNormalizer::parseDecimal($rawDiscount === '' ? '0' : $rawDiscount, 'Line discount', 11, 4, $options->decimalMark, $stripCurrency);
         }
 
-        $cost = $get('unit_cost') === ''
-            ? null
-            : ValueNormalizer::parseDecimal($get('unit_cost'), 'Unit cost', 5, 4, $options->decimalMark, $stripCurrency);
+        if ($get('unit_cost') !== '') {
+            $cost = ValueNormalizer::parseDecimal($get('unit_cost'), 'Unit cost', 5, 4, $options->decimalMark, $stripCurrency);
+        } elseif ($get('total_cost') !== '' && $options->smartNormalize) {
+            // Aggregate line COGS divided by quantity gives exact unit cost (never multiply aggregate COGS by qty!)
+            $lineTotalCost = ValueNormalizer::parseDecimal($get('total_cost'), 'Total cost / COGS', 11, 4, $options->decimalMark, true);
+            $cost = BigDecimal::of($lineTotalCost)->dividedBy(BigDecimal::of($quantity), 4, RoundingMode::HalfUp)->__toString();
+            ValueNormalizer::parseDecimal($cost, 'Unit cost', 5, 4, '.', false);
+        } else {
+            $cost = null;
+        }
 
         $grossDecimal = BigDecimal::of($quantity)->multipliedBy(BigDecimal::of($price));
         if (BigDecimal::of($discount)->isGreaterThan($grossDecimal)) {

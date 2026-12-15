@@ -19,6 +19,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { ComponentProps, DragEvent, ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { markWorkflowStarted } from '@/features/headquarters/workflow-stage';
 import { salesFileAccept, salesFileError } from '@/lib/sales-files';
 import type { WorkflowSummary } from '@/lib/workflow-display';
 import { cn } from '@/lib/utils';
@@ -133,34 +134,55 @@ export function useOfficeUpload(
     const inFlight = useRef(false);
     const message = localError ?? errors.file;
 
-    function upload(files: FileList | null) {
-        if (!url || !files?.length || inFlight.current) return;
-        const file = files[0];
+    function upload(files: FileList | File[] | null) {
+        const list = files ? Array.from(files) : [];
+        if (!url || !list.length || inFlight.current) return;
+        const file = list[0];
         const error =
-            files.length > 1
+            list.length > 1
                 ? 'Choose one file at a time.'
                 : salesFileError(file, maxKilobytes);
         if (error) {
             setLocalError(error);
             return;
         }
+        const smartMode = options?.smartMode ?? true;
+        const autoAnalyze = options?.autoAnalyze ?? false;
         setProgress(0);
         setLocalError(undefined);
         inFlight.current = true;
         setUploading(true);
+        if (smartMode && autoAnalyze) {
+            markWorkflowStarted();
+        }
         router.post(
             url,
             {
                 file,
-                smart_mode: options?.smartMode ?? true,
-                auto_analyze: options?.autoAnalyze ?? false,
+                delimiter: '',
+                encoding: '',
+                skip_rows: '0',
+                has_header: true,
+                smart_mode: smartMode,
+                auto_analyze: autoAnalyze,
             },
             {
+                forceFormData: true,
                 preserveState: true,
                 preserveScroll: true,
                 onProgress: (event) => setProgress(event?.percentage ?? 0),
                 onSuccess: () => {
+                    setLocalError(undefined);
                     onSuccess?.();
+                },
+                onError: (serverErrors) => {
+                    const first = Object.values(serverErrors)
+                        .flat()
+                        .find((item) => typeof item === 'string' && item);
+                    setLocalError(
+                        first ??
+                            'Could not upload the CSV file. Check the file format and try again.',
+                    );
                 },
                 onFinish: () => {
                     inFlight.current = false;
@@ -186,9 +208,10 @@ export function OfficeUploadTrigger({
 }: {
     uploading: boolean;
     progress: number;
-    onFiles: (files: FileList | null) => void;
+    onFiles: (files: FileList | File[] | null) => void;
 }) {
     const inputId = useId();
+    const inputRef = useRef<HTMLInputElement>(null);
     return (
         <label
             htmlFor={inputId}
@@ -204,14 +227,20 @@ export function OfficeUploadTrigger({
                     : 'Choose CSV'}
             </span>
             <input
+                ref={inputRef}
                 id={inputId}
                 type="file"
                 className="sr-only"
                 accept={salesFileAccept}
                 disabled={uploading}
                 onChange={(event) => {
-                    onFiles(event.target.files);
-                    event.target.value = '';
+                    const selected = Array.from(event.target.files ?? []);
+                    if (selected.length > 0) {
+                        onFiles(selected);
+                    }
+                    queueMicrotask(() => {
+                        if (inputRef.current) inputRef.current.value = '';
+                    });
                 }}
             />
         </label>
@@ -229,7 +258,7 @@ export function OfficeFileDrop({
     uploading: boolean;
     message?: string | string[];
     dataUrl: string;
-    onFiles: (files: FileList | null) => void;
+    onFiles: (files: FileList | File[] | null) => void;
     onOpenData?: () => void;
     children: ReactNode;
 }) {
@@ -237,7 +266,7 @@ export function OfficeFileDrop({
     const depth = useRef(0);
 
     function fileDrag(event: DragEvent): boolean {
-        return event.dataTransfer.types.includes('Files');
+        return Array.from(event.dataTransfer?.types ?? []).includes('Files');
     }
 
     return (
@@ -250,25 +279,32 @@ export function OfficeFileDrop({
             onDragEnter={(event) => {
                 if (!fileDrag(event)) return;
                 event.preventDefault();
+                event.stopPropagation();
                 depth.current++;
                 setDragging(true);
             }}
             onDragLeave={(event) => {
                 if (!fileDrag(event)) return;
+                event.stopPropagation();
                 depth.current = Math.max(0, depth.current - 1);
                 if (!depth.current) setDragging(false);
             }}
             onDragOver={(event) => {
                 if (!fileDrag(event)) return;
                 event.preventDefault();
+                event.stopPropagation();
                 event.dataTransfer.dropEffect = uploading ? 'none' : 'copy';
             }}
             onDrop={(event) => {
                 if (!fileDrag(event)) return;
                 event.preventDefault();
+                event.stopPropagation();
                 depth.current = 0;
                 setDragging(false);
-                onFiles(event.dataTransfer.files);
+                const dropped = Array.from(event.dataTransfer?.files ?? []);
+                if (dropped.length > 0) {
+                    onFiles(dropped);
+                }
             }}
         >
             {message && (
@@ -286,7 +322,7 @@ export function OfficeFileDrop({
                         onClick={onOpenData}
                         className="font-medium underline underline-offset-4"
                     >
-                        Open File format options
+                        Open CSV imports
                     </Link>
                 </div>
             )}
@@ -298,11 +334,11 @@ export function OfficeFileDrop({
                     <div className="space-y-2 rounded-md border border-white/15 bg-[#2b2e29] px-6 py-4 shadow-xl">
                         <Upload className="mx-auto size-7 text-[var(--office-mint)]" />
                         <p className="text-sm font-semibold text-[var(--office-ink)]">
-                            Drop CSV file to stage for Data Engineering
+                            Drop CSV file for Mira to import & analyze
                         </p>
                         <p className="text-xs text-[#c2beb2]">
-                            Column mapping and validation preview will open
-                            automatically
+                            Mira will automatically inspect, map, clean, and
+                            validate your sales data
                         </p>
                     </div>
                 </div>

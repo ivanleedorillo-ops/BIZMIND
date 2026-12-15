@@ -45,6 +45,6 @@ final class MockWorkflowProvider implements WorkflowProvider
         $sales = array_keys($request->options, WorkflowRole::Sales->value, true);
         $marketing = array_keys($request->options, WorkflowRole::Marketing->value, true);
 
-        return array_slice([...array_slice($sales, 0, 2), ...$marketing, ...array_slice($sales, 2)], 0, 4);
+        return array_slice([...array_slice($sales, 0, 2), ...$marketing, ...array_slice($sales, 2)], 0, 10);
     }
 }

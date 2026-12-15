@@ -14,13 +14,50 @@ final class WorkflowOutput
     public function request(AiWorkflow $workflow, AiTask $task): WorkflowRequest
     {
         $items = $workflow->evidence['items'] ?? [];
+        $intel = $workflow->evidence['intelligence'] ?? [];
+        $quality = $workflow->evidence['quality'] ?? [];
+        $isUndated = ! empty($quality['undated_summary']);
+        $missingCosts = max(0, (int) ($quality['sale_lines'] ?? 0) - (int) ($quality['costed_lines'] ?? 0));
+        $totalProducts = (int) ($intel['products']['total_products'] ?? 0);
+
+        $salesOptions = [
+            'track_sales' => 'sales.revenue',
+        ];
+        if (! $isUndated || $missingCosts > 0) {
+            $salesOptions['review_cost_coverage'] = 'data.cost_coverage';
+        }
+        if (($items['sales.gross_profit']['value'] ?? null) !== null) {
+            $salesOptions['track_gross_profit'] = 'sales.gross_profit';
+        }
+        if (($items['forecast.next_week']['value'] ?? null) !== null) {
+            $salesOptions['track_forecast'] = 'forecast.next_week';
+        }
+        if (($items['product.concentration_top3']['value'] ?? null) !== null && (float) $items['product.concentration_top3']['value'] >= 35.0) {
+            $salesOptions['diversify_product_mix'] = 'product.concentration_top3';
+        }
+        if (($items['product.profit_opportunity']['value'] ?? null) !== null) {
+            $salesOptions['optimize_product_margins'] = 'product.profit_opportunity';
+        }
+        if (($items['sales.volatility']['value'] ?? null) !== null && (float) $items['sales.volatility']['value'] >= 15.0) {
+            $salesOptions['stabilize_sales_cadence'] = 'sales.volatility';
+        }
+
+        $marketingOptions = ($items['product.leading_revenue']['value'] ?? null) === null
+            ? ['measure_order_baseline' => ($items['sales.transactions']['value'] ?? null) !== null ? 'sales.transactions' : 'sales.revenue']
+            : [($task->revision_number === 0 ? 'test_product_visibility' : 'compare_product_visibility') => 'product.leading_revenue'];
+        if (($items['product.profit_opportunity']['value'] ?? null) !== null) {
+            $marketingOptions['promote_high_margin_products'] = 'product.profit_opportunity';
+        }
+        if (($items['sales.weekday_pattern']['value'] ?? null) !== null) {
+            $marketingOptions['launch_period_demand_campaign'] = 'sales.weekday_pattern';
+        }
+        if (($items['product.top_profit']['value'] ?? null) !== null && $totalProducts >= 2) {
+            $marketingOptions['test_bundle_experiment'] = 'product.top_profit';
+        }
+
         $options = match ($task->role_code) {
-            WorkflowRole::Sales => ['track_sales' => 'sales.revenue', 'review_cost_coverage' => 'data.cost_coverage']
-                + ($items['sales.gross_profit']['value'] === null ? [] : ['track_gross_profit' => 'sales.gross_profit'])
-                + ($items['forecast.next_week']['value'] === null ? [] : ['track_forecast' => 'forecast.next_week']),
-            WorkflowRole::Marketing => $items['product.leading_revenue']['value'] === null
-                ? ['measure_order_baseline' => 'sales.transactions']
-                : [($task->revision_number === 0 ? 'test_product_visibility' : 'compare_product_visibility') => 'product.leading_revenue'],
+            WorkflowRole::Sales => $salesOptions,
+            WorkflowRole::Marketing => $marketingOptions,
             WorkflowRole::Review => $this->claims($workflow),
             WorkflowRole::Strategy => array_intersect_key($this->claims($workflow), array_flip($workflow->disposition['accepted'] ?? [])),
             WorkflowRole::Data => [],
@@ -78,15 +115,15 @@ final class WorkflowOutput
         $rules = match ($request->role) {
             WorkflowRole::Sales, WorkflowRole::Marketing => [
                 'output' => 'required|array:findings',
-                'output.findings' => 'required|list|min:1|max:4',
+                'output.findings' => 'required|list|min:1|max:8',
                 'output.findings.*' => 'required|array:id,evidence',
                 'output.findings.*.id' => ['required', 'string', 'distinct:strict', $ids],
                 'output.findings.*.evidence' => ['required', 'string', Rule::in(array_values($request->options))],
             ],
             WorkflowRole::Review => [
                 'output' => 'required|array:accepted,rejected,revise',
-                'output.accepted' => 'present|list|max:8',
-                'output.rejected' => 'present|list|max:8',
+                'output.accepted' => 'present|list|max:12',
+                'output.rejected' => 'present|list|max:12',
                 'output.accepted.*' => ['required', 'string', 'distinct:strict', $ids],
                 'output.rejected.*' => ['required', 'string', 'distinct:strict', $ids],
                 'output.revise' => 'present|list|max:2',
@@ -94,7 +131,7 @@ final class WorkflowOutput
             ],
             WorkflowRole::Strategy => [
                 'output' => 'required|array:recommendations',
-                'output.recommendations' => ['present', 'list', 'max:4', 'min:'.($request->options === [] ? 0 : 1)],
+                'output.recommendations' => ['present', 'list', 'max:10', 'min:'.($request->options === [] ? 0 : 1)],
                 'output.recommendations.*' => ['required', 'string', 'distinct:strict', $ids],
             ],
             WorkflowRole::Data => throw ValidationException::withMessages(['output' => 'Data preparation has no provider output.']),

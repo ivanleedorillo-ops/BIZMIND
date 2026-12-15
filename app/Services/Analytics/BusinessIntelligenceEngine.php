@@ -1,0 +1,1505 @@
+<?php
+
+namespace App\Services\Analytics;
+
+use App\Enums\ForecastStatus;
+use App\Models\AnalyticsResult;
+use App\Models\Business;
+use App\Models\DataImport;
+use App\Models\Forecast;
+use App\Services\Forecasting\RevenueForecasts;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+final class BusinessIntelligenceEngine
+{
+    public function __construct(private SalesAnalytics $analytics) {}
+
+    /**
+     * Build a complete, deterministic, BigDecimal-verified Business Intelligence dossier
+     * from committed tenant sales/summaries, analytics snapshot, and forecast without any AI calls.
+     *
+     * @return array<string, mixed>
+     */
+    public function analyze(
+        Business $business,
+        AnalyticsResult $snapshot,
+        Forecast $forecast,
+        ?DataImport $inputImport = null,
+    ): array {
+        $scale = in_array($snapshot->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
+        $metrics = $snapshot->metrics_and_provenance;
+        $summary = $metrics['summary'];
+        $coverage = $metrics['coverage'] ?? [
+            'status' => $metrics['current_coverage'] === $metrics['days'] ? 'confirmed' : 'awaiting_confirmation',
+            'status_label' => $metrics['current_coverage'] === $metrics['days'] ? 'Confirmed complete coverage' : 'Awaiting completeness confirmation',
+            'dataset_type' => 'detailed',
+            'reporting_frequency' => 'daily',
+            'total_days' => $metrics['days'],
+            'recorded_days' => $metrics['current_coverage'],
+            'recorded_pct' => $metrics['days'] > 0 ? round(($metrics['current_coverage'] / $metrics['days']) * 100, 1) : 0.0,
+            'confirmed_days' => $metrics['current_coverage'],
+            'confirmed_pct' => $metrics['days'] > 0 ? round(($metrics['current_coverage'] / $metrics['days']) * 100, 1) : 0.0,
+            'confirmed_zero_days' => 0,
+            'missing_days' => max(0, $metrics['days'] - $metrics['current_coverage']),
+            'missing_pct' => $metrics['days'] > 0 ? round((max(0, $metrics['days'] - $metrics['current_coverage']) / $metrics['days']) * 100, 1) : 0.0,
+            'conflicting_days' => 0,
+            'synthetic_transactions' => false,
+            'warnings' => [],
+        ];
+
+        $from = (string) $snapshot->date_from;
+        $to = (string) $snapshot->date_to;
+        $source = $snapshot->source_system;
+        $revision = $snapshot->data_revision;
+        $isUndated = (bool) ($metrics['undated_summary'] ?? false);
+
+        // 1. Collect exact granular daily/monthly financials & complete product/category performance
+        $raw = $this->collectGranularData($business, $from, $to, $source, $revision, $scale, $isUndated);
+
+        // 2. Financial Performance Breakdown
+        $financials = $this->buildFinancials($summary, $coverage, $raw, $from, $to, $scale, $isUndated);
+
+        // 3. Multi-Horizon Comparable Comparisons (or explicit undated disclosure)
+        $comparisons = $this->buildComparisons($metrics, $raw, $coverage, $from, $to, $scale, $isUndated);
+
+        // 4. Weekday & Weekend Demand Patterns
+        $weekdayAnalysis = $this->buildWeekdayAnalysis($metrics, $raw, $coverage, $scale, $isUndated);
+
+        // 5. Product & Category Opportunity Matrix
+        $productIntelligence = $this->buildProductIntelligence($raw, $financials, $coverage, $scale);
+
+        // 6. Forecast Plain-English Interpretation
+        $forecastInterpretation = $this->buildForecastInterpretation($forecast, $snapshot->currency_code, $scale);
+
+        // 7. Mira's Structured Evidence Capability Matrix
+        $capabilities = $this->buildCapabilities($summary, $coverage, $productIntelligence, $weekdayAnalysis, $forecast, $comparisons, $isUndated);
+
+        // 8. Transparent Business Health Assessment
+        $health = $this->buildHealthAssessment($financials, $comparisons, $productIntelligence, $forecastInterpretation, $coverage, $inputImport, $isUndated);
+
+        // 9. Deterministic Hypothetical Scenario Planning (not AI forecasts!)
+        $scenarios = $this->buildScenarios($financials, $snapshot->currency_code, $scale, $isUndated);
+
+        return [
+            'period' => [
+                'from' => $isUndated ? null : $from,
+                'to' => $isUndated ? null : $to,
+                'days' => $isUndated ? 0 : (int) $metrics['days'],
+                'span_months' => $isUndated ? 0 : count($raw['monthly']),
+                'seasonality_eligible' => ! $isUndated && (int) $metrics['days'] >= 730,
+                'is_undated' => $isUndated,
+                'optional_reporting_period' => $inputImport?->ingestion_metadata['optional_reporting_period'] ?? null,
+            ],
+            'financials' => $financials,
+            'comparisons' => $comparisons,
+            'weekday_analysis' => $weekdayAnalysis,
+            'products' => $productIntelligence,
+            'forecast_interpretation' => $forecastInterpretation,
+            'capabilities' => $capabilities,
+            'health' => $health,
+            'scenarios' => $scenarios,
+        ];
+    }
+
+    /**
+     * Collect exact gross sales, discounts, net revenue, COGS, daily/monthly buckets, and ALL products/categories
+     * for [from..to] while enforcing anti-double-counting between detailed transactions and sales_summaries.
+     *
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function collectGranularData(
+        Business $business,
+        string $from,
+        string $to,
+        ?string $source,
+        int $revision,
+        int $scale,
+        bool $isUndated = false,
+    ): array {
+        $grossSales = BigDecimal::zero();
+        $totalDiscounts = BigDecimal::zero();
+        $totalNet = BigDecimal::zero();
+        $totalCost = BigDecimal::zero();
+        $lineCount = 0;
+        $costedLines = 0;
+        $detailedDates = [];
+        $daily = [];
+        $monthly = [];
+        $products = [];
+        $categories = [];
+
+        if (! $isUndated) {
+            $salesQuery = $this->analytics->committedSales($business, $source, $revision)
+                ->whereBetween('business_date', [$from, $to]);
+
+            $lines = DB::table('transaction_items as item')
+                ->joinSub((clone $salesQuery)->select(['id', 'business_date'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
+                ->join('products as product', function ($join) {
+                    $join->on('product.id', '=', 'item.product_id')->on('product.business_id', '=', 'item.business_id');
+                })
+                ->leftJoin('categories as category', function ($join) {
+                    $join->on('category.id', '=', 'product.category_id')->on('category.business_id', '=', 'product.business_id');
+                })
+                ->where('item.business_id', $business->id)
+                ->select([
+                    'item.id as item_id', 'selected_sale.business_date',
+                    'item.quantity', 'item.unit_price', 'item.line_discount', 'item.unit_cost',
+                    'product.id as product_id', 'product.sku', 'product.name as product_name',
+                    'category.id as category_id', 'category.name as category_name',
+                ])->lazyById(500, 'item.id', 'item_id');
+
+            foreach ($lines as $line) {
+                $date = (string) $line->business_date;
+                $ym = substr($date, 0, 7);
+                $qty = $this->decimal($line->quantity, 3);
+                $unitPrice = $this->decimal($line->unit_price, 4);
+                $discount = $this->decimal($line->line_discount, 4);
+                $gross = $qty->multipliedBy($unitPrice)->toScale($scale, RoundingMode::HalfUp);
+                $net = $qty->multipliedBy($unitPrice)->minus($discount)->toScale($scale, RoundingMode::HalfUp);
+                $discScaled = $gross->minus($net);
+                $cost = $line->unit_cost === null ? null : $qty->multipliedBy($this->decimal($line->unit_cost, 4))->toScale($scale, RoundingMode::HalfUp);
+
+                $lineCount++;
+                $grossSales = $grossSales->plus($gross);
+                $totalDiscounts = $totalDiscounts->plus($discScaled);
+                $totalNet = $totalNet->plus($net);
+                if ($cost !== null) {
+                    $costedLines++;
+                    $totalCost = $totalCost->plus($cost);
+                }
+                $detailedDates[$date] = true;
+
+                $daily[$date] ??= ['revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0];
+                $daily[$date]['revenue'] = $daily[$date]['revenue']->plus($net);
+                $daily[$date]['lines']++;
+                if ($cost !== null) {
+                    $daily[$date]['cost'] = $daily[$date]['cost']->plus($cost);
+                    $daily[$date]['costed']++;
+                }
+
+                $monthly[$ym] ??= ['month' => $ym, 'revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0, 'days' => []];
+                $monthly[$ym]['revenue'] = $monthly[$ym]['revenue']->plus($net);
+                $monthly[$ym]['lines']++;
+                $monthly[$ym]['days'][$date] = true;
+                if ($cost !== null) {
+                    $monthly[$ym]['cost'] = $monthly[$ym]['cost']->plus($cost);
+                    $monthly[$ym]['costed']++;
+                }
+
+                $pid = 'p:'.$line->product_id;
+                $products[$pid] ??= [
+                    'id' => (int) $line->product_id,
+                    'name' => (string) $line->product_name,
+                    'sku' => (string) $line->sku,
+                    'category' => (string) ($line->category_name ?? 'Uncategorized'),
+                    'revenue' => BigDecimal::zero(),
+                    'cost' => BigDecimal::zero(),
+                    'quantity' => BigDecimal::zero(),
+                    'has_quantity' => true,
+                    'lines' => 0,
+                    'costed' => 0,
+                    'first_date' => $date,
+                    'last_date' => $date,
+                    'months' => [],
+                ];
+                $products[$pid]['revenue'] = $products[$pid]['revenue']->plus($net);
+                $products[$pid]['quantity'] = $products[$pid]['quantity']->plus($qty);
+                $products[$pid]['lines']++;
+                if ($cost !== null) {
+                    $products[$pid]['cost'] = $products[$pid]['cost']->plus($cost);
+                    $products[$pid]['costed']++;
+                }
+                if ($date < $products[$pid]['first_date']) {
+                    $products[$pid]['first_date'] = $date;
+                }
+                if ($date > $products[$pid]['last_date']) {
+                    $products[$pid]['last_date'] = $date;
+                }
+                $products[$pid]['months'][$ym] = ($products[$pid]['months'][$ym] ?? BigDecimal::zero())->plus($net);
+
+                $cid = 'c:'.((int) ($line->category_id ?? 0));
+                $categories[$cid] ??= [
+                    'name' => (string) ($line->category_name ?? 'Uncategorized'),
+                    'revenue' => BigDecimal::zero(),
+                    'cost' => BigDecimal::zero(),
+                    'lines' => 0,
+                    'costed' => 0,
+                    'products' => [],
+                ];
+                $categories[$cid]['revenue'] = $categories[$cid]['revenue']->plus($net);
+                $categories[$cid]['lines']++;
+                $categories[$cid]['products'][$pid] = true;
+                if ($cost !== null) {
+                    $categories[$cid]['cost'] = $categories[$cid]['cost']->plus($cost);
+                    $categories[$cid]['costed']++;
+                }
+            }
+        }
+
+        // Incorporate sales_summaries: strictly undated rows when $isUndated, else strictly dated non-overlapping rows!
+        $summaryQuery = $this->analytics->committedSummaries($business, $source, $revision);
+        if ($isUndated) {
+            $summaryQuery->whereNull('period_start');
+        } else {
+            $summaryQuery->whereNotNull('period_start')
+                ->whereNotNull('period_end')
+                ->where('period_end', '>=', $from)
+                ->where('period_start', '<=', $to);
+        }
+        $summaries = $summaryQuery->orderBy('id')->cursor();
+
+        $summarySyntheticId = -1;
+        foreach ($summaries as $row) {
+            $anchor = null;
+            $ym = null;
+            $pStart = null;
+            $pEnd = null;
+            if (! $isUndated) {
+                $pStart = (string) $row->period_start;
+                $pEnd = (string) $row->period_end;
+                $cStart = max($from, $pStart);
+                $cEnd = min($to, $pEnd);
+                if ($cStart > $cEnd) {
+                    continue;
+                }
+
+                $overlap = false;
+                $sNum = SalesWindow::dayNumber($cStart);
+                $eNum = SalesWindow::dayNumber($cEnd);
+                for ($d = $sNum; $d <= $eNum; $d++) {
+                    if (isset($detailedDates[SalesWindow::date($d)->toDateString()])) {
+                        $overlap = true;
+                        break;
+                    }
+                }
+                if ($overlap) {
+                    continue;
+                }
+                $anchor = $pStart >= $from && $pStart <= $to ? $pStart : $cEnd;
+                $ym = substr($anchor, 0, 7);
+            }
+
+            $net = $this->decimal($row->net_revenue, 4)->toScale($scale, RoundingMode::HalfUp);
+            $gross = $row->gross_revenue !== null
+                ? $this->decimal($row->gross_revenue, 4)->toScale($scale, RoundingMode::HalfUp)
+                : $net;
+            $disc = $row->discount_amount !== null
+                ? $this->decimal($row->discount_amount, 4)->toScale($scale, RoundingMode::HalfUp)
+                : $gross->minus($net);
+            $cost = $row->total_cost === null ? null : $this->decimal($row->total_cost, 4)->toScale($scale, RoundingMode::HalfUp);
+            $qty = $row->units_sold === null ? null : $this->decimal($row->units_sold, 3);
+
+            $lineCount++;
+            $grossSales = $grossSales->plus($gross);
+            $totalDiscounts = $totalDiscounts->plus($disc);
+            $totalNet = $totalNet->plus($net);
+            if ($cost !== null) {
+                $costedLines++;
+                $totalCost = $totalCost->plus($cost);
+            }
+
+            if ($anchor !== null && $ym !== null) {
+                if ($row->granularity === 'daily') {
+                    $daily[$anchor] ??= ['revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0];
+                    $daily[$anchor]['revenue'] = $daily[$anchor]['revenue']->plus($net);
+                    $daily[$anchor]['lines']++;
+                    if ($cost !== null) {
+                        $daily[$anchor]['cost'] = $daily[$anchor]['cost']->plus($cost);
+                        $daily[$anchor]['costed']++;
+                    }
+                }
+
+                $monthly[$ym] ??= ['month' => $ym, 'revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0, 'days' => []];
+                $monthly[$ym]['revenue'] = $monthly[$ym]['revenue']->plus($net);
+                $monthly[$ym]['lines']++;
+                $monthly[$ym]['days'][$anchor] = true;
+                if ($cost !== null) {
+                    $monthly[$ym]['cost'] = $monthly[$ym]['cost']->plus($cost);
+                    $monthly[$ym]['costed']++;
+                }
+            }
+
+            if (is_string($row->product_label) && trim($row->product_label) !== '') {
+                $pLabel = trim($row->product_label);
+                $pid = 'sp:'.mb_strtolower($pLabel);
+                $products[$pid] ??= [
+                    'id' => $summarySyntheticId--,
+                    'name' => $pLabel,
+                    'sku' => null,
+                    'category' => is_string($row->category_label) && trim($row->category_label) !== '' ? trim($row->category_label) : 'Uncategorized',
+                    'revenue' => BigDecimal::zero(),
+                    'cost' => BigDecimal::zero(),
+                    'quantity' => BigDecimal::zero(),
+                    'has_quantity' => false,
+                    'lines' => 0,
+                    'costed' => 0,
+                    'first_date' => $pStart,
+                    'last_date' => $pEnd,
+                    'months' => [],
+                ];
+                $products[$pid]['revenue'] = $products[$pid]['revenue']->plus($net);
+                $products[$pid]['lines']++;
+                if ($qty !== null) {
+                    $products[$pid]['quantity'] = $products[$pid]['quantity']->plus($qty);
+                    $products[$pid]['has_quantity'] = true;
+                }
+                if ($cost !== null) {
+                    $products[$pid]['cost'] = $products[$pid]['cost']->plus($cost);
+                    $products[$pid]['costed']++;
+                }
+                if ($ym !== null) {
+                    $products[$pid]['months'][$ym] = ($products[$pid]['months'][$ym] ?? BigDecimal::zero())->plus($net);
+                }
+            }
+
+            if (is_string($row->category_label) && trim($row->category_label) !== '') {
+                $cLabel = trim($row->category_label);
+                $cid = 'sc:'.mb_strtolower($cLabel);
+                $categories[$cid] ??= [
+                    'name' => $cLabel,
+                    'revenue' => BigDecimal::zero(),
+                    'cost' => BigDecimal::zero(),
+                    'lines' => 0,
+                    'costed' => 0,
+                    'products' => [],
+                ];
+                $categories[$cid]['revenue'] = $categories[$cid]['revenue']->plus($net);
+                $categories[$cid]['lines']++;
+                if ($cost !== null) {
+                    $categories[$cid]['cost'] = $categories[$cid]['cost']->plus($cost);
+                    $categories[$cid]['costed']++;
+                }
+            }
+        }
+
+        ksort($daily);
+        ksort($monthly);
+
+        return [
+            'gross_sales' => $grossSales,
+            'discounts' => $totalDiscounts,
+            'net_revenue' => $totalNet,
+            'cost' => $totalCost,
+            'line_count' => $lineCount,
+            'costed_lines' => $costedLines,
+            'daily' => $daily,
+            'monthly' => $monthly,
+            'products' => $products,
+            'categories' => $categories,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     * @param  array<string, mixed>  $coverage
+     * @param  array<string, mixed>  $raw
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function buildFinancials(
+        array $summary,
+        array $coverage,
+        array $raw,
+        string $from,
+        string $to,
+        int $scale,
+        bool $isUndated = false,
+    ): array {
+        $hasData = $raw['line_count'] > 0;
+        $allCosted = $hasData && $raw['costed_lines'] === $raw['line_count'];
+        $grossStr = $hasData ? (string) $raw['gross_sales']->toScale($scale) : null;
+        $discStr = $hasData ? (string) $raw['discounts']->toScale($scale) : null;
+        $discRate = $hasData && $raw['gross_sales']->isPositive()
+            ? (string) $raw['discounts']->multipliedBy(100)->dividedBy($raw['gross_sales'], 2, RoundingMode::HalfUp)
+            : null;
+        $cogsStr = $allCosted ? (string) $raw['cost']->toScale($scale) : null;
+        $costCovPct = $raw['line_count'] > 0 ? round(($raw['costed_lines'] / $raw['line_count']) * 100, 1) : 0.0;
+        $avgLine = $hasData
+            ? (string) $raw['net_revenue']->dividedBy($raw['line_count'], $scale, RoundingMode::HalfUp)
+            : null;
+
+        // Build monthly series for charts and peak/trough/volatility analysis
+        $monthlySeries = [];
+        foreach ($raw['monthly'] as $ym => $m) {
+            $mProfit = $m['lines'] > 0 && $m['costed'] === $m['lines']
+                ? (string) $m['revenue']->minus($m['cost'])->toScale($scale)
+                : null;
+            $mMargin = $mProfit !== null && $m['revenue']->isPositive()
+                ? (string) $m['revenue']->minus($m['cost'])->multipliedBy(100)->dividedBy($m['revenue'], 2, RoundingMode::HalfUp)
+                : null;
+            $monthlySeries[] = [
+                'month' => $ym,
+                'revenue' => (string) $m['revenue']->toScale($scale),
+                'gross_profit' => $mProfit,
+                'gross_margin_pct' => $mMargin,
+                'active_days' => count($m['days']),
+            ];
+        }
+
+        // Build weekly series (ISO Monday-Sunday) from daily records when available
+        $weeklyBuckets = [];
+        foreach ($raw['daily'] as $date => $d) {
+            $weekStart = CarbonImmutable::parse($date, 'UTC')->startOfWeek(CarbonImmutable::MONDAY)->toDateString();
+            $weeklyBuckets[$weekStart] ??= BigDecimal::zero();
+            $weeklyBuckets[$weekStart] = $weeklyBuckets[$weekStart]->plus($d['revenue']);
+        }
+        ksort($weeklyBuckets);
+        $weeklySeries = [];
+        foreach ($weeklyBuckets as $wStart => $rev) {
+            $weeklySeries[] = [
+                'week_start' => $wStart,
+                'week_end' => CarbonImmutable::parse($wStart, 'UTC')->addDays(6)->toDateString(),
+                'revenue' => (string) $rev->toScale($scale),
+            ];
+        }
+
+        // Volatility & peak/trough on monthly buckets if >= 3 months, else weekly if >= 3 weeks, else daily
+        $seriesForStats = match (true) {
+            count($monthlySeries) >= 3 => array_map(static fn (array $m) => ['label' => $m['month'], 'value' => (float) $m['revenue'], 'str' => $m['revenue']], $monthlySeries),
+            count($weeklySeries) >= 3 => array_map(static fn (array $w) => ['label' => $w['week_start'].' to '.$w['week_end'], 'value' => (float) $w['revenue'], 'str' => $w['revenue']], $weeklySeries),
+            count($raw['daily']) >= 2 => array_map(static fn (string $k, array $d) => ['label' => $k, 'value' => (float) $d['revenue']->toScale($scale)->__toString(), 'str' => (string) $d['revenue']->toScale($scale)], array_keys($raw['daily']), array_values($raw['daily'])),
+            default => [],
+        };
+
+        $peak = null;
+        $lowest = null;
+        $volatilityCv = null;
+        $volatilityLabel = 'Insufficient history';
+        if ($seriesForStats !== []) {
+            usort($seriesForStats, static fn ($a, $b) => $b['value'] <=> $a['value']);
+            $peak = ['period' => $seriesForStats[0]['label'], 'revenue' => $seriesForStats[0]['str']];
+            $last = $seriesForStats[count($seriesForStats) - 1];
+            $lowest = ['period' => $last['label'], 'revenue' => $last['str']];
+
+            if (count($seriesForStats) >= 3) {
+                $vals = array_column($seriesForStats, 'value');
+                $mean = array_sum($vals) / count($vals);
+                if ($mean > 0) {
+                    $variance = array_sum(array_map(static fn (float $v) => ($v - $mean) ** 2, $vals)) / count($vals);
+                    $cv = round((sqrt($variance) / $mean) * 100, 2);
+                    $volatilityCv = number_format($cv, 2, '.', '');
+                    $volatilityLabel = match (true) {
+                        $cv <= 15.0 => 'Stable',
+                        $cv <= 30.0 => 'Moderate variation',
+                        $cv <= 50.0 => 'Elevated volatility',
+                        default => 'High volatility',
+                    };
+                }
+            }
+        }
+
+        $monthlyAvg = ! $isUndated && count($monthlySeries) > 0
+            ? (string) $raw['net_revenue']->dividedBy(count($monthlySeries), $scale, RoundingMode::HalfUp)
+            : null;
+        $weeklyAvg = ! $isUndated && count($weeklySeries) > 0
+            ? (string) $raw['net_revenue']->dividedBy(count($weeklySeries), $scale, RoundingMode::HalfUp)
+            : null;
+        if ($isUndated) {
+            $volatilityLabel = 'Unavailable (undated product summary)';
+        }
+
+        return [
+            'is_undated' => $isUndated,
+            'total_units_sold' => $summary['quantity'] ?? null,
+            'gross_sales' => $grossStr,
+            'discounts' => $discStr,
+            'discount_rate_pct' => $discRate,
+            'net_revenue' => $summary['revenue'],
+            'cogs' => $cogsStr,
+            'gross_profit' => $summary['gross_profit'],
+            'gross_margin_pct' => $summary['gross_margin'],
+            'transactions' => $summary['transactions'],
+            'synthetic_transactions' => (bool) ($coverage['synthetic_transactions'] ?? false),
+            'line_count' => (int) $summary['line_count'],
+            'costed_lines' => (int) $summary['costed_lines'],
+            'cost_coverage_pct' => $costCovPct,
+            'average_transaction_value' => $summary['average_transaction_value'],
+            'average_line_value' => $avgLine,
+            'weekly_avg_revenue' => $weeklyAvg,
+            'monthly_avg_revenue' => $monthlyAvg,
+            'peak_period' => $peak,
+            'lowest_period' => $lowest,
+            'volatility_cv_pct' => $volatilityCv,
+            'volatility_label' => $volatilityLabel,
+            'monthly_series' => array_slice($monthlySeries, -24),
+            'weekly_series' => array_slice($weeklySeries, -16),
+            'unavailable_fields' => [
+                'Net profit (operating expenses, payroll, rent, utilities, and taxes are not in sales CSVs)',
+                'Cash flow, accounts receivable, and liquidity balances',
+                'Inventory stock on hand, supplier lead times, and reorder points',
+                'Customer identities, repeat purchase frequency, and acquisition cost',
+            ],
+        ];
+    }
+
+    /**
+     * Build multi-horizon comparable growth periods without ever fabricating YoY growth.
+     *
+     * @param  array<string, mixed>  $metrics
+     * @param  array<string, mixed>  $raw
+     * @param  array<string, mixed>  $coverage
+     * @param  non-negative-int  $scale
+     * @return list<array<string, mixed>>
+     */
+    private function buildComparisons(
+        array $metrics,
+        array $raw,
+        array $coverage,
+        string $from,
+        string $to,
+        int $scale,
+        bool $isUndated = false,
+    ): array {
+        if ($isUndated) {
+            return [[
+                'key' => 'undated',
+                'label' => 'Period-over-period revenue growth',
+                'current_period' => 'Not provided (undated product summary)',
+                'previous_period' => 'Unavailable',
+                'current_revenue' => $metrics['summary']['revenue'],
+                'previous_revenue' => null,
+                'growth_pct' => null,
+                'status' => 'unavailable',
+                'note' => 'Reporting dates were not included in this product summary; revenue growth over time and historical trends cannot be computed.',
+            ]];
+        }
+        $comparisons = [];
+        $confirmed = ($coverage['status'] ?? '') === 'confirmed';
+        $fullStatus = $metrics['growth_status'] ?? 'unavailable';
+        $fullValue = $metrics['growth'] ?? ($metrics['provisional_growth'] ?? null);
+
+        $comparisons[] = [
+            'key' => 'full_window',
+            'label' => 'Full reporting window vs. prior equal window',
+            'current_period' => $from.' to '.$to,
+            'previous_period' => ($metrics['previous']['from'] ?? '').' to '.($metrics['previous']['to'] ?? ''),
+            'current_revenue' => $metrics['summary']['revenue'],
+            'previous_revenue' => $metrics['previous']['revenue'] ?? null,
+            'growth_pct' => $fullValue,
+            'status' => $fullStatus,
+            'note' => $metrics['growth_detail'] ?? ($fullStatus === 'unavailable' ? 'No prior comparable reporting window exists in committed data.' : ''),
+        ];
+
+        $totalDays = SalesWindow::dayNumber($to) - SalesWindow::dayNumber($from) + 1;
+        $daily = $raw['daily'];
+
+        // Recent 30-day vs preceding 30-day comparison when window spans >= 60 days and daily data exists
+        if ($totalDays >= 60 && count($daily) >= 10) {
+            $toNum = SalesWindow::dayNumber($to);
+            $curStart = SalesWindow::date($toNum - 29)->toDateString();
+            $prevEnd = SalesWindow::date($toNum - 30)->toDateString();
+            $prevStart = SalesWindow::date($toNum - 59)->toDateString();
+            $curSum = $this->sumDailyRange($daily, $curStart, $to);
+            $prevSum = $this->sumDailyRange($daily, $prevStart, $prevEnd);
+
+            if ($curSum['days'] > 0 && $prevSum['days'] > 0) {
+                $growth = $this->pctChange($curSum['revenue'], $prevSum['revenue']);
+                $comparisons[] = [
+                    'key' => 'recent_30d',
+                    'label' => 'Recent 30 days vs. preceding 30 days',
+                    'current_period' => $curStart.' to '.$to,
+                    'previous_period' => $prevStart.' to '.$prevEnd,
+                    'current_revenue' => (string) $curSum['revenue']->toScale($scale),
+                    'previous_revenue' => (string) $prevSum['revenue']->toScale($scale),
+                    'growth_pct' => $growth['pct'],
+                    'status' => $growth['pct'] === null ? $growth['status'] : ($confirmed ? 'confirmed' : 'provisional'),
+                    'note' => 'Short-term momentum indicator (not an annual growth rate). Based on '.$curSum['days'].' active days vs. '.$prevSum['days'].' prior active days.',
+                ];
+            }
+        }
+
+        // Latest full calendar month vs preceding month (MoM)
+        $months = array_values($raw['monthly']);
+        if (count($months) >= 2) {
+            // Prefer the last two complete calendar months if the final month is partial
+            $endDate = CarbonImmutable::parse($to, 'UTC');
+            $lastIdx = count($months) - 1;
+            if ($endDate->day < $endDate->daysInMonth && count($months) >= 3) {
+                $lastIdx--;
+            }
+            if ($lastIdx >= 1) {
+                $curM = $months[$lastIdx];
+                $prevM = $months[$lastIdx - 1];
+                $growth = $this->pctChange($curM['revenue'], $prevM['revenue']);
+                $comparisons[] = [
+                    'key' => 'month_over_month',
+                    'label' => 'Latest complete month vs. preceding month (MoM)',
+                    'current_period' => $curM['month'],
+                    'previous_period' => $prevM['month'],
+                    'current_revenue' => (string) $curM['revenue']->toScale($scale),
+                    'previous_revenue' => (string) $prevM['revenue']->toScale($scale),
+                    'growth_pct' => $growth['pct'],
+                    'status' => $growth['pct'] === null ? $growth['status'] : ($confirmed ? 'confirmed' : 'provisional'),
+                    'note' => 'Month-over-month comparison between '.$curM['month'].' and '.$prevM['month'].'.',
+                ];
+            }
+        }
+
+        // First-half vs second-half of window when >= 6 months exist
+        if (count($months) >= 6) {
+            $half = intdiv(count($months), 2);
+            $firstHalf = array_slice($months, 0, $half);
+            $secondHalf = array_slice($months, -$half);
+            $h1Rev = array_reduce($firstHalf, static fn (BigDecimal $acc, array $m) => $acc->plus($m['revenue']), BigDecimal::zero());
+            $h2Rev = array_reduce($secondHalf, static fn (BigDecimal $acc, array $m) => $acc->plus($m['revenue']), BigDecimal::zero());
+            $growth = $this->pctChange($h2Rev, $h1Rev);
+            $comparisons[] = [
+                'key' => 'half_comparison',
+                'label' => "Second {$half} months vs. first {$half} months",
+                'current_period' => $secondHalf[0]['month'].' to '.$secondHalf[$half - 1]['month'],
+                'previous_period' => $firstHalf[0]['month'].' to '.$firstHalf[$half - 1]['month'],
+                'current_revenue' => (string) $h2Rev->toScale($scale),
+                'previous_revenue' => (string) $h1Rev->toScale($scale),
+                'growth_pct' => $growth['pct'],
+                'status' => $growth['pct'] === null ? $growth['status'] : ($confirmed ? 'confirmed' : 'provisional'),
+                'note' => 'Within-period trajectory comparing the latter '.$half.' months against the earlier '.$half.' months.',
+            ];
+        }
+
+        return $comparisons;
+    }
+
+    /**
+     * @param  array<string, mixed>  $metrics
+     * @param  array<string, mixed>  $raw
+     * @param  array<string, mixed>  $coverage
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function buildWeekdayAnalysis(array $metrics, array $raw, array $coverage, int $scale, bool $isUndated = false): array
+    {
+        if ($isUndated) {
+            return [
+                'supported' => false,
+                'basis' => 'undated',
+                'weekday_avg' => null,
+                'weekend_avg' => null,
+                'weekend_lift_pct' => null,
+                'strongest_day' => null,
+                'weakest_day' => null,
+                'days' => [],
+                'note' => 'Unavailable — dataset contains aggregated product totals without daily sales dates.',
+            ];
+        }
+        $confirmedProfile = $metrics['weekday_profile'] ?? [];
+        $hasConfirmed = count(array_filter($confirmedProfile, static fn (array $row) => $row['average_revenue'] !== null)) >= 5;
+
+        $basis = $hasConfirmed ? 'confirmed' : 'recorded';
+        $days = [];
+
+        if ($hasConfirmed) {
+            foreach ($confirmedProfile as $row) {
+                $days[] = [
+                    'weekday' => $row['weekday'],
+                    'observations' => (int) $row['days'],
+                    'average_revenue' => $row['average_revenue'],
+                ];
+            }
+        } elseif (count($raw['daily']) >= 28) {
+            // Compute clearly labeled recorded-day weekday averages when >= 4 recorded occurrences exist
+            $buckets = [];
+            foreach ($raw['daily'] as $date => $d) {
+                $dow = CarbonImmutable::parse($date, 'UTC')->dayOfWeekIso;
+                $buckets[$dow] ??= ['total' => BigDecimal::zero(), 'count' => 0];
+                $buckets[$dow]['total'] = $buckets[$dow]['total']->plus($d['revenue']);
+                $buckets[$dow]['count']++;
+            }
+            foreach ([1 => 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as $idx => $label) {
+                $b = $buckets[$idx] ?? null;
+                $days[] = [
+                    'weekday' => $label,
+                    'observations' => $b['count'] ?? 0,
+                    'average_revenue' => $b !== null && $b['count'] >= 4
+                        ? (string) $b['total']->dividedBy($b['count'], $scale, RoundingMode::HalfUp)
+                        : null,
+                ];
+            }
+        }
+
+        $usable = array_values(array_filter($days, static fn (array $d) => $d['average_revenue'] !== null));
+        if (count($usable) < 5) {
+            return [
+                'supported' => false,
+                'basis' => $basis,
+                'weekday_avg' => null,
+                'weekend_avg' => null,
+                'weekend_lift_pct' => null,
+                'strongest_day' => null,
+                'weakest_day' => null,
+                'days' => $days,
+                'note' => 'Requires daily records with at least four observations per weekday.',
+            ];
+        }
+
+        $weekdayVals = array_filter($usable, static fn (array $d) => ! in_array($d['weekday'], ['Saturday', 'Sunday'], true));
+        $weekendVals = array_filter($usable, static fn (array $d) => in_array($d['weekday'], ['Saturday', 'Sunday'], true));
+
+        $wdAvg = $weekdayVals !== []
+            ? array_reduce($weekdayVals, static fn (BigDecimal $acc, array $d) => $acc->plus(BigDecimal::of((string) $d['average_revenue'])), BigDecimal::zero())
+                ->dividedBy(count($weekdayVals), $scale, RoundingMode::HalfUp)
+            : null;
+        $weAvg = $weekendVals !== []
+            ? array_reduce($weekendVals, static fn (BigDecimal $acc, array $d) => $acc->plus(BigDecimal::of((string) $d['average_revenue'])), BigDecimal::zero())
+                ->dividedBy(count($weekendVals), $scale, RoundingMode::HalfUp)
+            : null;
+
+        $lift = ($wdAvg !== null && $weAvg !== null && $wdAvg->isPositive())
+            ? (string) $weAvg->minus($wdAvg)->multipliedBy(100)->dividedBy($wdAvg, 2, RoundingMode::HalfUp)
+            : null;
+
+        usort($usable, static fn (array $a, array $b) => BigDecimal::of((string) $b['average_revenue'])->compareTo(BigDecimal::of((string) $a['average_revenue'])));
+
+        return [
+            'supported' => true,
+            'basis' => $basis,
+            'weekday_avg' => $wdAvg !== null ? (string) $wdAvg : null,
+            'weekend_avg' => $weAvg !== null ? (string) $weAvg : null,
+            'weekend_lift_pct' => $lift,
+            'strongest_day' => $usable[0],
+            'weakest_day' => $usable[count($usable) - 1],
+            'days' => $days,
+            'note' => $basis === 'confirmed'
+                ? 'Calculated from confirmed calendar days (including verified zero-sales days).'
+                : 'Calculated from active recorded sales days (provisional until reporting completeness is confirmed).',
+        ];
+    }
+
+    /**
+     * Build comprehensive product & category opportunity intelligence with documented median thresholds.
+     *
+     * @param  array<string, mixed>  $raw
+     * @param  array<string, mixed>  $financials
+     * @param  array<string, mixed>  $coverage
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function buildProductIntelligence(array $raw, array $financials, array $coverage, int $scale): array
+    {
+        if ($raw['products'] === []) {
+            return [
+                'supported' => false,
+                'total_products' => 0,
+                'total_categories' => count($raw['categories']),
+                'concentration' => ['top1_pct' => null, 'top3_pct' => null, 'top5_pct' => null],
+                'thresholds' => ['median_revenue' => null, 'median_margin_pct' => null, 'methodology' => 'No product-level breakdown exists in this dataset.'],
+                'top_by_revenue' => [],
+                'top_by_quantity' => [],
+                'top_by_profit' => [],
+                'top_by_margin' => [],
+                'lowest_by_revenue' => [],
+                'lowest_by_margin' => [],
+                'quadrants' => ['star' => [], 'revenue_driver' => [], 'profit_opportunity' => [], 'requires_review' => [], 'insufficient_info' => []],
+                'categories' => [],
+            ];
+        }
+
+        $totalRev = $raw['net_revenue'];
+        $totalProfit = $raw['line_count'] > 0 && $raw['costed_lines'] === $raw['line_count']
+            ? $raw['net_revenue']->minus($raw['cost'])
+            : null;
+
+        $enriched = [];
+        foreach ($raw['products'] as $p) {
+            $rev = $p['revenue'];
+            $allCosted = $p['lines'] > 0 && $p['costed'] === $p['lines'];
+            $profit = $allCosted ? $rev->minus($p['cost']) : null;
+            $margin = $profit !== null && $rev->isPositive()
+                ? (string) $profit->multipliedBy(100)->dividedBy($rev, 2, RoundingMode::HalfUp)
+                : null;
+            $revShare = $totalRev->isPositive()
+                ? (string) $rev->multipliedBy(100)->dividedBy($totalRev, 2, RoundingMode::HalfUp)
+                : null;
+            $profitShare = $profit !== null && $totalProfit !== null && $totalProfit->isPositive()
+                ? (string) $profit->multipliedBy(100)->dividedBy($totalProfit, 2, RoundingMode::HalfUp)
+                : null;
+
+            $enriched[] = [
+                'id' => $p['id'],
+                'name' => $p['name'],
+                'sku' => $p['sku'],
+                'category' => $p['category'],
+                'revenue' => (string) $rev->toScale($scale),
+                'revenue_num' => (float) $rev->toScale($scale)->__toString(),
+                'quantity' => $p['has_quantity'] ? (string) $p['quantity']->toScale(3) : null,
+                'quantity_num' => $p['has_quantity'] ? (float) $p['quantity']->toScale(3)->__toString() : null,
+                'gross_profit' => $profit !== null ? (string) $profit->toScale($scale) : null,
+                'profit_num' => $profit !== null ? (float) $profit->toScale($scale)->__toString() : null,
+                'gross_margin_pct' => $margin,
+                'margin_num' => $margin !== null ? (float) $margin : null,
+                'revenue_share_pct' => $revShare,
+                'profit_share_pct' => $profitShare,
+                'active_months' => count($p['months']),
+                'classification' => 'insufficient_info',
+            ];
+        }
+
+        // Compute transparent internal median thresholds for quadrant classification
+        $revs = array_column($enriched, 'revenue_num');
+        sort($revs);
+        $medianRev = $this->median($revs);
+
+        $margins = array_values(array_filter(array_column($enriched, 'margin_num'), static fn ($m) => $m !== null));
+        sort($margins);
+        $medianMargin = $margins !== [] ? $this->median($margins) : null;
+
+        $quadrants = ['star' => [], 'revenue_driver' => [], 'profit_opportunity' => [], 'requires_review' => [], 'insufficient_info' => []];
+
+        foreach ($enriched as &$item) {
+            if (count($enriched) < 2) {
+                $item['classification'] = 'insufficient_info';
+            } elseif ($medianMargin === null || $item['margin_num'] === null) {
+                $item['classification'] = $item['revenue_num'] >= $medianRev ? 'revenue_driver' : 'insufficient_info';
+            } elseif ($item['revenue_num'] >= $medianRev && $item['margin_num'] >= $medianMargin) {
+                $item['classification'] = 'star';
+            } elseif ($item['revenue_num'] >= $medianRev && $item['margin_num'] < $medianMargin) {
+                $item['classification'] = 'revenue_driver';
+            } elseif ($item['revenue_num'] < $medianRev && $item['margin_num'] >= $medianMargin) {
+                $item['classification'] = 'profit_opportunity';
+            } else {
+                $item['classification'] = 'requires_review';
+            }
+            $quadrants[$item['classification']][] = $this->stripProductSortKeys($item);
+        }
+        unset($item);
+
+        // Sort rankings cleanly
+        $byRevenue = $enriched;
+        usort($byRevenue, static fn ($a, $b) => $b['revenue_num'] <=> $a['revenue_num'] ?: strcmp($a['name'], $b['name']));
+
+        $top1 = $totalRev->isPositive() && isset($byRevenue[0])
+            ? (string) BigDecimal::of($byRevenue[0]['revenue'])->multipliedBy(100)->dividedBy($totalRev, 2, RoundingMode::HalfUp)
+            : null;
+        $top3Sum = array_reduce(array_slice($byRevenue, 0, 3), static fn (BigDecimal $acc, array $p) => $acc->plus(BigDecimal::of($p['revenue'])), BigDecimal::zero());
+        $top5Sum = array_reduce(array_slice($byRevenue, 0, 5), static fn (BigDecimal $acc, array $p) => $acc->plus(BigDecimal::of($p['revenue'])), BigDecimal::zero());
+        $top3 = $totalRev->isPositive() ? (string) $top3Sum->multipliedBy(100)->dividedBy($totalRev, 2, RoundingMode::HalfUp) : null;
+        $top5 = $totalRev->isPositive() ? (string) $top5Sum->multipliedBy(100)->dividedBy($totalRev, 2, RoundingMode::HalfUp) : null;
+
+        $byQty = array_values(array_filter($enriched, static fn ($p) => $p['quantity_num'] !== null));
+        usort($byQty, static fn ($a, $b) => ($b['quantity_num'] ?? 0) <=> ($a['quantity_num'] ?? 0) ?: strcmp($a['name'], $b['name']));
+
+        $byProfit = array_values(array_filter($enriched, static fn ($p) => $p['profit_num'] !== null));
+        usort($byProfit, static fn ($a, $b) => ($b['profit_num'] ?? 0) <=> ($a['profit_num'] ?? 0) ?: strcmp($a['name'], $b['name']));
+
+        $byMargin = array_values(array_filter($enriched, static fn ($p) => $p['margin_num'] !== null));
+        usort($byMargin, static fn ($a, $b) => ($b['margin_num'] ?? 0) <=> ($a['margin_num'] ?? 0) ?: strcmp($a['name'], $b['name']));
+
+        $lowRev = array_reverse($byRevenue);
+        $lowMargin = array_reverse($byMargin);
+
+        // Sort each quadrant by revenue desc and keep top 6
+        foreach ($quadrants as $qKey => $list) {
+            usort($list, static fn ($a, $b) => (float) $b['revenue'] <=> (float) $a['revenue']);
+            $quadrants[$qKey] = array_slice($list, 0, 6);
+        }
+
+        // Category performance summary
+        $cats = [];
+        foreach ($raw['categories'] as $c) {
+            $cRev = $c['revenue'];
+            $cAllCosted = $c['lines'] > 0 && $c['costed'] === $c['lines'];
+            $cProfit = $cAllCosted ? $cRev->minus($c['cost']) : null;
+            $cMargin = $cProfit !== null && $cRev->isPositive()
+                ? (string) $cProfit->multipliedBy(100)->dividedBy($cRev, 2, RoundingMode::HalfUp)
+                : null;
+            $cShare = $totalRev->isPositive()
+                ? (string) $cRev->multipliedBy(100)->dividedBy($totalRev, 2, RoundingMode::HalfUp)
+                : null;
+            $cats[] = [
+                'name' => $c['name'],
+                'revenue' => (string) $cRev->toScale($scale),
+                'revenue_share_pct' => $cShare,
+                'gross_profit' => $cProfit !== null ? (string) $cProfit->toScale($scale) : null,
+                'gross_margin_pct' => $cMargin,
+                'product_count' => count($c['products']),
+            ];
+        }
+        usort($cats, static fn ($a, $b) => (float) $b['revenue'] <=> (float) $a['revenue'] ?: strcmp($a['name'], $b['name']));
+
+        $strip = fn (array $arr, int $limit) => array_map([$this, 'stripProductSortKeys'], array_slice($arr, 0, $limit));
+
+        return [
+            'supported' => true,
+            'total_products' => count($enriched),
+            'total_categories' => count($cats),
+            'concentration' => [
+                'top1_pct' => $top1,
+                'top3_pct' => $top3,
+                'top5_pct' => $top5,
+            ],
+            'thresholds' => [
+                'median_revenue' => number_format($medianRev, $scale, '.', ''),
+                'median_margin_pct' => $medianMargin !== null ? number_format($medianMargin, 2, '.', '') : null,
+                'methodology' => $medianMargin !== null
+                    ? 'Products are benchmarked internally against the catalog median net revenue ('.number_format($medianRev, $scale).') and median gross margin ('.number_format($medianMargin, 2).'%). Low recorded sales may reflect stockouts, launch timing, or incomplete records rather than poor demand.'
+                    : 'Unit costs are unavailable for catalog-wide benchmarking; products are grouped by net revenue relative to the catalog median ('.number_format($medianRev, $scale).').',
+            ],
+            'top_by_revenue' => $strip($byRevenue, 10),
+            'top_by_quantity' => $strip($byQty, 5),
+            'top_by_profit' => $strip($byProfit, 5),
+            'top_by_margin' => $strip($byMargin, 5),
+            'lowest_by_revenue' => count($enriched) > 5 ? $strip($lowRev, 5) : [],
+            'lowest_by_margin' => count($byMargin) > 5 ? $strip($lowMargin, 5) : [],
+            'quadrants' => $quadrants,
+            'categories' => array_slice($cats, 0, 10),
+        ];
+    }
+
+    /**
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function buildForecastInterpretation(Forecast $forecast, string $currency, int $scale): array
+    {
+        $data = $forecast->forecast_and_evaluation;
+        $granularity = (string) ($data['granularity'] ?? 'week');
+        $unit = $granularity === 'month' ? 'month' : 'week';
+        $unitPlural = $granularity === 'month' ? 'months' : 'weeks';
+        $basis = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+            || ($forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC && ! ($data['confirmed_complete'] ?? false))
+            ? 'recorded'
+            : 'confirmed';
+
+        if ($forecast->status !== ForecastStatus::Ready || empty($data['projection'])) {
+            $isUndatedReason = ($data['reason'] ?? null) === 'undated_product_summary';
+
+            return [
+                'ready' => false,
+                'basis' => $isUndatedReason ? 'undated' : $basis,
+                'granularity' => $isUndatedReason ? 'undated' : $granularity,
+                'model' => null,
+                'horizon_total' => null,
+                'mae' => null,
+                'rmse' => null,
+                'mape' => null,
+                'reliability_label' => $isUndatedReason ? 'Unavailable (undated product summary)' : 'Insufficient history',
+                'plain_english' => $isUndatedReason
+                    ? 'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.'
+                    : 'Forecasting requires at least '.($data['required_weeks'] ?? 16).' consecutive complete '.$unitPlural.' ('.$data['eligible_weeks'].' available through '.$forecast->cutoff_date.'). Confirm coverage or upload additional historical periods to unlock revenue projections.',
+                'limitations' => [
+                    $isUndatedReason
+                        ? 'No time-series observations were fabricated from undated product totals.'
+                        : 'No forward revenue projection was fabricated because consecutive historical observations are below the statistical minimum.',
+                ],
+                'implications' => $isUndatedReason
+                    ? 'Use verified product revenue, units sold, and gross profitability insights to plan merchandising pilots, and begin logging dated sales exports to unlock statistical forecasting.'
+                    : 'Use actual recorded baseline revenue for near-term planning until sufficient consecutive history is verified.',
+            ];
+        }
+
+        $projTotal = array_reduce($data['projection'], static fn (BigDecimal $acc, array $p) => $acc->plus(BigDecimal::of((string) $p['value'])), BigDecimal::zero());
+        $modelsByKey = array_column($data['models'], null, 'model');
+        $selected = $data['model'] !== null ? ($modelsByKey[$data['model']] ?? null) : null;
+        $mae = $selected['mae'] ?? null;
+        $rmse = $selected['rmse'] ?? null;
+        $mape = $selected['mape'] ?? null;
+        $hasRange = ! empty(array_filter($data['projection'], static fn (array $p) => $p['lower'] !== null && $p['upper'] !== null));
+
+        $mapeNum = $mape !== null ? (float) $mape : null;
+        $reliability = match (true) {
+            $mapeNum === null => 'Moderate (MAPE unavailable due to zero-revenue holdout)',
+            $mapeNum <= 10.0 => 'High historical consistency',
+            $mapeNum <= 20.0 => 'Moderate planning reliability',
+            $mapeNum <= 35.0 => 'Elevated uncertainty — planning estimate only',
+            default => 'High uncertainty — directional reference only',
+        };
+
+        $count = count($data['projection']);
+        $first = $data['projection'][0]['from'];
+        $last = $data['projection'][$count - 1]['to'];
+        $plain = sprintf(
+            'Using %s across %d consecutive %s %s through %s, projected revenue for the next %d %s (%s to %s) totals %s %s.',
+            $data['model_label'] ?? 'statistical baseline',
+            (int) $data['eligible_weeks'],
+            $basis === 'recorded' ? 'recorded' : 'confirmed',
+            $unitPlural,
+            $forecast->cutoff_date,
+            $count,
+            $unitPlural,
+            $first,
+            $last,
+            $currency,
+            number_format((float) $projTotal->toScale($scale)->__toString(), $scale),
+        );
+        if ($mape !== null) {
+            $plain .= sprintf(
+                ' Historical holdout mean absolute percentage error (MAPE) was %s%% (MAE %s %s), indicating that actual sales may vary meaningfully around this projection. Treat it as a planning benchmark rather than a guaranteed outcome.',
+                $mape,
+                $currency,
+                number_format((float) $mae, $scale),
+            );
+        } elseif ($mae !== null) {
+            $plain .= sprintf(' Historical holdout MAE was %s %s (MAPE is unavailable when a holdout %s has zero revenue).', $currency, number_format((float) $mae, $scale), $unit);
+        }
+
+        $limitations = array_values(array_filter([
+            $basis === 'recorded' ? 'Generated on recorded-sales basis because reporting completeness is not yet confirmed; missing dates could shift the projection.' : null,
+            'Statistical time-series models extrapolate historical patterns only and cannot anticipate unscheduled promotions, stockouts, closures, or external market changes.',
+            $hasRange ? 'Historical error ranges reflect observed errors from '.($data['range_blocks'] ?? 0).' prior test blocks — not statistically calibrated probability intervals.' : 'Historical error ranges require at least 8 prior holdout test blocks.',
+        ]));
+
+        return [
+            'ready' => true,
+            'basis' => $basis,
+            'granularity' => $granularity,
+            'model' => $data['model_label'],
+            'cutoff' => $forecast->cutoff_date,
+            'horizon_count' => $count,
+            'horizon_unit' => $unitPlural,
+            'horizon_total' => (string) $projTotal->toScale($scale),
+            'mae' => $mae,
+            'rmse' => $rmse,
+            'mape' => $mape,
+            'has_range' => $hasRange,
+            'reliability_label' => $reliability,
+            'plain_english' => $plain,
+            'limitations' => $limitations,
+            'implications' => $mapeNum !== null && $mapeNum > 25.0
+                ? 'Avoid committing large fixed purchasing or marketing spend strictly to the point projection; keep inventory and campaign spend flexible and review actuals weekly against the holdout MAE.'
+                : 'Use the projected baseline to plan staffing and promotional pacing, and track weekly variance against the historical MAE benchmark.',
+        ];
+    }
+
+    /**
+     * Mira's structured Evidence Capability Matrix — prevents downstream agents from claiming unsupported analyses.
+     *
+     * @param  array<string, mixed>  $summary
+     * @param  array<string, mixed>  $coverage
+     * @param  array<string, mixed>  $products
+     * @param  array<string, mixed>  $weekday
+     * @param  list<array<string, mixed>>  $comparisons
+     * @return list<array{key: string, label: string, status: string, reason: string}>
+     */
+    private function buildCapabilities(
+        array $summary,
+        array $coverage,
+        array $products,
+        array $weekday,
+        Forecast $forecast,
+        array $comparisons,
+        bool $isUndated = false,
+    ): array {
+        $confirmed = ($coverage['status'] ?? '') === 'confirmed';
+        $hasCost = $summary['gross_profit'] !== null;
+        $synthetic = (bool) ($coverage['synthetic_transactions'] ?? false);
+        $hasTx = $summary['transactions'] !== null;
+        $hasGrowth = ! $isUndated && ! empty(array_filter($comparisons, static fn (array $c) => $c['growth_pct'] !== null));
+
+        return [
+            [
+                'key' => 'revenue_analysis',
+                'label' => $isUndated ? 'Aggregate product revenue analysis' : 'Revenue & trend analysis',
+                'status' => $summary['revenue'] !== null ? (($confirmed || $isUndated) ? 'supported' : 'provisional') : 'unsupported',
+                'reason' => $summary['revenue'] === null
+                    ? 'No sales revenue recorded in this reporting window.'
+                    : ($isUndated ? 'Verified across aggregated product sales totals (reporting period not provided; chronological trends excluded).' : ($confirmed ? 'Verified across complete confirmed coverage.' : 'Supported from recorded sales; confirm completeness to lock official totals.')),
+            ],
+            [
+                'key' => 'gross_profit_analysis',
+                'label' => 'Gross profit & margin analysis',
+                'status' => $hasCost ? (($confirmed || $isUndated) ? 'supported' : 'provisional') : 'unsupported',
+                'reason' => $hasCost
+                    ? 'Product costs are verified for all '.$summary['line_count'].' recorded '.($isUndated ? 'product summary rows.' : 'lines.')
+                    : 'Product costs are missing on '.max(0, (int) $summary['line_count'] - (int) $summary['costed_lines']).' of '.$summary['line_count'].' rows.',
+            ],
+            [
+                'key' => 'revenue_growth',
+                'label' => 'Period-over-period revenue growth',
+                'status' => $hasGrowth ? ($confirmed ? 'supported' : 'provisional') : 'unsupported',
+                'reason' => $isUndated
+                    ? 'Reporting dates are not included in this product summary; revenue growth over time is unavailable.'
+                    : ($hasGrowth
+                        ? ($confirmed ? 'Confirmed across comparable periods.' : 'Available as provisional comparison on recorded periods.')
+                        : 'No comparable prior period exists in committed sales data.'),
+            ],
+            [
+                'key' => 'product_performance',
+                'label' => 'Product & category intelligence',
+                'status' => $products['supported'] ? (($confirmed || $isUndated) ? 'supported' : 'provisional') : 'unsupported',
+                'reason' => $products['supported']
+                    ? $products['total_products'].' product(s) across '.$products['total_categories'].' categor'.($products['total_categories'] === 1 ? 'y' : 'ies').' analyzed.'
+                    : 'Dataset contains aggregate revenue only without product or SKU breakdown.',
+            ],
+            [
+                'key' => 'transaction_basket_analysis',
+                'label' => 'Receipt & basket co-purchase analysis',
+                'status' => $hasTx && ! $synthetic ? 'supported' : 'unsupported',
+                'reason' => ! $hasTx
+                    ? 'Aggregated summary datasets do not include receipt-level transaction records.'
+                    : ($synthetic ? 'Original receipt IDs were absent (synthetic line IDs generated); multi-item basket affinity cannot be verified.' : 'Verified receipt identifiers support basket-size measurement.'),
+            ],
+            [
+                'key' => 'weekday_patterns',
+                'label' => 'Weekday vs. weekend demand patterns',
+                'status' => $weekday['supported'] ? ($weekday['basis'] === 'confirmed' ? 'supported' : 'provisional') : 'unsupported',
+                'reason' => $weekday['note'],
+            ],
+            [
+                'key' => 'time_series_forecasting',
+                'label' => 'Deterministic revenue forecasting',
+                'status' => $forecast->status === ForecastStatus::Ready
+                    ? ($forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC ? 'provisional' : 'supported')
+                    : 'unsupported',
+                'reason' => $forecast->status === ForecastStatus::Ready
+                    ? ($forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC ? 'Recorded-sales statistical estimate.' : 'Verified statistical baseline forecast.')
+                    : 'Insufficient consecutive history for statistical forecasting.',
+            ],
+            [
+                'key' => 'customer_retention',
+                'label' => 'Customer demographics & retention',
+                'status' => 'unsupported',
+                'reason' => 'Sales CSV records do not contain verified customer identifiers or demographic fields.',
+            ],
+            [
+                'key' => 'inventory_planning',
+                'label' => 'Inventory replenishment & stockout tracking',
+                'status' => 'unsupported',
+                'reason' => 'Stock on hand, lead times, and supplier purchase orders are outside V1 sales data.',
+            ],
+            [
+                'key' => 'net_profit_cash_flow',
+                'label' => 'Net profit, operating expenses & cash flow',
+                'status' => 'unsupported',
+                'reason' => 'Sales exports exclude operating expenses, rent, payroll, taxes, debt, and cash balances.',
+            ],
+        ];
+    }
+
+    /**
+     * Transparent, documented Business Health Assessment (no black-box universal score).
+     *
+     * @param  array<string, mixed>  $financials
+     * @param  list<array<string, mixed>>  $comparisons
+     * @param  array<string, mixed>  $products
+     * @param  array<string, mixed>  $forecast
+     * @param  array<string, mixed>  $coverage
+     * @return list<array<string, mixed>>
+     */
+    private function buildHealthAssessment(
+        array $financials,
+        array $comparisons,
+        array $products,
+        array $forecast,
+        array $coverage,
+        ?DataImport $inputImport,
+        bool $isUndated = false,
+    ): array {
+        $dimensions = [];
+
+        // 1. Revenue Performance & Momentum
+        $activeComp = null;
+        foreach ($comparisons as $c) {
+            if ($c['growth_pct'] !== null) {
+                $activeComp = $c;
+                break;
+            }
+        }
+        $growthNum = $activeComp !== null ? (float) $activeComp['growth_pct'] : null;
+        $dimensions[] = [
+            'category' => 'Sales Growth & Momentum',
+            'status' => match (true) {
+                $growthNum === null => 'Insufficient information',
+                $growthNum >= 5.0 => 'Strong',
+                $growthNum >= -2.0 => 'Stable',
+                $growthNum >= -12.0 => 'Needs attention',
+                default => 'High risk',
+            },
+            'evidence' => $activeComp !== null
+                ? sprintf('%s: %s%% (%s vs. %s, %s)', $activeComp['label'], ($growthNum > 0 ? '+' : '').$activeComp['growth_pct'], $activeComp['current_period'], $activeComp['previous_period'], $activeComp['status'])
+                : 'No comparable prior period available for growth calculation.',
+            'interpretation' => match (true) {
+                $growthNum === null => 'Recorded revenue baseline is established, but period-over-period direction requires another comparable period.',
+                $growthNum >= 5.0 => 'Comparable revenue expanded meaningfully in the most recent measurable window.',
+                $growthNum >= -2.0 => 'Revenue held steady relative to the preceding comparable window.',
+                default => 'Comparable revenue contracted and requires diagnostic review of volume, pricing, and operating days.',
+            },
+            'implication' => $growthNum !== null && $growthNum < -2.0
+                ? 'Sustained contraction reduces gross profit contribution if unaddressed.'
+                : 'Maintain consistent cadence tracking to verify whether momentum persists across subsequent periods.',
+            'recommended_response' => $growthNum !== null && $growthNum < -2.0
+                ? 'Separate unit volume decline from discount or mix shifts before running broad discounts.'
+                : 'Document operating changes alongside weekly revenue to distinguish organic demand from one-off promotions.',
+            'evidence_ids' => ['sales.revenue', 'sales.growth'],
+        ];
+
+        // 2. Revenue Stability
+        $cv = $financials['volatility_cv_pct'] !== null ? (float) $financials['volatility_cv_pct'] : null;
+        $dimensions[] = [
+            'category' => 'Revenue Stability',
+            'status' => match (true) {
+                $cv === null => 'Insufficient information',
+                $cv <= 15.0 => 'Strong',
+                $cv <= 30.0 => 'Stable',
+                $cv <= 50.0 => 'Needs attention',
+                default => 'High risk',
+            },
+            'evidence' => $cv !== null
+                ? sprintf('Coefficient of variation: %s%% (%s); peak %s vs. low %s.', $financials['volatility_cv_pct'], $financials['volatility_label'], $financials['peak_period']['period'] ?? 'n/a', $financials['lowest_period']['period'] ?? 'n/a')
+                : 'Fewer than three comparable sub-periods available to measure stability.',
+            'interpretation' => $cv !== null && $cv > 30.0
+                ? 'Notable revenue swings across periods increase planning uncertainty for staffing and purchasing.'
+                : ($cv !== null ? 'Revenue fluctuates within a manageable band across recorded periods.' : 'Additional periodic history is needed to assess revenue volatility.'),
+            'implication' => 'High swings make fixed commitments riskier and widen forecasting error ranges.',
+            'recommended_response' => 'Track promotions, closures, and slow periods in a shared weekly log and test targeted demand-smoothing offers during weaker periods.',
+            'evidence_ids' => ['sales.revenue', 'sales.volatility'],
+        ];
+
+        // 3. Gross Profitability
+        $margin = $financials['gross_margin_pct'] !== null ? (float) $financials['gross_margin_pct'] : null;
+        $dimensions[] = [
+            'category' => 'Gross Profitability',
+            'status' => match (true) {
+                $margin === null => 'Insufficient information',
+                $margin >= 30.0 => 'Strong',
+                $margin >= 18.0 => 'Stable',
+                $margin >= 10.0 => 'Needs attention',
+                default => 'High risk',
+            },
+            'evidence' => $margin !== null
+                ? sprintf('Gross margin %s%% on %s%% costed lines (gross profit before operating expenses).', $financials['gross_margin_pct'], $financials['cost_coverage_pct'])
+                : sprintf('Unit cost available on %d of %d lines (%s%%).', $financials['costed_lines'], $financials['line_count'], $financials['cost_coverage_pct']),
+            'interpretation' => $margin === null
+                ? 'Gross profitability cannot be verified until dated unit costs are supplied for all sold items.'
+                : ($margin >= 30.0
+                    ? 'Healthy product-level gross margin provides room for measured promotional testing (note: operating expenses are not included).'
+                    : ($margin >= 18.0
+                        ? 'Moderate retail/operating gross margin — discounting should stay tightly capped so margin is not eroded.'
+                        : 'Thin gross margin leaves minimal buffer for discounting or supplier cost increases.')),
+            'implication' => 'Gross profit is not net profit; operating overhead must still be covered from gross margin dollars.',
+            'recommended_response' => $margin === null
+                ? 'Import verified supplier unit costs per SKU before testing price discounts.'
+                : 'Prioritize promoting higher-margin products and enforce a strict discount ceiling.',
+            'evidence_ids' => ['sales.gross_profit', 'data.cost_coverage'],
+        ];
+
+        // 4. Product Revenue Concentration
+        $top3 = $products['concentration']['top3_pct'] !== null ? (float) $products['concentration']['top3_pct'] : null;
+        $dimensions[] = [
+            'category' => 'Product Diversification',
+            'status' => match (true) {
+                ! $products['supported'] || $products['total_products'] < 3 || $top3 === null => 'Insufficient information',
+                $top3 <= 35.0 => 'Strong',
+                $top3 <= 55.0 => 'Stable',
+                $top3 <= 75.0 => 'Needs attention',
+                default => 'High risk',
+            },
+            'evidence' => $products['supported'] && $top3 !== null
+                ? sprintf('Top 3 products account for %s%% of net revenue across %d active products (Top 1: %s%%).', $products['concentration']['top3_pct'], $products['total_products'], $products['concentration']['top1_pct'])
+                : 'Product-level concentration requires at least three distinct products.',
+            'interpretation' => $top3 !== null && $top3 > 55.0
+                ? 'Revenue depends heavily on a narrow group of products, increasing exposure to stockouts or demand shifts.'
+                : ($top3 !== null ? 'Revenue is reasonably distributed across multiple products in the catalog.' : 'Product breakdown is too limited to evaluate diversification.'),
+            'implication' => 'Over-concentration magnifies revenue loss if a leading SKU runs out of stock or faces cost inflation.',
+            'recommended_response' => 'Monitor availability of leading SKUs closely while running low-risk visibility tests on mid-tier high-margin items.',
+            'evidence_ids' => ['product.leading_revenue', 'product.concentration_top3'],
+        ];
+
+        // 5. Forecast Reliability
+        $mape = $forecast['mape'] !== null ? (float) $forecast['mape'] : null;
+        $dimensions[] = [
+            'category' => 'Forecast Reliability',
+            'status' => match (true) {
+                ! $forecast['ready'] => 'Insufficient information',
+                $mape !== null && $mape <= 15.0 => 'Strong',
+                $mape !== null && $mape <= 25.0 => 'Stable',
+                $mape !== null && $mape <= 40.0 => 'Needs attention',
+                $mape !== null => 'High risk',
+                default => 'Needs attention',
+            },
+            'evidence' => $forecast['ready']
+                ? sprintf('%s (%s basis); holdout MAE %s, MAPE %s.', $forecast['model'], $forecast['basis'], $forecast['mae'] ?? 'n/a', $forecast['mape'] !== null ? $forecast['mape'].'%' : 'unavailable')
+                : 'Insufficient consecutive history for statistical forecasting.',
+            'interpretation' => $forecast['reliability_label'],
+            'implication' => $forecast['implications'],
+            'recommended_response' => 'Track actual vs. projected revenue at the close of each period and recalibrate after coverage confirmation.',
+            'evidence_ids' => ['forecast.next_week', 'forecast.holdout_mae'],
+        ];
+
+        // 6. Reporting Completeness & Data Quality
+        $confPct = (float) ($coverage['confirmed_pct'] ?? 0);
+        $recPct = (float) ($coverage['recorded_pct'] ?? 0);
+        $qScore = $inputImport?->ingestion_metadata['quality']['score'] ?? null;
+        if ($isUndated) {
+            $allCosted = $financials['line_count'] > 0 && $financials['costed_lines'] === $financials['line_count'];
+            $dimensions[] = [
+                'category' => 'Reporting Completeness & Data Quality',
+                'status' => $allCosted ? 'Stable' : 'Needs attention',
+                'evidence' => sprintf(
+                    'Product summary (reporting period not provided) · Product costs on %d/%d rows%s.',
+                    $financials['costed_lines'],
+                    $financials['line_count'],
+                    $qScore !== null ? ' · Structural quality '.$qScore.'/100' : '',
+                ),
+                'interpretation' => 'Product-level financial figures are structurally complete for product profitability and merchandising analysis, but historical dates were not supplied.',
+                'implication' => 'Chronological trends, revenue growth, and statistical forecasts cannot be computed until dated sales exports are uploaded.',
+                'recommended_response' => 'Use this report for product assortment and margin experiments, and begin logging dated weekly/monthly exports to unlock growth and forecasting.',
+                'evidence_ids' => ['data.cost_coverage', 'sales.revenue'],
+            ];
+        } else {
+            $dimensions[] = [
+                'category' => 'Reporting Completeness & Data Quality',
+                'status' => match (true) {
+                    ($coverage['conflicting_days'] ?? 0) > 0 => 'High risk',
+                    $confPct >= 100.0 => 'Strong',
+                    $recPct >= 80.0 => 'Needs attention',
+                    $recPct > 0.0 => 'Needs attention',
+                    default => 'High risk',
+                },
+                'evidence' => sprintf(
+                    'Recorded: %d/%d days (%s%%) · Confirmed: %d/%d days (%s%%)%s.',
+                    $coverage['recorded_days'] ?? 0,
+                    $coverage['total_days'] ?? 0,
+                    $recPct,
+                    $coverage['confirmed_days'] ?? 0,
+                    $coverage['total_days'] ?? 0,
+                    $confPct,
+                    $qScore !== null ? ' · Ingestion quality '.$qScore.'/100' : '',
+                ),
+                'interpretation' => $confPct >= 100.0
+                    ? 'Full reporting completeness is confirmed for this scope, supporting official period comparisons.'
+                    : 'Sales records are present, but completeness has not yet been confirmed — growth and forecasts remain qualified as provisional.',
+                'implication' => 'Unconfirmed completeness restricts irreversible commitments while still permitting low-risk operational experiments.',
+                'recommended_response' => $confPct >= 100.0
+                    ? 'Continue confirming completeness on future exports and documenting zero-sales closures.'
+                    : 'Confirm reporting completeness directly on Sales Overview or Import Detail without re-uploading.',
+                'evidence_ids' => ['data.coverage', 'data.recorded_coverage'],
+            ];
+        }
+
+        return $dimensions;
+    }
+
+    /**
+     * Deterministic hypothetical scenario calculations (NOT AI forecasts!).
+     *
+     * @param  array<string, mixed>  $financials
+     * @param  non-negative-int  $scale
+     * @return array<string, mixed>
+     */
+    private function buildScenarios(array $financials, string $currency, int $scale, bool $isUndated = false): array
+    {
+        if ($financials['net_revenue'] === null || ! BigDecimal::of((string) $financials['net_revenue'])->isPositive()) {
+            return [
+                'supported' => false,
+                'reason' => 'Scenario planning requires positive recorded net revenue.',
+                'currency' => $currency,
+                'is_undated' => $isUndated,
+                'baseline' => null,
+                'items' => [],
+            ];
+        }
+
+        // For undated product summaries, NEVER pretend the aggregate total is a monthly figure or extrapolate to a quarter!
+        $baseRev = BigDecimal::of((string) ($isUndated ? $financials['net_revenue'] : ($financials['monthly_avg_revenue'] ?? $financials['net_revenue'])));
+        $marginPct = $financials['gross_margin_pct'] !== null ? BigDecimal::of((string) $financials['gross_margin_pct']) : null;
+        $marginFrac = $marginPct?->dividedBy(100, 6, RoundingMode::HalfUp);
+
+        $defs = [
+            ['key' => 'conservative', 'label' => 'Conservative planning (-10% revenue)', 'rev_delta_pct' => -10, 'margin_delta_pp' => -1.0, 'assumptions' => 'Assumes 10% softer demand and 1.0 percentage point margin compression from discounting or cost pressure.'],
+            ['key' => 'baseline', 'label' => 'Baseline steady state (0% change)', 'rev_delta_pct' => 0, 'margin_delta_pp' => 0.0, 'assumptions' => $isUndated ? 'Maintains your recorded aggregate product revenue and observed gross margin.' : 'Maintains current average monthly net revenue and observed gross margin with no structural change.'],
+            ['key' => 'growth', 'label' => 'Measured growth (+10% revenue, +1pp mix)', 'rev_delta_pct' => 10, 'margin_delta_pp' => 1.0, 'assumptions' => 'Assumes 10% revenue expansion from targeted promotions plus 1.0 percentage point gross margin lift from higher-margin mix.'],
+        ];
+
+        $items = [];
+        foreach ($defs as $def) {
+            $factor = BigDecimal::of(100 + $def['rev_delta_pct'])->dividedBy(100, 4, RoundingMode::HalfUp);
+            $scenRev = $baseRev->multipliedBy($factor)->toScale($scale, RoundingMode::HalfUp);
+            $scenQuarterRev = $isUndated ? null : $scenRev->multipliedBy(3)->toScale($scale, RoundingMode::HalfUp);
+            $scenMarginPct = $marginPct !== null
+                ? BigDecimal::max(BigDecimal::zero(), $marginPct->plus(BigDecimal::of((string) $def['margin_delta_pp'])))->toScale(2, RoundingMode::HalfUp)
+                : null;
+            $scenProfit = $scenMarginPct !== null
+                ? $scenRev->multipliedBy($scenMarginPct)->dividedBy(100, $scale, RoundingMode::HalfUp)
+                : null;
+            $scenQuarterProfit = (! $isUndated && $scenProfit !== null) ? $scenProfit->multipliedBy(3)->toScale($scale, RoundingMode::HalfUp) : null;
+
+            $items[] = [
+                'key' => $def['key'],
+                'label' => $def['label'],
+                'rev_delta_pct' => $def['rev_delta_pct'],
+                'margin_delta_pp' => $def['margin_delta_pp'],
+                'monthly_revenue' => (string) $scenRev,
+                'quarterly_revenue' => $scenQuarterRev !== null ? (string) $scenQuarterRev : null,
+                'gross_margin_pct' => $scenMarginPct !== null ? (string) $scenMarginPct : null,
+                'monthly_gross_profit' => $scenProfit !== null ? (string) $scenProfit : null,
+                'quarterly_gross_profit' => $scenQuarterProfit !== null ? (string) $scenQuarterProfit : null,
+                'assumptions' => $def['assumptions'],
+            ];
+        }
+
+        return [
+            'supported' => true,
+            'is_undated' => $isUndated,
+            'basis_label' => $isUndated ? 'Recorded aggregate product total (undated)' : 'Monthly average baseline',
+            'disclaimer' => $isUndated
+                ? 'Hypothetical deterministic percentage scenarios applied to your recorded aggregate product total — NOT a monthly or annual forecast (reporting period was not provided).'
+                : 'Hypothetical deterministic planning calculations derived from your recorded monthly baseline — not AI predictions or guaranteed outcomes.',
+            'currency' => $currency,
+            'scale' => $scale,
+            'baseline' => [
+                'monthly_revenue' => (string) $baseRev->toScale($scale, RoundingMode::HalfUp),
+                'gross_margin_pct' => $marginPct !== null ? (string) $marginPct->toScale(2, RoundingMode::HalfUp) : null,
+                'monthly_gross_profit' => $marginFrac !== null ? (string) $baseRev->multipliedBy($marginFrac)->toScale($scale, RoundingMode::HalfUp) : null,
+            ],
+            'items' => $items,
+        ];
+    }
+
+    /** @param array<string, mixed> $item @return array<string, mixed> */
+    private function stripProductSortKeys(array $item): array
+    {
+        unset($item['revenue_num'], $item['quantity_num'], $item['profit_num'], $item['margin_num']);
+
+        return $item;
+    }
+
+    /** @param array<string, array{revenue: BigDecimal, cost: BigDecimal, lines: int, costed: int}> $daily @return array{revenue: BigDecimal, days: int} */
+    private function sumDailyRange(array $daily, string $start, string $end): array
+    {
+        $sum = BigDecimal::zero();
+        $days = 0;
+        foreach ($daily as $date => $row) {
+            if ($date >= $start && $date <= $end) {
+                $sum = $sum->plus($row['revenue']);
+                $days++;
+            }
+        }
+
+        return ['revenue' => $sum, 'days' => $days];
+    }
+
+    /** @return array{pct: string|null, status: string} */
+    private function pctChange(BigDecimal $current, BigDecimal $previous): array
+    {
+        if ($previous->isPositive()) {
+            $pct = (string) $current->minus($previous)->multipliedBy(100)->dividedBy($previous, 2, RoundingMode::HalfUp);
+
+            return ['pct' => $pct, 'status' => $current->isEqualTo($previous) ? 'no_change' : 'provisional'];
+        }
+        if ($current->isPositive()) {
+            return ['pct' => null, 'status' => 'new_revenue'];
+        }
+
+        return ['pct' => null, 'status' => 'no_change'];
+    }
+
+    /** @param list<float> $sorted */
+    private function median(array $sorted): float
+    {
+        $n = count($sorted);
+        if ($n === 0) {
+            return 0.0;
+        }
+        $mid = intdiv($n, 2);
+
+        return $n % 2 === 1 ? $sorted[$mid] : ($sorted[$mid - 1] + $sorted[$mid]) / 2.0;
+    }
+
+    private function decimal(mixed $value, int $scale): BigDecimal
+    {
+        return BigDecimal::of(is_float($value) ? number_format($value, $scale, '.', '') : (string) $value);
+    }
+}

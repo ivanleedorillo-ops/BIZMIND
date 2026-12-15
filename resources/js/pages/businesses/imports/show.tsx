@@ -47,8 +47,12 @@ type Report = {
         matched_existing_skus: number;
     };
     total_net_revenue?: string;
+    total_cost?: string | null;
+    total_gross_profit?: string | null;
+    total_gross_margin_pct?: string | null;
     date_min?: string | null;
     date_max?: string | null;
+    is_undated?: boolean;
     overlap_warning?: string | null;
     error_count: number;
     errors: { row: number; message: string }[];
@@ -94,6 +98,7 @@ type IngestionInfo = {
         capabilities: string[];
         limitations: string[];
     } | null;
+    optional_reporting_period?: { start: string; end: string } | null;
     profile_summary: {
         row_count: number;
         summary_rows: number;
@@ -153,6 +158,7 @@ type Props = {
     previewToken: string | null;
     historyUrl: string;
     salesUrl: string;
+    analyticsUrl?: string | null;
     analysisUrl?: string | null;
     analyzeFileUrl?: string | null;
     forecastUrl?: string | null;
@@ -184,6 +190,7 @@ export default function ImportDetail({
     previewToken,
     historyUrl,
     salesUrl,
+    analyticsUrl,
     analysisUrl,
     analyzeFileUrl,
     forecastUrl,
@@ -211,6 +218,9 @@ export default function ImportDetail({
         wide_year: importRecord.format.wide_year
             ? String(importRecord.format.wide_year)
             : '',
+        optional_period_start:
+            ingestion?.optional_reporting_period?.start ?? '',
+        optional_period_end: ingestion?.optional_reporting_period?.end ?? '',
         confirm_coverage: importRecord.coverage_start !== null,
         coverage_start: importRecord.coverage_start ?? '',
         coverage_end: importRecord.coverage_end ?? '',
@@ -256,11 +266,38 @@ export default function ImportDetail({
         'product_summary',
         'wide_format',
     ].includes(preview.data.dataset_type);
+    const isProductSummary = preview.data.dataset_type === 'product_summary';
+    const isUndatedCommitted =
+        completed &&
+        (importRecord.reporting_frequency === 'undated' ||
+            importRecord.completeness_status === 'undated_summary' ||
+            report?.is_undated === true);
 
-    const activeFields = fields.filter(
-        (field) => field.key !== 'line_id' || !preview.data.one_line_per_sale,
-    );
+    const activeFields = fields.filter((field) => {
+        if (isProductSummary && ['sale_id', 'line_id'].includes(field.key)) {
+            return false;
+        }
+        return field.key !== 'line_id' || !preview.data.one_line_per_sale;
+    });
     const isFieldRequired = (key: string, baseRequired: boolean): boolean => {
+        if (isProductSummary) {
+            if (key === 'product_name') return preview.data.mapping.sku === '';
+            if (key === 'revenue')
+                return !(
+                    preview.data.mapping.quantity !== '' &&
+                    preview.data.mapping.unit_price !== ''
+                );
+            return false;
+        }
+        if (preview.data.dataset_type === 'daily_summary') {
+            return key === 'sale_date' || key === 'revenue';
+        }
+        if (preview.data.dataset_type === 'monthly_summary') {
+            return (
+                (key === 'period' && preview.data.mapping.sale_date === '') ||
+                key === 'revenue'
+            );
+        }
         if (isSummary || !baseRequired) return false;
         if (key === 'sale_id') return !preview.data.auto_generate_ids;
         if (key === 'line_id')
@@ -347,6 +384,13 @@ export default function ImportDetail({
                         {!isSummary && (
                             <Button asChild variant="outline">
                                 <Link href={salesUrl}>View sales records</Link>
+                            </Button>
+                        )}
+                        {isSummary && analyticsUrl && (
+                            <Button asChild variant="outline">
+                                <Link href={analyticsUrl}>
+                                    View product analytics
+                                </Link>
                             </Button>
                         )}
                         {forecastUrl && (
@@ -707,6 +751,43 @@ export default function ImportDetail({
                 </div>
             )}
 
+            {isUndatedCommitted && (
+                <section
+                    className="pixel-panel space-y-2 p-4 text-sm md:p-5"
+                    aria-label="Undated product summary status"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="flex items-center gap-2 text-base font-semibold">
+                            <Info
+                                aria-hidden="true"
+                                className="size-4 text-primary"
+                            />
+                            Product summary — reporting dates not provided
+                        </h2>
+                        <StatusBadge
+                            label="Undated product summary"
+                            tone="info"
+                            dot
+                        />
+                    </div>
+                    <p className="text-muted-foreground">
+                        This product report contains aggregated product
+                        quantities, revenue, and costs without individual
+                        transaction dates. Product performance, gross
+                        profitability, and strategic business reports are ready.
+                        Upload dated sales exports in the future to unlock
+                        period growth and time-series forecasting.
+                    </p>
+                    {ingestion?.optional_reporting_period && (
+                        <p className="font-mono text-xs text-muted-foreground">
+                            Optional declared reporting range (metadata only):{' '}
+                            {ingestion.optional_reporting_period.start} →{' '}
+                            {ingestion.optional_reporting_period.end}
+                        </p>
+                    )}
+                </section>
+            )}
+
             {completed && canConfirmCoverage && confirmCoverageUrl && (
                 <form
                     onSubmit={submitCoverage}
@@ -1065,48 +1146,82 @@ export default function ImportDetail({
                         </div>
                     </div>
 
+                    {isProductSummary && (
+                        <div className="pixel-callout pixel-callout-info space-y-1 text-xs">
+                            <p className="font-semibold text-foreground">
+                                Product sales summary mode — dates &amp; receipt
+                                IDs are optional
+                            </p>
+                            <p className="text-muted-foreground">
+                                Map aggregate cost columns (such as{' '}
+                                <strong>Cost of Goods Sold</strong> or{' '}
+                                <strong>Total Cost</strong>) to{' '}
+                                <strong>Total Cost / COGS</strong> — BIZMIND
+                                never multiplies aggregate COGS by quantity. Map
+                                per-item cost only to <strong>Unit cost</strong>
+                                .
+                            </p>
+                        </div>
+                    )}
+
                     <details
                         className="rounded border bg-muted/40 p-3 text-sm"
                         open={
-                            preview.data.one_line_per_sale ||
-                            preview.data.date_format !== 'Y-m-d' ||
-                            preview.data.decimal_mark !== '.' ||
-                            preview.data.auto_generate_ids ||
-                            preview.data.auto_generate_skus ||
-                            ingestion?.profile_summary?.date_ambiguous
+                            (!isProductSummary &&
+                                (preview.data.one_line_per_sale ||
+                                    preview.data.date_format !== 'Y-m-d' ||
+                                    preview.data.auto_generate_ids ||
+                                    preview.data.auto_generate_skus ||
+                                    ingestion?.profile_summary
+                                        ?.date_ambiguous)) ||
+                            preview.data.decimal_mark !== '.'
                                 ? true
                                 : undefined
                         }
                     >
                         <summary className="w-fit cursor-pointer font-semibold">
-                            Dates, numbers, and smart normalization
+                            {isProductSummary
+                                ? 'Numbers, optional reporting period & normalization'
+                                : 'Dates, numbers, and smart normalization'}
                         </summary>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <label className="space-y-1">
-                                Sale date format
-                                <select
-                                    className="pixel-select"
-                                    value={preview.data.date_format}
-                                    onChange={(event) =>
-                                        preview.setData(
-                                            'date_format',
-                                            event.target.value,
-                                        )
-                                    }
-                                >
-                                    <option value="Y-m-d">YYYY-MM-DD</option>
-                                    <option value="m/d/Y">MM/DD/YYYY</option>
-                                    <option value="d/m/Y">DD/MM/YYYY</option>
-                                    <option value="d.m.Y">DD.MM.YYYY</option>
-                                    <option value="Y/m/d">YYYY/MM/DD</option>
-                                    <option value="auto">
-                                        Written / flexible dates (auto)
-                                    </option>
-                                </select>
-                                <InputError
-                                    message={preview.errors.date_format}
-                                />
-                            </label>
+                            {!isProductSummary && (
+                                <label className="space-y-1">
+                                    Sale date format
+                                    <select
+                                        className="pixel-select"
+                                        value={preview.data.date_format}
+                                        onChange={(event) =>
+                                            preview.setData(
+                                                'date_format',
+                                                event.target.value,
+                                            )
+                                        }
+                                    >
+                                        <option value="Y-m-d">
+                                            YYYY-MM-DD
+                                        </option>
+                                        <option value="m/d/Y">
+                                            MM/DD/YYYY
+                                        </option>
+                                        <option value="d/m/Y">
+                                            DD/MM/YYYY
+                                        </option>
+                                        <option value="d.m.Y">
+                                            DD.MM.YYYY
+                                        </option>
+                                        <option value="Y/m/d">
+                                            YYYY/MM/DD
+                                        </option>
+                                        <option value="auto">
+                                            Written / flexible dates (auto)
+                                        </option>
+                                    </select>
+                                    <InputError
+                                        message={preview.errors.date_format}
+                                    />
+                                </label>
+                            )}
                             <label className="space-y-1">
                                 Decimal mark
                                 <select
@@ -1126,6 +1241,55 @@ export default function ImportDetail({
                                     message={preview.errors.decimal_mark}
                                 />
                             </label>
+                            {isProductSummary && (
+                                <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                                    <div className="space-y-1">
+                                        <Label htmlFor="optional-period-start">
+                                            Optional reporting period start (not
+                                            required)
+                                        </Label>
+                                        <Input
+                                            id="optional-period-start"
+                                            type="date"
+                                            value={
+                                                preview.data
+                                                    .optional_period_start
+                                            }
+                                            onChange={(e) =>
+                                                preview.setData(
+                                                    'optional_period_start',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor="optional-period-end">
+                                            Optional reporting period end (not
+                                            required)
+                                        </Label>
+                                        <Input
+                                            id="optional-period-end"
+                                            type="date"
+                                            value={
+                                                preview.data.optional_period_end
+                                            }
+                                            onChange={(e) =>
+                                                preview.setData(
+                                                    'optional_period_end',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                                        Stored strictly as reference metadata;
+                                        does not fabricate daily/monthly sales
+                                        or assert complete chronological
+                                        coverage.
+                                    </p>
+                                </div>
+                            )}
                             {preview.data.dataset_type === 'wide_format' && (
                                 <label className="space-y-1">
                                     Report year (for month-only columns)
@@ -1160,37 +1324,45 @@ export default function ImportDetail({
                                 discounts, and derive unit price from revenue
                                 when needed
                             </label>
-                            <label className="flex items-center gap-2 sm:col-span-2">
-                                <input
-                                    type="checkbox"
-                                    className="accent-primary"
-                                    checked={preview.data.auto_generate_ids}
-                                    onChange={(event) =>
-                                        preview.setData(
-                                            'auto_generate_ids',
-                                            event.target.checked,
-                                        )
-                                    }
-                                />
-                                Auto-generate deterministic internal Sale IDs &
-                                Line IDs when missing
-                            </label>
-                            <label className="flex items-center gap-2 sm:col-span-2">
-                                <input
-                                    type="checkbox"
-                                    className="accent-primary"
-                                    checked={preview.data.auto_generate_skus}
-                                    onChange={(event) =>
-                                        preview.setData(
-                                            'auto_generate_skus',
-                                            event.target.checked,
-                                        )
-                                    }
-                                />
-                                Match existing products by name or assign
-                                consistent internal SKUs (BIZ-SKU-…) when SKU is
-                                missing
-                            </label>
+                            {!isProductSummary && (
+                                <>
+                                    <label className="flex items-center gap-2 sm:col-span-2">
+                                        <input
+                                            type="checkbox"
+                                            className="accent-primary"
+                                            checked={
+                                                preview.data.auto_generate_ids
+                                            }
+                                            onChange={(event) =>
+                                                preview.setData(
+                                                    'auto_generate_ids',
+                                                    event.target.checked,
+                                                )
+                                            }
+                                        />
+                                        Auto-generate deterministic internal
+                                        Sale IDs &amp; Line IDs when missing
+                                    </label>
+                                    <label className="flex items-center gap-2 sm:col-span-2">
+                                        <input
+                                            type="checkbox"
+                                            className="accent-primary"
+                                            checked={
+                                                preview.data.auto_generate_skus
+                                            }
+                                            onChange={(event) =>
+                                                preview.setData(
+                                                    'auto_generate_skus',
+                                                    event.target.checked,
+                                                )
+                                            }
+                                        />
+                                        Match existing products by name or
+                                        assign consistent internal SKUs
+                                        (BIZ-SKU-…) when SKU is missing
+                                    </label>
+                                </>
+                            )}
                             <label className="flex items-center gap-2 sm:col-span-2">
                                 <input
                                     type="checkbox"
@@ -1206,20 +1378,23 @@ export default function ImportDetail({
                                 Automatically exclude summary / Total rows and
                                 repeated headers
                             </label>
-                            <label className="flex items-center gap-2 sm:col-span-2">
-                                <input
-                                    type="checkbox"
-                                    className="accent-primary"
-                                    checked={preview.data.one_line_per_sale}
-                                    onChange={(event) =>
-                                        preview.setData(
-                                            'one_line_per_sale',
-                                            event.target.checked,
-                                        )
-                                    }
-                                />
-                                My export has one row per sale and no line ID
-                            </label>
+                            {!isProductSummary && (
+                                <label className="flex items-center gap-2 sm:col-span-2">
+                                    <input
+                                        type="checkbox"
+                                        className="accent-primary"
+                                        checked={preview.data.one_line_per_sale}
+                                        onChange={(event) =>
+                                            preview.setData(
+                                                'one_line_per_sale',
+                                                event.target.checked,
+                                            )
+                                        }
+                                    />
+                                    My export has one row per sale and no line
+                                    ID
+                                </label>
+                            )}
                         </div>
                     </details>
 
@@ -1310,7 +1485,7 @@ export default function ImportDetail({
                             product names to use this option.
                         </span>
                     </label>
-                    {canConfirmCoverage && (
+                    {canConfirmCoverage && !isProductSummary && (
                         <fieldset className="space-y-3 border-t pt-4">
                             <legend className="pr-2 text-sm font-medium">
                                 Dates covered by this export

@@ -44,8 +44,11 @@ class ForecastController extends Controller
             throw ValidationException::withMessages(['through' => 'Choose a Sunday at the end of a completed week.']);
         }
         $recordedSource = $source ?? (count($sources) === 1 ? $sources[0] : null);
+        $undatedOnly = $this->analytics->isUndatedProductSummaryOnly($business, $source);
         $monthlyOnly = $this->analytics->isMonthlySummaryOnly($business, $source);
-        if ($monthlyOnly && $basis !== 'confirmed') {
+        if ($undatedOnly) {
+            $forecast = $this->forecasts->loadUndatedUnavailable($business, $source, $sources);
+        } elseif ($monthlyOnly && $basis !== 'confirmed') {
             $forecast = $this->forecasts->loadMonthlySummary($business, $source, $sources);
         } elseif ($basis === 'recorded') {
             if ($recordedSource === null) {

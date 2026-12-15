@@ -157,8 +157,7 @@ class SalesImportController extends Controller
             $import = $result['import'];
 
             if ($result['auto_committed']) {
-                $isSummary = SummaryDatasetImporter::isSummaryType((string) $import->dataset_type);
-                if ($autoAnalyze && ! $isSummary && Gate::allows('runAnalysis', $business)) {
+                if ($autoAnalyze && Gate::allows('runAnalysis', $business)) {
                     try {
                         $workflow = $this->workflows->start(
                             $business,
@@ -282,6 +281,7 @@ class SalesImportController extends Controller
                 'clarifications' => $semantic['clarifications'] ?? [],
                 'quality' => $meta['quality'] ?? null,
                 'stages' => $meta['stages'] ?? null,
+                'optional_reporting_period' => $meta['optional_reporting_period'] ?? null,
                 'profile_summary' => isset($meta['profile']) ? [
                     'row_count' => $meta['profile']['row_count'] ?? 0,
                     'summary_rows' => $meta['profile']['summary_rows'] ?? 0,
@@ -296,7 +296,10 @@ class SalesImportController extends Controller
             ])->values()->all(),
             'report' => $report,
             'rejectedUrl' => $hasErrors ? route('businesses.imports.rejected', [$business, $import]) : null,
-            'confirmCoverageUrl' => $import->status === ImportStatus::Committed && $canConfirmCoverage
+            'confirmCoverageUrl' => $import->status === ImportStatus::Committed
+                && $canConfirmCoverage
+                && $import->reporting_frequency !== 'undated'
+                && $import->completeness_status !== DataCoverageIntelligence::COMPLETENESS_UNDATED
                 ? route('businesses.imports.coverage', ['business' => $business, 'import' => $import, 'office' => $office ? 1 : null])
                 : null,
             'previewStale' => $import->status === ImportStatus::Ready && ! $current,
@@ -307,11 +310,12 @@ class SalesImportController extends Controller
             'previewToken' => $canEdit ? $import->preview_token : null,
             'historyUrl' => $office ? OfficeLinks::panel($business, 'data') : route('businesses.imports.index', $business),
             'salesUrl' => $office ? OfficeLinks::panel($business, 'sales') : route('businesses.sales.index', $business),
-            'analyzeFileUrl' => $office && ! $isSummary && $import->status === ImportStatus::Committed && Gate::allows('runAnalysis', $business)
-                ? route('businesses.workflows.store', ['business' => $business, 'office' => 1, 'input_import' => $import->id]) : null,
-            'analysisUrl' => $office && ! $isSummary && $import->status === ImportStatus::Committed
+            'analyticsUrl' => $office ? OfficeLinks::panel($business, 'analytics', ['source' => $import->source_system]) : route('businesses.analytics.index', ['business' => $business, 'source' => $import->source_system]),
+            'analyzeFileUrl' => $import->status === ImportStatus::Committed && Gate::allows('runAnalysis', $business)
+                ? route('businesses.workflows.store', ['business' => $business, 'office' => $office ? 1 : null, 'input_import' => $import->id]) : null,
+            'analysisUrl' => $office && $import->status === ImportStatus::Committed
                 ? OfficeLinks::panel($business, 'runs', ['source' => $import->source_system]) : null,
-            'forecastUrl' => $office && ! $isSummary && $import->status === ImportStatus::Committed
+            'forecastUrl' => $office && $import->reporting_frequency !== 'undated' && $import->status === ImportStatus::Committed
                 ? OfficeLinks::panel($business, 'forecast', ['source' => $import->source_system]) : null,
         ];
     }
@@ -342,6 +346,8 @@ class SalesImportController extends Controller
             'discount_mode' => ['nullable', Rule::in(['amount', 'percent'])],
             'dataset_type' => ['nullable', Rule::in(array_keys(DatasetClassifier::LABELS))],
             'wide_year' => ['nullable', 'integer', 'min:1990', 'max:2100'],
+            'optional_period_start' => ['nullable', 'required_with:optional_period_end', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
+            'optional_period_end' => ['nullable', 'required_with:optional_period_start', 'date_format:Y-m-d', 'after_or_equal:optional_period_start'],
             'coverage_start' => ['nullable', 'required_with:coverage_end', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
             'coverage_end' => ['nullable', 'required_with:coverage_start', 'date_format:Y-m-d', 'after_or_equal:coverage_start'],
         ];
@@ -351,6 +357,12 @@ class SalesImportController extends Controller
 
         $hasRevenue = $request->filled('mapping.revenue');
         $hasProductName = $request->filled('mapping.product_name');
+        $hasSku = $request->filled('mapping.sku');
+        $hasPeriod = $request->filled('mapping.period');
+        $hasDate = $request->filled('mapping.sale_date');
+        $hasUnitPrice = $request->filled('mapping.unit_price');
+        $hasQuantity = $request->filled('mapping.quantity');
+
         foreach ($allowedFieldKeys as $field) {
             $required = false;
             if (! $isSummary && in_array($field, ImportOptions::REQUIRED, true)) {
@@ -361,6 +373,13 @@ class SalesImportController extends Controller
                     'unit_price' => ! ($smartNormalize && $hasRevenue),
                     default => true,
                 };
+            } elseif ($datasetType === DatasetClassifier::TYPE_DAILY_SUMMARY) {
+                $required = $field === 'sale_date' || ($field === 'revenue' && ! ($hasQuantity && $hasUnitPrice));
+            } elseif ($datasetType === DatasetClassifier::TYPE_MONTHLY_SUMMARY) {
+                $required = ($field === 'period' && ! $hasDate) || ($field === 'revenue' && ! ($hasQuantity && $hasUnitPrice));
+            } elseif ($datasetType === DatasetClassifier::TYPE_PRODUCT_SUMMARY) {
+                $required = ($field === 'product_name' && ! $hasSku)
+                    || ($field === 'revenue' && ! ($hasQuantity && $hasUnitPrice));
             }
             $rules['mapping.'.$field] = [
                 $required ? 'required' : 'nullable',
@@ -401,6 +420,8 @@ class SalesImportController extends Controller
             $skipSummaryRows,
             $data['discount_mode'] ?? 'amount',
             $datasetType,
+            $data['optional_period_start'] ?? null,
+            $data['optional_period_end'] ?? null,
         ));
 
         return $request->boolean('office')

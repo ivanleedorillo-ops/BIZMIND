@@ -331,6 +331,8 @@ function HeadquartersView({
             if (typeof window !== 'undefined' && hasPanelParam()) {
                 setDockOpen(true);
             } else {
+                justStartedRef.current = true;
+                setStartSignal((count) => count + 1);
                 setDockOpen(false);
             }
         },

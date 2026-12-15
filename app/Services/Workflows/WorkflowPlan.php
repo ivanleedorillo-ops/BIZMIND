@@ -9,9 +9,17 @@ final class WorkflowPlan
 {
     public const VERSION = 'strategic-plan-v2';
 
-    public function __construct(private WorkflowOutput $output) {}
+    public const CONSULTANCY_VERSION = '3.0';
+
+    public function __construct(
+        private WorkflowOutput $output,
+        private StrategicReportValidator $validator,
+    ) {}
 
     /**
+     * Assemble the backward-compatible strategic plan plus the full 20-section consultancy report
+     * from deterministic BusinessIntelligenceEngine analytics and verified multi-agent decisions.
+     *
      * @param  list<string>  $recommendations
      * @return array<string, mixed>
      */
@@ -19,35 +27,82 @@ final class WorkflowPlan
     {
         $evidence = $workflow->evidence;
         $quality = $evidence['quality'];
-        $missingDays = $quality['days'] - $quality['confirmed_days'];
-        $missingCosts = $quality['sale_lines'] - $quality['costed_lines'];
-        $needsChecks = $missingDays > 0 || $missingCosts > 0;
+        $planning = $evidence['planning'] ?? [];
+        $intel = $evidence['intelligence'] ?? [];
+        $items = $evidence['items'] ?? [];
         $findings = $this->output->latestFindings($workflow);
-        $items = $evidence['items'];
+
+        $isUndated = ! empty($quality['undated_summary']);
+        $missingDays = $isUndated ? 0 : max(0, (int) $quality['days'] - (int) $quality['confirmed_days']);
+        $missingCosts = max(0, (int) $quality['sale_lines'] - (int) $quality['costed_lines']);
+        $needsChecks = $missingDays > 0 || $missingCosts > 0;
         $coverageAction = 'review_cost_coverage';
         if ($needsChecks && in_array($coverageAction, $recommendations, true)) {
             $recommendations = [$coverageAction, ...array_values(array_diff($recommendations, [$coverageAction]))];
         }
 
         $actions = [];
+        $detailedRecommendations = [];
         foreach ($recommendations as $position => $id) {
-            $action = $this->action($id, $evidence['planning'] ?? [], $missingDays > 0, $missingCosts > 0);
-            $references = array_values(array_unique([$findings[$id], ...$action['supporting']]));
-            $references = array_values(array_filter($references, fn (string $key) => isset($items[$key])));
-            $wait = ($missingDays > 0 && $id !== $coverageAction && $id !== 'track_sales')
-                || ($missingCosts > 0 && in_array($id, ['track_gross_profit', 'test_product_visibility', 'compare_product_visibility'], true));
-            unset($action['supporting']);
+            $spec = $this->recommendationSpec($id, $planning, $intel, $quality, $missingDays > 0, $missingCosts > 0);
+            $primaryRef = $findings[$id] ?? null;
+            $references = array_values(array_unique(array_filter([$primaryRef, ...$spec['supporting']])));
+            $references = array_values(array_filter($references, static fn (string $key) => isset($items[$key])));
+
+            $wait = ($missingDays > 0 && ! in_array($id, [$coverageAction, 'track_sales', 'stabilize_sales_cadence'], true))
+                || ($missingCosts > 0 && in_array($id, ['track_gross_profit', 'test_product_visibility', 'compare_product_visibility', 'optimize_product_margins', 'promote_high_margin_products', 'test_bundle_experiment'], true));
+
+            $priority = $spec['force_priority'] ?? ($wait ? 'Medium' : ($position <= 1 ? 'High' : 'Medium'));
+            $stage = $wait ? 'After data checks' : 'Can start now';
+
+            // Legacy v2 action shape (100% backward compatible)
             $actions[] = [
-                ...$action, 'id' => $id, 'priority' => $wait ? 'Medium' : ($position === 0 ? 'High' : 'Medium'),
-                'stage' => $wait ? 'After data checks' : 'Can start now',
+                'id' => $id,
+                'action' => $spec['title'],
+                'objective' => $spec['objective'],
+                'owner' => $spec['owner'],
+                'priority' => $priority,
+                'effort' => $spec['effort'],
+                'stage' => $stage,
+                'timeline' => $spec['duration'],
+                'steps' => $spec['steps'],
+                'kpi' => $spec['kpi_summary'],
+                'decision' => $spec['decision_rule'],
+                'risk' => $spec['risk'],
                 'evidence_ids' => $references,
+            ];
+
+            // Full 21-field v3 Consultancy Recommendation
+            $detailedRecommendations[] = [
+                'id' => $id,
+                'title' => $spec['title'],
+                'category' => $spec['category'],
+                'opportunity' => $spec['opportunity'],
+                'evidence_ids' => $references,
+                'why_it_matters' => $spec['why_it_matters'],
+                'objective' => $spec['objective'],
+                'priority' => $priority,
+                'readiness' => $spec['readiness'],
+                'steps' => $spec['steps'],
+                'owner' => $spec['owner'],
+                'duration' => $spec['duration'],
+                'resources' => $spec['resources'],
+                'budget' => $spec['budget'],
+                'measurable_objectives' => $spec['measurable_objectives'],
+                'potential_benefits' => $spec['potential_benefits'],
+                'risks' => $spec['risk'],
+                'risk_mitigation' => $spec['risk_mitigation'],
+                'dependencies' => $spec['dependencies'],
+                'decision_rule' => $spec['decision_rule'],
+                'review_schedule' => $spec['review_schedule'],
+                'data_limitations' => $spec['data_limitations'],
             ];
         }
 
         $checks = [];
         $recordedDays = (int) ($quality['recorded_days'] ?? $quality['confirmed_days']);
         if ($missingDays > 0) {
-            if ($recordedDays > 0 && $quality['confirmed_days'] === 0) {
+            if ($recordedDays > 0 && (int) $quality['confirmed_days'] === 0) {
                 $checks[] = "Recorded sales exist on {$recordedDays} of {$quality['days']} days, but reporting completeness is unconfirmed ({$missingDays} unconfirmed days). Confirm completeness on the import or Sales Overview to unlock official growth and confirmed forecasts.";
             } else {
                 $checks[] = "{$missingDays} days in this reporting window have unconfirmed sales coverage (recorded: {$recordedDays} of {$quality['days']} days). Compare the full export with your register or order ledger and document any missing or zero-sale dates.";
@@ -62,11 +117,71 @@ final class WorkflowPlan
             }
         }
 
-        return [
+        $executiveSummary = $this->buildExecutiveSummary($workflow, $planning, $intel, $quality, $detailedRecommendations);
+        $marketingStrategies = $this->buildMarketingStrategies($planning, $intel, $quality, $recommendations);
+        $swot = $this->buildSwot($intel, $quality);
+        $riskRegister = $this->buildRiskRegister($intel, $quality);
+        $roadmap = $this->buildRoadmap($detailedRecommendations, $missingDays > 0, $missingCosts > 0);
+        $kpiFramework = $this->buildKpiFramework($planning, $intel, $quality, $detailedRecommendations);
+        $budgetPlanning = $this->buildBudgetPlanning($detailedRecommendations, $intel);
+        $decisionFramework = $this->buildDecisionFramework($intel, $quality);
+        $teamSummary = $this->buildTeamSummary($workflow, $intel, $quality, $detailedRecommendations);
+        $executiveConclusion = $this->buildExecutiveConclusion($planning, $intel, $quality, $detailedRecommendations);
+
+        $period = $intel['period'] ?? ['from' => null, 'to' => null, 'days' => (int) $quality['days'], 'is_undated' => $isUndated];
+        $cover = [
+            'report_title' => 'Comprehensive Business Performance Analysis & Strategic Growth Plan',
+            'report_reference' => sprintf('BM-%s-W%d-R%d', now()->format('Ymd'), $workflow->id, $workflow->data_revision),
+            'report_version' => self::CONSULTANCY_VERSION,
+            'prepared_by' => 'BIZMIND AI Workforce (Mira, Jon, Lina, Amara & Dev)',
+            'generated_at' => now()->toISOString(),
+            'business_name' => $planning['business_name'] ?? 'Business Workspace',
+            'industry' => $planning['business_type_label'] ?? ucfirst((string) ($planning['business_type'] ?? 'General')),
+            'industry_code' => $planning['business_type'] ?? 'retail',
+            'currency' => $planning['currency'] ?? $workflow->currency_code,
+            'timezone' => $planning['timezone'] ?? $workflow->business_timezone,
+            'sales_source' => $workflow->source_system ?? 'All committed sources',
+            'period_from' => $isUndated ? null : $period['from'],
+            'period_to' => $isUndated ? null : $period['to'],
+            'period_days' => $isUndated ? 0 : $period['days'],
+            'is_undated' => $isUndated,
+            'optional_reporting_period' => $period['optional_reporting_period'] ?? null,
+            'dataset_revision' => $workflow->data_revision,
+            'workflow_id' => $workflow->id,
+            'provider_mode' => $workflow->provider,
+            'completeness_status' => $isUndated ? 'undated' : ($quality['coverage_status'] ?? 'awaiting_confirmation'),
+        ];
+
+        $dataQuality = [
+            'dataset_type' => $quality['dataset_type'] ?? 'detailed',
+            'reporting_frequency' => $quality['reporting_frequency'] ?? ($isUndated ? 'undated' : 'daily'),
+            'is_undated' => $isUndated,
+            'recorded_days' => $isUndated ? 0 : $recordedDays,
+            'confirmed_days' => $isUndated ? 0 : (int) $quality['confirmed_days'],
+            'total_days' => $isUndated ? 0 : (int) $quality['days'],
+            'recorded_pct' => $isUndated ? 0.0 : (float) ($quality['recorded_pct'] ?? 0),
+            'confirmed_pct' => $isUndated ? 0.0 : (float) ($quality['confirmed_pct'] ?? 0),
+            'costed_lines' => (int) $quality['costed_lines'],
+            'sale_lines' => (int) $quality['sale_lines'],
+            'quality_score' => $evidence['input_file']['quality_score'] ?? null,
+            'quality_label' => $evidence['input_file']['quality_label'] ?? null,
+            'synthetic_transactions' => (bool) ($quality['synthetic_transactions'] ?? false),
+            'warnings' => $quality['warnings'] ?? [],
+            'capabilities' => $evidence['capabilities'] ?? [],
+            'recommendations' => array_values(array_filter([
+                $isUndated ? 'Upload dated weekly or monthly sales exports in future cycles to unlock period growth, weekday cadence, and statistical revenue forecasting.' : null,
+                $missingDays > 0 ? 'Confirm reporting completeness on Sales Overview or Import Detail to transition provisional metrics into official confirmed comparisons.' : null,
+                $missingCosts > 0 ? 'Add verified dated supplier unit costs per SKU to unlock complete gross profit and margin intelligence.' : null,
+                ! empty($quality['synthetic_transactions']) ? 'Export original POS receipt or invoice numbers in future CSVs to enable true basket size and co-purchase analysis.' : null,
+                'Log closures, promotions, and stockouts alongside sales exports so demand shifts can be distinguished from operational gaps.',
+            ])),
+        ];
+
+        $plan = [
             'summary' => match (true) {
                 $actions === [] => 'The review found no recommendations ready for publication.',
-                $needsChecks => 'Start with the data checks below. Use recorded sales to establish a baseline, then revisit pricing, promotions, or purchasing once the required evidence is available.',
-                default => 'Use the saved measurements as your baseline. Assign a lead for each action and review the results before expanding a change.',
+                $needsChecks => 'Start with the data checks below while running low-risk provisional baselines. Confirm completeness and dated costs before scaling pricing, promotion, or purchasing commitments.',
+                default => $executiveSummary['headline'],
             },
             'readiness' => [
                 'title' => $needsChecks ? 'Data checks come first' : 'Ready for a measured review',
@@ -75,100 +190,1393 @@ final class WorkflowPlan
             'actions' => $actions,
             'evidence' => $evidence,
             'review' => $workflow->disposition,
+            'consultancy' => [
+                'report_version' => self::CONSULTANCY_VERSION,
+                'cover' => $cover,
+                'executive_summary' => $executiveSummary,
+                'health_assessment' => $intel['health'] ?? [],
+                'data_quality' => $dataQuality,
+                'financial_analysis' => $this->buildFinancialNarrative($planning, $intel, $quality),
+                'sales_intelligence' => $this->buildSalesIntelligence($intel, $quality),
+                'product_intelligence' => $intel['products'] ?? ['supported' => false],
+                'marketing_strategies' => $marketingStrategies,
+                'swot' => $swot,
+                'forecast_outlook' => $intel['forecast_interpretation'] ?? ['ready' => false],
+                'scenarios' => $intel['scenarios'] ?? ['supported' => false],
+                'risk_register' => $riskRegister,
+                'recommendations' => $detailedRecommendations,
+                'roadmap_30_60_90' => $roadmap,
+                'kpi_framework' => $kpiFramework,
+                'budget_planning' => $budgetPlanning,
+                'decision_framework' => $decisionFramework,
+                'team_summary' => $teamSummary,
+                'executive_conclusion' => $executiveConclusion,
+            ],
+        ];
+
+        return $this->validator->validate($plan, $evidence);
+    }
+
+    /**
+     * @param  array<string, mixed>  $planning
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @param  list<array<string, mixed>>  $recommendations
+     * @return array<string, mixed>
+     */
+    private function buildExecutiveSummary(
+        AiWorkflow $workflow,
+        array $planning,
+        array $intel,
+        array $quality,
+        array $recommendations,
+    ): array {
+        $biz = $planning['business_name'] ?? 'This business';
+        $cur = $planning['currency'] ?? $workflow->currency_code;
+        $fin = $intel['financials'] ?? [];
+        $prod = $intel['products'] ?? [];
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $comps = $intel['comparisons'] ?? [];
+        $period = $intel['period'] ?? [];
+
+        $rev = $fin['net_revenue'] ?? null;
+        $gp = $fin['gross_profit'] ?? null;
+        $gm = $fin['gross_margin_pct'] ?? null;
+        $isUndated = ! empty($quality['undated_summary']);
+        $confirmed = ($quality['coverage_status'] ?? '') === 'confirmed';
+
+        $headline = match (true) {
+            $rev === null => "{$biz} has limited recorded sales data in this reporting window; prioritize establishing complete sales coverage first.",
+            $isUndated => sprintf(
+                '%s recorded %s %s in aggregated product net revenue across %d product(s)%s. Historical reporting dates were not included in this product summary.',
+                $biz,
+                $cur,
+                $this->fmt($rev),
+                (int) ($prod['total_products'] ?? 0),
+                $gp !== null && $gm !== null ? sprintf(', generating %s %s in gross profit (%s%% gross margin before operating expenses)', $cur, $this->fmt($gp), $gm) : '',
+            ),
+            default => sprintf(
+                '%s recorded %s %s in net revenue from %s to %s%s%s.',
+                $biz,
+                $cur,
+                $this->fmt($rev),
+                $period['from'] ?? 'start',
+                $period['to'] ?? 'end',
+                $gp !== null && $gm !== null ? sprintf(', generating %s %s in gross profit (%s%% gross margin before operating expenses)', $cur, $this->fmt($gp), $gm) : '',
+                $confirmed ? ' across confirmed complete coverage' : ' (provisional pending completeness confirmation)',
+            ),
+        };
+
+        $keyFindings = [];
+        if ($rev !== null) {
+            $keyFindings[] = [
+                'title' => 'Revenue & profitability baseline',
+                'detail' => $gp !== null
+                    ? sprintf('Net revenue reached %s %s with verified gross profit of %s %s (%s%% gross margin). Operating overhead is excluded from sales data, so gross profit does not represent net profit.', $cur, $this->fmt($rev), $cur, $this->fmt($gp), $gm)
+                    : sprintf('Net revenue reached %s %s across %d recorded lines, but unit costs are incomplete so gross profit and margin remain unavailable.', $cur, $this->fmt($rev), (int) ($fin['line_count'] ?? 0)),
+                'evidence_ids' => ['sales.revenue', 'sales.gross_profit'],
+            ];
+        }
+
+        foreach ($comps as $comp) {
+            if ($comp['growth_pct'] !== null) {
+                $sign = (float) $comp['growth_pct'] > 0 ? '+' : '';
+                $keyFindings[] = [
+                    'title' => 'Comparable sales momentum',
+                    'detail' => sprintf('%s showed %s%s%% (%s %s vs. %s %s; %s).', $comp['label'], $sign, $comp['growth_pct'], $cur, $this->fmt($comp['current_revenue']), $cur, $this->fmt($comp['previous_revenue']), $comp['status']),
+                    'evidence_ids' => $comp['key'] === 'full_window' ? ['sales.growth'] : ['sales.recent_growth'],
+                ];
+                break;
+            }
+        }
+
+        if (! empty($prod['supported']) && ! empty($prod['top_by_revenue'][0])) {
+            $leader = $prod['top_by_revenue'][0];
+            $opp = $prod['quadrants']['profit_opportunity'][0] ?? null;
+            $detail = sprintf(
+                'Leading item "%s" generated %s %s (%s%% of revenue)%s.',
+                $leader['name'],
+                $cur,
+                $this->fmt($leader['revenue']),
+                $leader['revenue_share_pct'] ?? 'n/a',
+                ! empty($prod['concentration']['top3_pct']) && ($prod['total_products'] ?? 0) >= 3
+                    ? sprintf(', while the top 3 products account for %s%% of sales', $prod['concentration']['top3_pct'])
+                    : '',
+            );
+            if ($opp !== null) {
+                $detail .= sprintf(' High-margin candidate "%s" (%s%% gross margin) is well positioned for a measured visibility experiment.', $opp['name'], $opp['gross_margin_pct']);
+            }
+            $keyFindings[] = [
+                'title' => 'Product mix & margin opportunity',
+                'detail' => $detail,
+                'evidence_ids' => ['product.leading_revenue', 'product.concentration_top3'],
+            ];
+        }
+
+        if (! empty($fc['ready'])) {
+            $keyFindings[] = [
+                'title' => 'Forward revenue outlook',
+                'detail' => $fc['plain_english'],
+                'evidence_ids' => ['forecast.next_week', 'forecast.holdout_mae'],
+            ];
+        }
+
+        if ($isUndated) {
+            $keyFindings[] = [
+                'title' => 'Chronological data boundary',
+                'detail' => 'This product summary contains aggregated product totals without historical sales dates. Establish a fresh dated sales baseline before evaluating promotional changes, and upload dated exports to unlock growth trends and forecasting.',
+                'evidence_ids' => ['sales.revenue', 'data.cost_coverage'],
+            ];
+        } elseif (! $confirmed || ((int) ($quality['sale_lines'] ?? 0) > (int) ($quality['costed_lines'] ?? 0))) {
+            $keyFindings[] = [
+                'title' => 'Data reliability priority',
+                'detail' => sprintf(
+                    'Recorded sales cover %d of %d days (%s%%), with %d days confirmed complete. Confirming reporting completeness unlocks official period growth and confirmed forecasts without re-uploading.',
+                    (int) ($quality['recorded_days'] ?? 0),
+                    (int) ($quality['days'] ?? 0),
+                    $quality['recorded_pct'] ?? 0,
+                    (int) ($quality['confirmed_days'] ?? 0),
+                ),
+                'evidence_ids' => ['data.coverage', 'data.recorded_coverage'],
+            ];
+        }
+
+        $priorityDecisions = array_map(
+            static fn (array $r) => [
+                'recommendation_id' => $r['id'],
+                'title' => $r['title'],
+                'readiness' => $r['readiness'],
+                'owner' => $r['owner'],
+                'duration' => $r['duration'],
+            ],
+            array_slice($recommendations, 0, 4),
+        );
+
+        $direction = $isUndated
+            ? 'Prioritize controlled, gross-profit-positive merchandising and bundle pilots on your highest-margin products while logging a fresh dated sales baseline before rolling out broader changes.'
+            : ($confirmed
+                ? 'Execute the prioritized revenue, product-profitability, and marketing pilots on a disciplined weekly review cadence while monitoring gross profit contribution rather than top-line sales alone.'
+                : 'Confirm reporting completeness immediately to unlock official growth metrics, while launching low-risk controlled visibility and cadence baselines that require minimal capital exposure.');
+
+        return [
+            'headline' => $headline,
+            'key_findings' => array_slice($keyFindings, 0, 5),
+            'priority_decisions' => $priorityDecisions,
+            'recommended_direction' => $direction,
         ];
     }
 
     /**
-     * @param  array{business_type?: string|null, leading_product?: array{name: string, sku: string|null}|null}  $planning
+     * @param  array<string, mixed>  $planning
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
      * @return array<string, mixed>
      */
-    private function action(string $id, array $planning, bool $coverageMissing, bool $costsMissing): array
+    private function buildFinancialNarrative(array $planning, array $intel, array $quality): array
     {
-        $industry = $planning['business_type'] ?? null;
-        $product = $planning['leading_product'] ?? null;
-        $productName = $product === null ? 'the leading product in Source analytics' : $product['name'];
-        if (! empty($product['sku'])) {
-            $productName .= ' ('.$product['sku'].')';
+        $fin = $intel['financials'] ?? [];
+        $cur = $planning['currency'] ?? 'PHP';
+        $metrics = [];
+
+        if (($fin['net_revenue'] ?? null) !== null) {
+            $metrics[] = [
+                'name' => 'Net revenue',
+                'value' => $cur.' '.$this->fmt($fin['net_revenue']),
+                'meaning' => 'Total recorded sales after line discounts (before deducting cost of goods sold or operating overhead).',
+                'implication' => ($fin['gross_sales'] ?? null) !== null && ($fin['discount_rate_pct'] ?? null) !== null
+                    ? sprintf('Gross sales before discounts totaled %s %s with an average discount rate of %s%%.', $cur, $this->fmt($fin['gross_sales']), $fin['discount_rate_pct'])
+                    : 'Establishes the top-line sales baseline for this reporting scope.',
+                'next_step' => 'Review net revenue alongside gross profit weekly so promotional discounts do not hide margin erosion.',
+            ];
         }
 
-        return match ($id) {
-            'track_sales' => [
-                'action' => 'Track the weekly revenue baseline',
-                'objective' => 'Create a repeatable weekly sales review',
-                'owner' => $industry === 'e-commerce' ? 'E-commerce operations lead' : 'Owner or operations manager',
-                'effort' => 'Low',
-                'timeline' => 'Set up this week and review each Monday',
-                'steps' => [
-                    'Use the same sales source and Monday-to-Sunday window. Log net revenue, transactions and average sale value from Source analytics.',
-                    'Mark any week with incomplete coverage. Record promotions, closures, unusual orders or stockouts in the same log.',
-                    'Compare the latest complete week with the preceding complete week. If revenue fell, check whether transaction volume, average sale value or both changed.',
-                ],
-                'kpi' => 'Complete weeks logged, weekly net revenue, transaction count and average sale value',
-                'decision' => 'Investigate a change when it persists across two comparable weeks. Resolve incomplete coverage before drawing a sales conclusion.',
-                'risk' => 'Changes in operating days, promotions and source exports can distort comparisons.',
-                'supporting' => ['sales.transactions', 'sales.average_order', 'data.coverage'],
+        if (($fin['gross_profit'] ?? null) !== null) {
+            $metrics[] = [
+                'name' => 'Gross profit & gross margin',
+                'value' => sprintf('%s %s (%s%%)', $cur, $this->fmt($fin['gross_profit']), $fin['gross_margin_pct'] ?? 'n/a'),
+                'meaning' => 'Net revenue minus verified cost of goods sold (COGS: '.$cur.' '.$this->fmt($fin['cogs']).'). Gross profit is NOT net profit because rent, payroll, utilities, and taxes are outside sales exports.',
+                'implication' => ((float) ($fin['gross_margin_pct'] ?? 0)) < 25.0
+                    ? 'A moderate gross margin leaves limited room for deep price cuts; focus promotions on higher-margin SKUs.'
+                    : 'Healthy gross margin provides room for disciplined, time-boxed visibility and bundle experiments.',
+                'next_step' => 'Track incremental gross profit dollars whenever testing discounts or promotions.',
+            ];
+        }
+
+        if (($fin['transactions'] ?? null) !== null) {
+            $isSyn = ! empty($fin['synthetic_transactions']);
+            $metrics[] = [
+                'name' => $isSyn ? 'Estimated sales lines (synthetic IDs)' : 'Sales transactions & average sale',
+                'value' => sprintf('%s (%s %s avg)', number_format((int) $fin['transactions']), $cur, $this->fmt($fin['average_transaction_value'])),
+                'meaning' => $isSyn
+                    ? 'Count of normalized sales rows with generated internal IDs — NOT verified unique customer checkouts.'
+                    : 'Count of distinct sales receipts and average net revenue per transaction.',
+                'implication' => $isSyn
+                    ? 'Export original receipt/invoice numbers in future uploads to unlock true average basket size.'
+                    : 'Separating transaction volume from average sale value reveals whether changes came from customer traffic or basket size.',
+                'next_step' => $isSyn ? 'Enable receipt ID columns in your POS export.' : 'Monitor transaction volume and average order value side by side each Monday.',
+            ];
+        }
+
+        if (($fin['volatility_cv_pct'] ?? null) !== null) {
+            $metrics[] = [
+                'name' => 'Revenue stability & peak/trough range',
+                'value' => sprintf('%s%% CV (%s)', $fin['volatility_cv_pct'], $fin['volatility_label']),
+                'meaning' => sprintf('Measures period-to-period variability. Strongest period: %s (%s %s); weakest period: %s (%s %s).', $fin['peak_period']['period'] ?? 'n/a', $cur, $this->fmt($fin['peak_period']['revenue'] ?? null), $fin['lowest_period']['period'] ?? 'n/a', $cur, $this->fmt($fin['lowest_period']['revenue'] ?? null)),
+                'implication' => 'Understanding why peak and trough periods diverged improves staffing, promotion timing, and cash buffer planning.',
+                'next_step' => 'Cross-check peak and trough periods against store closures, paydays, holidays, and past promotions.',
+            ];
+        }
+
+        return [
+            'metrics' => $fin,
+            'interpretations' => $metrics,
+            'terminology_safeguards' => [
+                'Gross profit reflects net revenue minus recorded unit product costs only; it is NOT net profit.',
+                'Sales revenue does not equal available cash or spending capacity after operating expenses.',
+                'Where original receipt IDs were absent, sales-line records are explicitly labeled as estimates rather than customer transaction counts.',
             ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @return array<string, mixed>
+     */
+    private function buildSalesIntelligence(array $intel, array $quality): array
+    {
+        $period = $intel['period'] ?? [];
+        $fin = $intel['financials'] ?? [];
+
+        return [
+            'comparisons' => $intel['comparisons'] ?? [],
+            'weekday_analysis' => $intel['weekday_analysis'] ?? ['supported' => false],
+            'monthly_series' => $fin['monthly_series'] ?? [],
+            'weekly_series' => $fin['weekly_series'] ?? [],
+            'peak_period' => $fin['peak_period'] ?? null,
+            'lowest_period' => $fin['lowest_period'] ?? null,
+            'volatility_cv_pct' => $fin['volatility_cv_pct'] ?? null,
+            'volatility_label' => $fin['volatility_label'] ?? 'Insufficient history',
+            'seasonality_note' => ! empty($quality['undated_summary'])
+                ? 'Historical reporting dates were not included in this product summary. Daily/monthly sales trends, period growth, weekday patterns, and seasonality are unavailable until chronological sales data is uploaded.'
+                : (! empty($period['seasonality_eligible'])
+                    ? 'Two or more annual cycles are present to compare recurring seasonal patterns.'
+                    : 'This dataset spans less than two full years ('.($period['days'] ?? 0).' days). Within-year highs and lows are visible, but repeatable annual seasonality cannot be confirmed without a second full year.'),
+        ];
+    }
+
+    /**
+     * Lina's industry-adapted, evidence-backed marketing campaigns (strictly internal V1 evidence — zero fabricated market data).
+     *
+     * @param  array<string, mixed>  $planning
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @param  list<string>  $recommendations
+     * @return list<array<string, mixed>>
+     */
+    private function buildMarketingStrategies(array $planning, array $intel, array $quality, array $recommendations): array
+    {
+        $industry = (string) ($planning['business_type'] ?? 'retail');
+        $cur = (string) ($planning['currency'] ?? 'PHP');
+        $prod = $intel['products'] ?? [];
+        $weekday = $intel['weekday_analysis'] ?? [];
+        $isSyn = ! empty($quality['synthetic_transactions']);
+        $campaigns = [];
+
+        $channelSet = match ($industry) {
+            'restaurant' => ['Menu highlight / table tent', 'Front-of-house verbal suggestion', 'Local social media post'],
+            'e-commerce' => ['Homepage/category featured slot', 'Product page cross-sell banner', 'Email or social storefront feature'],
+            default => ['Eye-level shelf / end-cap display', 'Checkout counter signage', 'Local community & social page showcase'],
+        };
+
+        // Campaign 1: High-margin product promotion (if profit opportunity items exist)
+        $profitOpps = $prod['quadrants']['profit_opportunity'] ?? [];
+        $stars = $prod['quadrants']['star'] ?? [];
+        $targetHighMargin = $profitOpps[0] ?? ($stars[0] ?? null);
+        if ($targetHighMargin !== null) {
+            $names = array_map(static fn (array $p) => $p['name'], array_slice($profitOpps !== [] ? $profitOpps : $stars, 0, 3));
+            $campaigns[] = [
+                'id' => 'promote_high_margin_products',
+                'name' => '14-Day High-Margin Spotlight Pilot',
+                'opportunity' => sprintf('"%s" achieves a %s%% gross margin (above catalog median %s%%), offering strong profit contribution per additional unit sold.', $targetHighMargin['name'], $targetHighMargin['gross_margin_pct'] ?? 'n/a', $prod['thresholds']['median_margin_pct'] ?? 'n/a'),
+                'evidence_ids' => ['product.profit_opportunity', 'sales.gross_margin'],
+                'objective' => 'Increase unit volume and gross profit dollars on high-margin items without broad store-wide discounting.',
+                'products' => $names,
+                'audience_hypothesis' => 'Existing walk-in or repeat buyers purchasing everyday core items (hypothesis — customer identity data is unavailable in V1 sales records).',
+                'channels' => $channelSet,
+                'steps' => [
+                    'Record the prior 14-day baseline units, net revenue, and gross profit for the selected items and one unpromoted control item.',
+                    'Feature '.implode(', ', $names).' prominently using '.strtolower($channelSet[0]).' with value-led messaging rather than deep price cuts.',
+                    'If testing a price offer, cap discounts well below half of the item gross margin so every incremental sale stays gross-profit positive.',
+                    'Compare 14-day test gross profit minus any promotional cost against the baseline and control item.',
+                ],
+                'resources' => 'Existing staff time (1–2 hours setup) and simple display/signage materials.',
+                'budget' => 'Low/zero-cash signage pilot or owner-approved micro-budget (evaluate break-even in Scenario Planner).',
+                'kpis' => ['Incremental units sold', 'Incremental gross profit', 'Discount cost vs. baseline'],
+                'proposed_target' => 'Owner-defined (e.g., positive net incremental gross profit after campaign expenses over 14 days).',
+                'duration' => '14 days (+ 7-day baseline & 7-day post-review)',
+                'risks' => 'Stockouts during promotion or cannibalizing similar full-price items.',
+                'mitigation' => 'Verify physical stock before launching and monitor category-wide gross profit alongside the featured SKU.',
+                'review_schedule' => 'Mid-point check on Day 7; full reconciliation on Day 15.',
+            ];
+        }
+
+        // Campaign 2: Weekday / Off-Peak Demand Campaign (when weekday analysis is supported)
+        if (! empty($weekday['supported']) && ! empty($weekday['weakest_day']) && ! empty($weekday['strongest_day'])) {
+            $weak = $weekday['weakest_day'];
+            $strong = $weekday['strongest_day'];
+            $campaigns[] = [
+                'id' => 'launch_period_demand_campaign',
+                'name' => $weak['weekday'].' Demand-Lifting Experiment',
+                'opportunity' => sprintf('%s averages %s %s vs. %s averaging %s %s (%s basis), highlighting an opportunity to lift slower-day utilization.', $weak['weekday'], $cur, $this->fmt($weak['average_revenue']), $strong['weekday'], $cur, $this->fmt($strong['average_revenue']), $weekday['basis']),
+                'evidence_ids' => ['sales.weekday_pattern', 'sales.revenue'],
+                'objective' => 'Test whether a targeted slow-day feature lifts '.$weak['weekday'].' revenue without shifting sales away from '.$strong['weekday'].'.',
+                'products' => array_map(static fn (array $p) => $p['name'], array_slice($prod['top_by_revenue'] ?? [], 0, 2)),
+                'audience_hypothesis' => 'Local regular shoppers who can be nudged to visit on '.$weak['weekday'].' (hypothesis — no customer tracking data).',
+                'channels' => [$channelSet[0], $channelSet[2]],
+                'steps' => [
+                    'Log the prior four '.$weak['weekday'].'s and '.$strong['weekday'].'s as the comparison baseline.',
+                    'Announce a simple '.$weak['weekday'].'-only featured offer on high-margin or staple items for four consecutive weeks.',
+                    'Track both '.$weak['weekday'].' lift and total weekly net revenue to confirm sales are incremental rather than shifted from other days.',
+                ],
+                'resources' => 'Owner or store lead scheduling + modest announcement graphics.',
+                'budget' => 'Owner-defined low-cost pilot; avoid margin-negative loss leaders.',
+                'kpis' => [$weak['weekday'].' net revenue vs. 4-week baseline', 'Total weekly revenue', 'Weekly gross margin %'],
+                'proposed_target' => 'Owner-defined measurable lift on '.$weak['weekday'].' without reducing weekly gross profit.',
+                'duration' => '4 consecutive weeks',
+                'risks' => 'Customers may simply delay purchases from other days into the promotional day.',
+                'mitigation' => 'Evaluate total 7-day weekly gross profit, not just the promoted day alone.',
+                'review_schedule' => 'Weekly every Monday across all 4 weeks.',
+            ];
+        }
+
+        // Campaign 3: Controlled Product Bundle Experiment (when >= 2 products exist)
+        if (($prod['total_products'] ?? 0) >= 2 && ! empty($prod['top_by_revenue'][0])) {
+            $anchor = $prod['top_by_revenue'][0]['name'];
+            $companion = ($prod['quadrants']['profit_opportunity'][0]['name'] ?? null)
+                ?? ($prod['top_by_profit'][1]['name'] ?? ($prod['top_by_revenue'][1]['name'] ?? null));
+            if ($companion !== null && $companion !== $anchor) {
+                $campaigns[] = [
+                    'id' => 'test_bundle_experiment',
+                    'name' => 'Controlled Anchor + Companion Bundle Pilot',
+                    'opportunity' => sprintf('Pairing demand leader "%s" with "%s" tests whether high-traffic items can introduce buyers to profitable companions.', $anchor, $companion).($isSyn ? ' Note: Because original receipt IDs were unavailable, this is a proposed experiment rather than a verified co-purchase pattern.' : ''),
+                    'evidence_ids' => ['product.leading_revenue', 'product.top_profit'],
+                    'objective' => 'Evaluate whether a convenient paired offer increases companion item sales and overall gross profit.',
+                    'products' => [$anchor, $companion],
+                    'audience_hypothesis' => 'Buyers already purchasing "'.$anchor.'" (experimental hypothesis; validate with live sales tracking).',
+                    'channels' => [$channelSet[0], $channelSet[1]],
+                    'steps' => [
+                        'Confirm both items are in stock and record two baseline weeks of standalone unit sales and margins.',
+                        'Display "'.$anchor.'" and "'.$companion.'" together with a clear, modest bundle value (keep combined gross margin positive).',
+                        'Track standalone vs. bundle unit volume and combined gross profit over 14 days.',
+                    ],
+                    'resources' => 'Merchandising placement and simple POS/staff bundle tracking.',
+                    'budget' => 'Minimal — funded only from capped margin share if offering a small bundle discount.',
+                    'kpis' => ['Companion item units sold', 'Combined bundle gross profit', 'Anchor item volume retention'],
+                    'proposed_target' => 'Owner-defined increase in companion units with positive incremental gross profit.',
+                    'duration' => '14-day controlled test',
+                    'risks' => 'Discounting the anchor item unnecessarily if buyers would have purchased both anyway.',
+                    'mitigation' => 'Apply any small bundle savings to the companion item only and measure combined gross profit.',
+                    'review_schedule' => 'End of Week 1 and End of Week 2.',
+                ];
+            }
+        }
+
+        // Fallback campaign for revenue-only summary datasets (no product breakdown)
+        if ($campaigns === []) {
+            $campaigns[] = [
+                'id' => 'measure_order_baseline',
+                'name' => 'Structured Baseline & Campaign Readiness Test',
+                'opportunity' => 'Aggregate revenue data provides overall sales trajectory, but product-level campaigns require SKU/item tracking.',
+                'evidence_ids' => ['sales.revenue', 'data.coverage'],
+                'objective' => 'Establish clean comparable sales baselines before running paid promotional campaigns.',
+                'products' => ['All catalog items (product breakdown unavailable in current dataset)'],
+                'audience_hypothesis' => 'General business customer base (no customer or product-level records uploaded).',
+                'channels' => [$channelSet[0], $channelSet[2]],
+                'steps' => [
+                    'Log two comparable complete periods with notes on promotions, closures, and special events.',
+                    'Export item-level sales in the next CSV upload so Lina can tailor SKU-specific high-margin campaigns.',
+                    'Run one small, time-boxed visibility promotion only after a reliable baseline is logged.',
+                ],
+                'resources' => 'Owner or operations lead tracking sheet.',
+                'budget' => 'Zero paid media required during baseline setup.',
+                'kpis' => ['Confirmed periods logged', 'Period net revenue variance'],
+                'proposed_target' => '100% confirmed period coverage and item-level export readiness.',
+                'duration' => '2–4 weeks',
+                'risks' => 'Running paid ads without item-level margin tracking risks unprofitable promotions.',
+                'mitigation' => 'Delay paid discount campaigns until item-level costs and baselines are recorded.',
+                'review_schedule' => 'End of each reporting period.',
+            ];
+        }
+
+        return $campaigns;
+    }
+
+    /**
+     * Evidence-based SWOT analysis — clearly tags Observed vs. Hypothetical threats and omits fabricated entries.
+     *
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @return array{strengths: list<array<string, mixed>>, weaknesses: list<array<string, mixed>>, opportunities: list<array<string, mixed>>, threats: list<array<string, mixed>>}
+     */
+    private function buildSwot(array $intel, array $quality): array
+    {
+        $fin = $intel['financials'] ?? [];
+        $prod = $intel['products'] ?? [];
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $comps = $intel['comparisons'] ?? [];
+        $weekday = $intel['weekday_analysis'] ?? [];
+
+        $strengths = [];
+        $weaknesses = [];
+        $opportunities = [];
+        $threats = [];
+
+        // Strengths
+        foreach ($comps as $comp) {
+            if ($comp['growth_pct'] !== null && (float) $comp['growth_pct'] >= 3.0) {
+                $strengths[] = [
+                    'point' => sprintf('Positive comparable momentum (+%s%% in %s)', $comp['growth_pct'], strtolower($comp['label'])),
+                    'basis' => $comp['status'] === 'confirmed' ? 'Observed (confirmed)' : 'Observed (provisional)',
+                    'evidence_ids' => ['sales.growth', 'sales.recent_growth'],
+                ];
+                break;
+            }
+        }
+        if (($fin['gross_margin_pct'] ?? null) !== null && (float) $fin['gross_margin_pct'] >= 20.0) {
+            $strengths[] = [
+                'point' => sprintf('Verified product gross margin of %s%% across %s%% costed sales lines', $fin['gross_margin_pct'], $fin['cost_coverage_pct']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['sales.gross_profit', 'data.cost_coverage'],
+            ];
+        }
+        if (! empty($prod['supported']) && ($prod['concentration']['top3_pct'] ?? 100) <= 45.0 && ($prod['total_products'] ?? 0) >= 5) {
+            $strengths[] = [
+                'point' => sprintf('Diversified product revenue across %d items (Top 3 products = %s%% of sales)', $prod['total_products'], $prod['concentration']['top3_pct']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['product.concentration_top3', 'product.leading_revenue'],
+            ];
+        } elseif (! empty($prod['top_by_revenue'][0])) {
+            $strengths[] = [
+                'point' => sprintf('Proven customer demand for anchor item "%s" (%s%% of net revenue)', $prod['top_by_revenue'][0]['name'], $prod['top_by_revenue'][0]['revenue_share_pct'] ?? 'n/a'),
+                'basis' => 'Observed',
+                'evidence_ids' => ['product.leading_revenue'],
+            ];
+        }
+        if (($fin['volatility_cv_pct'] ?? null) !== null && (float) $fin['volatility_cv_pct'] <= 20.0) {
+            $strengths[] = [
+                'point' => sprintf('Consistent periodic sales stability (CV %s%%)', $fin['volatility_cv_pct']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['sales.volatility'],
+            ];
+        }
+
+        // Weaknesses
+        if (! empty($quality['undated_summary'])) {
+            $weaknesses[] = [
+                'point' => 'Historical reporting dates are absent from this product summary (preventing period growth trends and statistical forecasting)',
+                'basis' => 'Observed',
+                'evidence_ids' => ['sales.revenue'],
+            ];
+        } elseif ((int) ($quality['confirmed_days'] ?? 0) < (int) ($quality['days'] ?? 0)) {
+            $weaknesses[] = [
+                'point' => sprintf('Reporting completeness unconfirmed on %d of %d days (keeping growth and forecasts provisional)', max(0, (int) $quality['days'] - (int) $quality['confirmed_days']), (int) $quality['days']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['data.coverage', 'data.recorded_coverage'],
+            ];
+        }
+        if ((int) ($quality['costed_lines'] ?? 0) < (int) ($quality['sale_lines'] ?? 0)) {
+            $weaknesses[] = [
+                'point' => sprintf('Missing unit costs on %d of %d sales lines prevents complete gross profit verification', (int) $quality['sale_lines'] - (int) $quality['costed_lines'], (int) $quality['sale_lines']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['data.cost_coverage'],
+            ];
+        }
+        if (! empty($prod['supported']) && ($prod['concentration']['top3_pct'] ?? 0) >= 50.0 && ($prod['total_products'] ?? 0) >= 3) {
+            $weaknesses[] = [
+                'point' => sprintf('Elevated revenue concentration: Top 3 products represent %s%% of net revenue', $prod['concentration']['top3_pct']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['product.concentration_top3'],
+            ];
+        }
+        if (($fin['gross_margin_pct'] ?? null) !== null && (float) $fin['gross_margin_pct'] < 20.0) {
+            $weaknesses[] = [
+                'point' => sprintf('Thin product gross margin (%s%%) leaves limited room for promotional discounting', $fin['gross_margin_pct']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['sales.gross_margin'],
+            ];
+        }
+        if (! empty($quality['synthetic_transactions'])) {
+            $weaknesses[] = [
+                'point' => 'Absent original receipt IDs restrict verified transaction-count and multi-item basket analysis',
+                'basis' => 'Observed',
+                'evidence_ids' => ['sales.transactions'],
+            ];
+        }
+        if (($fin['volatility_cv_pct'] ?? null) !== null && (float) $fin['volatility_cv_pct'] > 30.0) {
+            $weaknesses[] = [
+                'point' => sprintf('Elevated period-to-period revenue volatility (CV %s%%)', $fin['volatility_cv_pct']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['sales.volatility'],
+            ];
+        }
+
+        // Opportunities
+        if (! empty($prod['quadrants']['profit_opportunity'])) {
+            $topOpp = $prod['quadrants']['profit_opportunity'][0];
+            $opportunities[] = [
+                'point' => sprintf('Promote above-median margin candidates such as "%s" (%s%% gross margin) via low-cost visibility tests', $topOpp['name'], $topOpp['gross_margin_pct'] ?? 'n/a'),
+                'basis' => 'Internally supported',
+                'evidence_ids' => ['product.profit_opportunity', 'sales.gross_margin'],
+            ];
+        }
+        if (! empty($weekday['supported']) && ! empty($weekday['weakest_day'])) {
+            $opportunities[] = [
+                'point' => sprintf('Test targeted slow-day offers on %s to narrow the gap with peak %s demand', $weekday['weakest_day']['weekday'], $weekday['strongest_day']['weekday'] ?? 'peak'),
+                'basis' => 'Internally supported',
+                'evidence_ids' => ['sales.weekday_pattern'],
+            ];
+        }
+        if (($prod['total_products'] ?? 0) >= 2) {
+            $opportunities[] = [
+                'point' => 'Run controlled anchor + high-margin companion bundle experiments with tracked gross profit',
+                'basis' => 'Internally supported',
+                'evidence_ids' => ['product.leading_revenue', 'product.top_profit'],
+            ];
+        }
+        if ((int) ($quality['confirmed_days'] ?? 0) < (int) ($quality['days'] ?? 0) || ! empty($quality['synthetic_transactions'])) {
+            $opportunities[] = [
+                'point' => 'Upgrade reporting fidelity (confirm coverage and export original receipt IDs) to unlock confirmed forecasts and basket analytics',
+                'basis' => 'Internally supported',
+                'evidence_ids' => ['data.coverage'],
+            ];
+        }
+
+        // Threats (clearly tagged Observed vs. Hypothetical)
+        if (! empty($fc['ready']) && ($fc['mape'] !== null && (float) $fc['mape'] > 20.0)) {
+            $threats[] = [
+                'point' => sprintf('Forecast uncertainty (historical MAPE %s%%) could cause over-purchasing if point projections are treated as guaranteed demand', $fc['mape']),
+                'basis' => 'Observed',
+                'evidence_ids' => ['forecast.mape', 'forecast.holdout_mae'],
+            ];
+        }
+        if (! empty($prod['supported']) && ($prod['concentration']['top3_pct'] ?? 0) >= 45.0) {
+            $threats[] = [
+                'point' => 'Dependence on top-selling SKUs amplifies revenue impact if any key item experiences stockouts or supplier disruption',
+                'basis' => 'Observed concentration / hypothetical operational risk',
+                'evidence_ids' => ['product.concentration_top3'],
+            ];
+        }
+        $threats[] = [
+            'point' => 'Unmonitored promotional discounting or potential supplier cost increases could erode gross margin without raising total profit',
+            'basis' => 'Hypothetical operational risk (supplier pricing trends are not in V1 sales data)',
+            'evidence_ids' => ['sales.gross_profit', 'sales.discount_rate'],
+        ];
+        $threats[] = [
+            'point' => 'Unrecorded operating overhead (rent, payroll, utilities, taxes) could compress net profitability even when gross profit looks stable',
+            'basis' => 'Hypothetical financial boundary (operating expenses are outside V1 sales exports)',
+            'evidence_ids' => ['sales.revenue'],
+        ];
+
+        return [
+            'strengths' => $strengths,
+            'weaknesses' => $weaknesses,
+            'opportunities' => $opportunities,
+            'threats' => $threats,
+        ];
+    }
+
+    /**
+     * Structured qualitative Risk Register (zero invented numerical probabilities).
+     *
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @return list<array<string, mixed>>
+     */
+    private function buildRiskRegister(array $intel, array $quality): array
+    {
+        $fin = $intel['financials'] ?? [];
+        $prod = $intel['products'] ?? [];
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $risks = [];
+
+        if (! empty($quality['undated_summary'])) {
+            $risks[] = [
+                'title' => 'Absence of historical reporting dates',
+                'category' => 'Chronological visibility gap',
+                'basis' => 'Observed (undated product summary)',
+                'impact' => 'Without sales dates, demand trends, seasonal shifts, and statistical revenue forecasts cannot be verified before scaling inventory.',
+                'severity' => 'Medium',
+                'likelihood' => 'Current condition',
+                'mitigation' => 'Record a clean 2-week dated baseline before launching merchandising changes and upload dated POS/sales exports moving forward.',
+                'owner' => 'Owner or operations lead',
+                'review_frequency' => 'Upon next dated sales export',
+                'early_warning' => 'Running product promotions without recording pre-campaign dated baseline units and revenue.',
+            ];
+        } elseif ((int) ($quality['confirmed_days'] ?? 0) < (int) ($quality['days'] ?? 0)) {
+            $risks[] = [
+                'title' => 'Unconfirmed reporting completeness',
+                'category' => 'Reporting quality risk',
+                'basis' => 'Observed ('.($quality['confirmed_days'] ?? 0).' of '.($quality['days'] ?? 0).' days confirmed)',
+                'impact' => 'Period growth and revenue forecasts remain provisional; missing sales dates could distort comparisons.',
+                'severity' => 'Medium',
+                'likelihood' => 'Current condition',
+                'mitigation' => 'Confirm reporting completeness on Sales Overview or Import Detail after reconciling against the source register.',
+                'owner' => 'Owner or bookkeeper',
+                'review_frequency' => 'Upon every CSV upload',
+                'early_warning' => 'Unconfirmed coverage badge remaining active across consecutive reporting cycles.',
+            ];
+        }
+
+        if (! empty($fc['ready']) && $fc['mape'] !== null && (float) $fc['mape'] > 20.0) {
+            $risks[] = [
+                'title' => 'Elevated revenue forecast uncertainty',
+                'category' => 'Forecast uncertainty',
+                'basis' => 'Observed (historical holdout MAPE '.$fc['mape'].'%)',
+                'impact' => 'Actual revenue may deviate substantially from projections; aggressive inventory or fixed-cost commitments could strain cash.',
+                'severity' => (float) $fc['mape'] > 30.0 ? 'High' : 'Medium',
+                'likelihood' => 'Moderate to high',
+                'mitigation' => 'Use projections strictly as directional ranges, keep purchasing modular, and compare actuals vs. holdout MAE weekly.',
+                'owner' => 'Owner or finance lead',
+                'review_frequency' => 'Weekly / monthly at period close',
+                'early_warning' => 'Two consecutive periods falling outside the historical error range or exceeding holdout MAE.',
+            ];
+        }
+
+        if (! empty($prod['supported']) && ($prod['concentration']['top3_pct'] ?? 0) >= 45.0) {
+            $risks[] = [
+                'title' => 'Product revenue concentration exposure',
+                'category' => 'Product concentration risk',
+                'basis' => 'Observed (Top 3 products = '.$prod['concentration']['top3_pct'].'% of revenue)',
+                'impact' => 'Stockouts, supplier price hikes, or demand drops on top SKUs would disproportionately lower total revenue.',
+                'severity' => (float) $prod['concentration']['top3_pct'] >= 65.0 ? 'High' : 'Medium',
+                'likelihood' => 'Moderate',
+                'mitigation' => 'Monitor availability of top-performing SKUs closely while cultivating high-margin secondary items.',
+                'owner' => 'Owner or merchandising lead',
+                'review_frequency' => 'Bi-weekly',
+                'early_warning' => 'Top-3 SKU share climbing further or sudden unit drop on a leading product.',
+            ];
+        }
+
+        if (($fin['gross_margin_pct'] ?? null) !== null) {
+            $risks[] = [
+                'title' => 'Promotional margin erosion',
+                'category' => 'Gross profitability risk',
+                'basis' => 'Observed baseline gross margin '.$fin['gross_margin_pct'].'% / hypothetical campaign risk',
+                'impact' => 'Uncapped discounts can boost unit volume while lowering total gross profit dollars.',
+                'severity' => (float) $fin['gross_margin_pct'] < 22.0 ? 'High' : 'Medium',
+                'likelihood' => 'Moderate',
+                'mitigation' => 'Cap promotional discounts well below item gross margin and evaluate every campaign on incremental gross profit.',
+                'owner' => 'Owner or sales lead',
+                'review_frequency' => 'Per promotional campaign',
+                'early_warning' => 'Gross margin dropping > 1.5 percentage points during a promotion without offsetting gross profit gain.',
+            ];
+        }
+
+        if (($fin['volatility_cv_pct'] ?? null) !== null && (float) $fin['volatility_cv_pct'] > 25.0) {
+            $risks[] = [
+                'title' => 'Demand volatility across periods',
+                'category' => 'Demand volatility',
+                'basis' => 'Observed (CV '.$fin['volatility_cv_pct'].'%)',
+                'impact' => 'Uneven sales complicate staffing schedules and short-term cash planning.',
+                'severity' => 'Medium',
+                'likelihood' => 'Moderate',
+                'mitigation' => 'Maintain a weekly operating event log (holidays, closures, promotions) and test slow-period offers.',
+                'owner' => 'Owner or operations manager',
+                'review_frequency' => 'Monthly',
+                'early_warning' => 'Consecutive trough periods falling below the lowest historical monthly/weekly benchmark.',
+            ];
+        }
+
+        $risks[] = [
+            'title' => 'Unobserved operating expenses & inventory constraints',
+            'category' => 'Operational information gaps',
+            'basis' => 'Observed V1 data scope boundary',
+            'impact' => 'Sales records alone cannot confirm net profit after overhead or verify physical inventory availability before promotions.',
+            'severity' => 'Medium',
+            'likelihood' => 'Ongoing until additional data integrated',
+            'mitigation' => 'Pair BIZMIND gross profit insights with your accounting expense ledger and physical stock check before major commitments.',
+            'owner' => 'Owner or bookkeeper',
+            'review_frequency' => 'Monthly financial close',
+            'early_warning' => 'Growing sales revenue accompanied by tightening bank balance or recurring item stockouts.',
+        ];
+
+        return $risks;
+    }
+
+    /**
+     * Build a structured 30-60-90 Day Implementation Roadmap directly linked to approved recommendations.
+     *
+     * @param  list<array<string, mixed>>  $recommendations
+     * @return list<array<string, mixed>>
+     */
+    private function buildRoadmap(array $recommendations, bool $coverageMissing, bool $costsMissing): array
+    {
+        $p30 = [];
+        $p60 = [];
+        $p90 = [];
+
+        foreach ($recommendations as $rec) {
+            $id = $rec['id'];
+            if (in_array($id, ['review_cost_coverage', 'track_sales', 'measure_order_baseline'], true)) {
+                $p30[] = [
+                    'title' => $rec['title'],
+                    'recommendation_id' => $id,
+                    'objective' => $rec['objective'],
+                    'tasks' => array_slice($rec['steps'], 0, 3),
+                    'owner' => $rec['owner'],
+                    'start' => 'Week 1',
+                    'target' => 'Day 14–30',
+                    'dependencies' => $rec['dependencies'],
+                    'resources' => $rec['resources'],
+                    'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
+                    'success_criteria' => 'Verified baseline logged and reporting completeness/costs reconciled.',
+                    'review_method' => $rec['review_schedule'],
+                ];
+            } elseif (in_array($id, ['test_product_visibility', 'compare_product_visibility', 'promote_high_margin_products', 'launch_period_demand_campaign', 'test_bundle_experiment', 'stabilize_sales_cadence'], true)) {
+                $p60[] = [
+                    'title' => $rec['title'],
+                    'recommendation_id' => $id,
+                    'objective' => $rec['objective'],
+                    'tasks' => array_slice($rec['steps'], 0, 3),
+                    'owner' => $rec['owner'],
+                    'start' => $coverageMissing && ! in_array($id, ['stabilize_sales_cadence'], true) ? 'Day 15–31 (after quick baseline)' : 'Day 15–31',
+                    'target' => 'Day 45–60',
+                    'dependencies' => $rec['dependencies'],
+                    'resources' => $rec['resources'],
+                    'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
+                    'success_criteria' => 'Controlled pilot completed with positive incremental gross profit vs. baseline.',
+                    'review_method' => $rec['review_schedule'],
+                ];
+            } else {
+                $p90[] = [
+                    'title' => $rec['title'],
+                    'recommendation_id' => $id,
+                    'objective' => $rec['objective'],
+                    'tasks' => array_slice($rec['steps'], 0, 3),
+                    'owner' => $rec['owner'],
+                    'start' => 'Day 61',
+                    'target' => 'Day 90',
+                    'dependencies' => $rec['dependencies'],
+                    'resources' => $rec['resources'],
+                    'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
+                    'success_criteria' => 'Validated strategies selectively scaled; underperforming tactics retired and forecast recalibrated.',
+                    'review_method' => $rec['review_schedule'],
+                ];
+            }
+        }
+
+        // Ensure Days 61-90 always closes the strategic planning loop when recommendations exist
+        if ($recommendations !== [] && $p90 === []) {
+            $p90[] = [
+                'title' => 'Quarterly strategic review & selective scaling',
+                'recommendation_id' => $recommendations[0]['id'],
+                'objective' => 'Evaluate 60-day pilot outcomes, stop ineffective offers, and regenerate the BIZMIND strategic plan on updated confirmed data.',
+                'tasks' => [
+                    'Reconcile all pilot gross profit outcomes against baseline and control items.',
+                    'Upload the newest confirmed sales export and re-run BIZMIND AI Workforce analysis.',
+                    'Expand only initiatives that repeatedly delivered positive gross profit contribution.',
+                ],
+                'owner' => 'Business owner',
+                'start' => 'Day 61',
+                'target' => 'Day 90',
+                'dependencies' => 'Completed 30-day baselines and 60-day pilot evaluations.',
+                'resources' => '2-hour quarterly owner review session.',
+                'kpi_ref' => 'Cumulative net revenue, gross profit, and confirmed coverage %',
+                'success_criteria' => 'Documented keep/stop decisions and next-quarter growth plan published.',
+                'review_method' => 'Day 90 executive review.',
+            ];
+        }
+
+        return array_values(array_filter([
+            $p30 !== [] ? ['phase' => 'First 30 Days', 'theme' => 'Establish Baselines & Confirm Data', 'actions' => $p30] : null,
+            $p60 !== [] ? ['phase' => 'Days 31–60', 'theme' => 'Run Controlled Pilots & Optimize Margin', 'actions' => $p60] : null,
+            $p90 !== [] ? ['phase' => 'Days 61–90', 'theme' => 'Evaluate, Recalibrate & Selectively Scale', 'actions' => $p90] : null,
+        ]));
+    }
+
+    /**
+     * Centralized KPI Monitoring Framework — strictly separates Measured Baseline from Proposed/Owner-Defined Target.
+     *
+     * @param  array<string, mixed>  $planning
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @param  list<array<string, mixed>>  $recommendations
+     * @return list<array<string, mixed>>
+     */
+    private function buildKpiFramework(array $planning, array $intel, array $quality, array $recommendations): array
+    {
+        $fin = $intel['financials'] ?? [];
+        $prod = $intel['products'] ?? [];
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $period = $intel['period'] ?? [];
+        $cur = $planning['currency'] ?? 'PHP';
+        $isUndated = ! empty($quality['undated_summary']);
+        $range = $isUndated ? 'Aggregated product summary (undated)' : (($period['from'] ?? '').' to '.($period['to'] ?? ''));
+        $firstRec = $recommendations[0]['id'] ?? 'foundation';
+
+        $kpis = [
+            [
+                'name' => $isUndated ? 'Aggregated product net revenue' : 'Net revenue (periodic)',
+                'definition' => 'Total recorded sales revenue after line discounts.',
+                'baseline' => ($isUndated ? ($fin['net_revenue'] ?? null) : ($fin['monthly_avg_revenue'] ?? $fin['net_revenue'])) !== null
+                    ? $cur.' '.$this->fmt($isUndated ? $fin['net_revenue'] : ($fin['monthly_avg_revenue'] ?? $fin['net_revenue'])).(! $isUndated && ($fin['monthly_avg_revenue'] ?? null) !== null ? ' / month avg' : ' (aggregate total)')
+                    : 'Unavailable',
+                'baseline_period' => $range,
+                'proposed_target' => $isUndated ? 'Establish a dated 2–4 week baseline first, then set owner-defined growth targets' : 'Owner-defined (benchmark against baseline + Scenario Planner)',
+                'formula' => 'Sum(net_revenue)',
+                'unit' => $cur,
+                'frequency' => 'Weekly & Monthly',
+                'owner' => 'Owner or operations manager',
+                'review_date' => 'Every Monday / Month-end',
+                'recommendation_id' => in_array('track_sales', array_column($recommendations, 'id'), true) ? 'track_sales' : $firstRec,
+                'required_data' => 'Dated sales CSV with complete reporting periods',
+                'limitations' => $isUndated ? 'Undated aggregate total cannot be converted into a monthly or annual run rate.' : 'Does not subtract product costs or operating expenses.',
+            ],
+            ...($isUndated ? [] : [[
+                'name' => 'Confirmed reporting coverage',
+                'definition' => 'Percentage of calendar days in the reporting window with owner-confirmed complete coverage.',
+                'baseline' => sprintf('%s%% (%d/%d days confirmed; %s%% recorded)', $quality['confirmed_pct'] ?? 0, (int) ($quality['confirmed_days'] ?? 0), (int) ($quality['days'] ?? 0), $quality['recorded_pct'] ?? 0),
+                'baseline_period' => $range,
+                'proposed_target' => '100% confirmed coverage per reporting cycle',
+                'formula' => '(Confirmed calendar days ÷ Total days in period) × 100',
+                'unit' => '%',
+                'frequency' => 'Per CSV upload',
+                'owner' => 'Owner or bookkeeper',
+                'review_date' => 'Within 2 business days of export',
+                'recommendation_id' => in_array('review_cost_coverage', array_column($recommendations, 'id'), true) ? 'review_cost_coverage' : $firstRec,
+                'required_data' => 'Completeness confirmation & documented zero-sales closures',
+                'limitations' => 'Requires owner verification against source POS/accounting ledger.',
+            ]]),
+        ];
+
+        if (($fin['gross_margin_pct'] ?? null) !== null) {
+            $kpis[] = [
+                'name' => 'Gross profit & gross margin',
+                'definition' => 'Net revenue minus verified product cost of goods sold, expressed in currency and % of net revenue.',
+                'baseline' => sprintf('%s %s (%s%%)', $cur, $this->fmt($fin['gross_profit']), $fin['gross_margin_pct']),
+                'baseline_period' => $range,
+                'proposed_target' => 'Maintain or expand gross margin % while growing gross profit dollars (owner-defined threshold)',
+                'formula' => '((Net revenue − COGS) ÷ Net revenue) × 100',
+                'unit' => $cur.' / %',
+                'frequency' => 'Monthly & per campaign',
+                'owner' => 'Owner or bookkeeper',
+                'review_date' => 'Month-end close',
+                'recommendation_id' => in_array('track_gross_profit', array_column($recommendations, 'id'), true) ? 'track_gross_profit' : $firstRec,
+                'required_data' => 'Dated supplier unit costs on 100% of sold lines',
+                'limitations' => 'Excludes operating overhead (rent, wages, utilities, taxes).',
+            ];
+        }
+
+        if (! empty($prod['supported']) && ($prod['concentration']['top3_pct'] ?? null) !== null) {
+            $kpis[] = [
+                'name' => 'Top-3 product revenue concentration',
+                'definition' => 'Share of total net revenue generated by the three highest-selling items.',
+                'baseline' => $prod['concentration']['top3_pct'].'% across '.$prod['total_products'].' products',
+                'baseline_period' => $range,
+                'proposed_target' => 'Monitor stability; avoid rising concentration above owner risk tolerance',
+                'formula' => '(Top 3 products net revenue ÷ Total net revenue) × 100',
+                'unit' => '%',
+                'frequency' => 'Monthly',
+                'owner' => 'Store or merchandising lead',
+                'review_date' => 'Month-end product review',
+                'recommendation_id' => in_array('diversify_product_mix', array_column($recommendations, 'id'), true) ? 'diversify_product_mix' : $firstRec,
+                'required_data' => 'Item-level sales records',
+                'limitations' => 'Stockouts on secondary items can temporarily inflate concentration.',
+            ];
+        }
+
+        if (! empty($fc['ready'])) {
+            $kpis[] = [
+                'name' => 'Forecast variance vs. holdout MAE',
+                'definition' => 'Absolute difference between actual closed-period revenue and the saved statistical projection.',
+                'baseline' => sprintf('Holdout MAE %s %s%s', $cur, $this->fmt($fc['mae']), $fc['mape'] !== null ? ' (MAPE '.$fc['mape'].'%)' : ''),
+                'baseline_period' => 'Holdout through '.($fc['cutoff'] ?? ''),
+                'proposed_target' => 'Keep rolling 4-period average error at or below historical holdout MAE',
+                'formula' => 'Mean(|Actual revenue − Projected revenue|)',
+                'unit' => $cur,
+                'frequency' => ($fc['granularity'] ?? 'week') === 'month' ? 'Monthly' : 'Weekly',
+                'owner' => 'Owner or finance lead',
+                'review_date' => 'Close of each projected period',
+                'recommendation_id' => in_array('track_forecast', array_column($recommendations, 'id'), true) ? 'track_forecast' : $firstRec,
+                'required_data' => 'Closed-period confirmed revenue compared against pinned forecast',
+                'limitations' => 'Unplanned closures or major promotions naturally widen forecast variance.',
+            ];
+        }
+
+        return $kpis;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $recommendations
+     * @param  array<string, mixed>  $intel
+     * @return array<string, mixed>
+     */
+    private function buildBudgetPlanning(array $recommendations, array $intel): array
+    {
+        $fin = $intel['financials'] ?? [];
+        $items = [];
+        foreach (array_slice($recommendations, 0, 6) as $rec) {
+            $items[] = [
+                'initiative' => $rec['title'],
+                'recommendation_id' => $rec['id'],
+                'employee_involvement' => $rec['owner'],
+                'resources' => $rec['resources'],
+                'budget_guidance' => $rec['budget'],
+                'approval_requirement' => str_contains(strtolower($rec['budget']), 'zero') || str_contains(strtolower($rec['budget']), 'minimal')
+                    ? 'Routine operational approval (no external spend)'
+                    : 'Owner budget sign-off required before external spend',
+                'dependencies' => $rec['dependencies'],
+            ];
+        }
+
+        return [
+            'disclaimer' => 'BIZMIND never invents implementation budgets and never treats gross sales revenue as available cash. All campaign budgets must be approved by the owner against actual bank liquidity and operating expenses.',
+            'gross_margin_pct' => $fin['gross_margin_pct'] ?? null,
+            'break_even_formula' => ($fin['gross_margin_pct'] ?? null) !== null && (float) $fin['gross_margin_pct'] > 0
+                ? sprintf('At your observed %s%% gross margin, every 1.00 of promotional spend requires approximately %.2f in incremental net revenue to break even on gross profit (Budget ÷ Gross Margin). Use the interactive Break-Even Calculator in Section 11.', $fin['gross_margin_pct'], 100 / (float) $fin['gross_margin_pct'])
+                : 'Supply unit costs to enable contribution-margin break-even calculations.',
+            'initiatives' => $items,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @return list<array{trigger: string, action: string, basis: string}>
+     */
+    private function buildDecisionFramework(array $intel, array $quality): array
+    {
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $fin = $intel['financials'] ?? [];
+
+        return array_values(array_filter([
+            [
+                'trigger' => 'A promotional pilot generates positive incremental gross profit above campaign cost across its full test window',
+                'action' => 'Repeat once on a second comparable period to verify repeatability before scaling.',
+                'basis' => 'Proposed operating rule',
+            ],
+            [
+                'trigger' => 'Discounts reduce gross margin % without producing enough extra volume to grow total gross profit dollars',
+                'action' => 'Pause the discount immediately and pivot to non-discount visibility or bundle positioning.',
+                'basis' => ($fin['gross_margin_pct'] ?? null) !== null ? 'Grounded in observed '.$fin['gross_margin_pct'].'% gross margin' : 'Proposed operating rule',
+            ],
+            [
+                'trigger' => 'Comparable revenue declines across two consecutive complete reporting periods',
+                'action' => 'Audit operating days, top-SKU stock availability, and unit volume vs. average price before cutting prices.',
+                'basis' => 'Proposed operating rule',
+            ],
+            ! empty($fc['ready']) ? [
+                'trigger' => 'Actual closed-period revenue misses the saved forecast by more than historical holdout MAE for two consecutive periods',
+                'action' => 'Re-verify reporting completeness, note structural changes, and regenerate the forecast before making purchasing commitments.',
+                'basis' => 'Grounded in holdout MAE '.($fc['mae'] ?? 'benchmark'),
+            ] : null,
+            ! empty($quality['undated_summary']) ? [
+                'trigger' => 'An uploaded report is an undated product summary without historical dates',
+                'action' => 'Establish a fresh measurable 2-week dated baseline before evaluating merchandising or pricing experiments.',
+                'basis' => 'Chronological governance guardrail',
+            ] : (((int) ($quality['confirmed_days'] ?? 0) < (int) ($quality['days'] ?? 0)) ? [
+                'trigger' => 'Reporting completeness is still unconfirmed for the current dataset',
+                'action' => 'Restrict actions to low-risk operational baselines and controlled experiments; confirm completeness before committing major capital.',
+                'basis' => 'Data governance guardrail',
+            ] : null),
+        ]));
+    }
+
+    /**
+     * Structured AI Team Intelligence Summary (Mira, Jon, Lina, Amara, Dev — zero raw system prompts or hidden CoT).
+     *
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @param  list<array<string, mixed>>  $recommendations
+     * @return list<array<string, mixed>>
+     */
+    private function buildTeamSummary(AiWorkflow $workflow, array $intel, array $quality, array $recommendations): array
+    {
+        $fin = $intel['financials'] ?? [];
+        $prod = $intel['products'] ?? [];
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $disp = $workflow->disposition ?? ['accepted' => [], 'rejected' => [], 'unresolved_roles' => []];
+
+        return [
+            [
+                'code' => 'A01',
+                'name' => 'Mira',
+                'role' => 'Data Intelligence Specialist',
+                'responsibilities' => 'CSV normalization, coverage validation, capability matrix verification, and deterministic evidence preparation.',
+                'key_findings' => ! empty($quality['undated_summary'])
+                    ? sprintf(
+                        'Validated %d aggregated product summary row(s) (%s%% product cost coverage) without fabricating reporting dates or synthetic transactions.',
+                        (int) ($quality['sale_lines'] ?? 0),
+                        $fin['cost_coverage_pct'] ?? 0,
+                    )
+                    : sprintf(
+                        'Validated %d sales lines (%s%% unit cost coverage) with %d/%d recorded days and %d/%d confirmed days (%s dataset, %s cadence).',
+                        (int) ($quality['sale_lines'] ?? 0),
+                        $fin['cost_coverage_pct'] ?? 0,
+                        (int) ($quality['recorded_days'] ?? 0),
+                        (int) ($quality['days'] ?? 0),
+                        (int) ($quality['confirmed_days'] ?? 0),
+                        (int) ($quality['days'] ?? 0),
+                        $quality['dataset_type'] ?? 'detailed',
+                        $quality['reporting_frequency'] ?? 'daily',
+                    ),
+                'limitations' => ! empty($quality['warnings']) ? implode(' ', $quality['warnings']) : 'Operating expenses, inventory, and customer identities remain outside V1 CSV data.',
+            ],
+            [
+                'code' => 'A02',
+                'name' => 'Jon',
+                'role' => 'Sales Intelligence Specialist',
+                'responsibilities' => 'Financial performance analysis, multi-period growth comparison, product profitability, concentration, and forecast interpretation.',
+                'key_findings' => sprintf(
+                    'Evaluated net revenue (%s), gross profitability (%s), %d catalog items%s, and %s.',
+                    $fin['net_revenue'] !== null ? $workflow->currency_code.' '.$this->fmt($fin['net_revenue']) : 'unavailable',
+                    $fin['gross_margin_pct'] !== null ? $fin['gross_margin_pct'].'% margin' : 'unverified costs',
+                    (int) ($prod['total_products'] ?? 0),
+                    ($prod['concentration']['top3_pct'] ?? null) !== null ? ' (Top 3 share '.$prod['concentration']['top3_pct'].'%)' : '',
+                    ! empty($fc['ready']) ? $fc['model'].' projection ('.$fc['basis'].' basis)' : 'insufficient forecast history',
+                ),
+                'limitations' => 'Gross profit excludes overhead; annual YoY growth requires a prior year of sales data.',
+            ],
+            [
+                'code' => 'A03',
+                'name' => 'Lina',
+                'role' => 'Marketing Intelligence Specialist',
+                'responsibilities' => 'Demand-pattern interpretation, high-margin spotlight pilots, cadence offers, and controlled bundle experiments.',
+                'key_findings' => ! empty($prod['supported'])
+                    ? 'Designed evidence-backed merchandising, high-margin product spotlight, and controlled companion-bundle pilots tailored to observed demand.'
+                    : 'Recommended disciplined baseline logging prior to paid campaigns because product-level breakdown is absent.',
+                'limitations' => 'Customer audiences are explicitly framed as hypotheses; online trend & competitor intelligence belong to V2.',
+            ],
+            [
+                'code' => 'A04',
+                'name' => 'Amara',
+                'role' => 'Strategic Intelligence Specialist',
+                'responsibilities' => 'Cross-agent consistency review, feasibility screening, risk register evaluation, and readiness gating.',
+                'key_findings' => sprintf(
+                    'Reviewed specialist findings across %d revision round(s): %d accepted, %d rejected/refined; enforced coverage and margin guardrails.',
+                    (int) $workflow->review_round,
+                    count($disp['accepted'] ?? []),
+                    count($disp['rejected'] ?? []),
+                ),
+                'limitations' => ! empty($disp['unresolved_roles']) ? 'Unresolved findings excluded for: '.implode(', ', $disp['unresolved_roles']) : 'All accepted recommendations passed deterministic evidence verification.',
+            ],
+            [
+                'code' => 'A05',
+                'name' => 'Dev',
+                'role' => 'Executive Intelligence Specialist',
+                'responsibilities' => 'Executive synthesis, strategic prioritization, 30-60-90 day roadmap alignment, and decision framework assembly.',
+                'key_findings' => sprintf(
+                    'Integrated %d prioritized strategic recommendations into a sequenced 30-60-90 day action plan, KPI framework, and management decision playbook.',
+                    count($recommendations),
+                ),
+                'limitations' => 'Advisory plan grounded strictly in internal sales data; owner approval required for budgets and operational changes.',
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $planning
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @param  list<array<string, mixed>>  $recommendations
+     * @return array<string, mixed>
+     */
+    private function buildExecutiveConclusion(array $planning, array $intel, array $quality, array $recommendations): array
+    {
+        $confirmed = ($quality['coverage_status'] ?? '') === 'confirmed';
+        $isUndated = ! empty($quality['undated_summary']);
+        $fc = $intel['forecast_interpretation'] ?? [];
+        $nextActions = [];
+        if ($isUndated) {
+            $nextActions[] = 'Establish a fresh measurable 2-week dated sales baseline before rolling out merchandising or pricing experiments, and export dated sales records in future uploads.';
+        } elseif (! $confirmed) {
+            $nextActions[] = 'Confirm reporting completeness on Sales Overview or Import Detail (takes 10 seconds, zero re-upload) to lock official growth and forecasts.';
+        }
+        foreach (array_slice($recommendations, 0, 3) as $rec) {
+            if ($rec['id'] === 'review_cost_coverage' && ! $confirmed) {
+                continue;
+            }
+            $nextActions[] = $rec['title'].' — '.$rec['objective'].'.';
+        }
+        if ($nextActions === []) {
+            $nextActions[] = 'Upload a complete item-level sales CSV with unit costs and re-run analysis to unlock product and profitability actions.';
+        }
+
+        return [
+            'overall_direction' => sprintf(
+                'Focus %s on disciplined, gross-profit-positive execution: protect core revenue drivers, test high-margin product visibility in controlled 14-day pilots, and maintain complete weekly data coverage.',
+                $planning['business_name'] ?? 'the business',
+            ),
+            'what_to_do_next' => array_slice($nextActions, 0, 4),
+            'medium_term_objectives' => 'Over the next 60–90 days, convert validated 14-day pilots into repeatable merchandising routines, track forecast variance weekly against historical MAE, and capture verified receipt IDs and supplier costs on every export.',
+            'key_risks_to_monitor' => ! empty($fc['ready']) && $fc['mape'] !== null
+                ? sprintf('Monitor forecast variance (historical MAPE %s%%), promotional margin erosion, and top-SKU stock availability.', $fc['mape'])
+                : 'Monitor reporting completeness, promotional margin protection, and operating overhead outside sales exports.',
+            'next_review_period' => 'Schedule your next formal review in 30 days (or immediately after confirming reporting completeness and uploading next month\'s sales export).',
+            'additional_data_needed' => [
+                'Confirmed complete date coverage and documented zero-sales closures',
+                'Original POS receipt/invoice identifiers (if synthetic IDs were generated)',
+                'Dated unit cost records on 100% of SKUs',
+                'Monthly operating expenses and physical stock checks (maintained alongside BIZMIND)',
+            ],
+        ];
+    }
+
+    /**
+     * Build rich, industry-adaptive, evidence-grounded specification for every supported strategic recommendation ID.
+     *
+     * @param  array<string, mixed>  $planning
+     * @param  array<string, mixed>  $intel
+     * @param  array<string, mixed>  $quality
+     * @return array<string, mixed>
+     */
+    private function recommendationSpec(
+        string $id,
+        array $planning,
+        array $intel,
+        array $quality,
+        bool $coverageMissing,
+        bool $costsMissing,
+    ): array {
+        $industry = (string) ($planning['business_type'] ?? 'retail');
+        $cur = (string) ($planning['currency'] ?? 'PHP');
+        $prod = $intel['products'] ?? [];
+        $fin = $intel['financials'] ?? [];
+        $weekday = $intel['weekday_analysis'] ?? [];
+        $fc = $intel['forecast_interpretation'] ?? [];
+
+        $leadProd = $planning['leading_product'] ?? null;
+        $leadName = $leadProd === null ? 'the leading product in Source analytics' : $leadProd['name'];
+        if (! empty($leadProd['sku'])) {
+            $leadName .= ' ('.$leadProd['sku'].')';
+        }
+        $oppProd = $prod['quadrants']['profit_opportunity'][0] ?? ($prod['quadrants']['star'][0] ?? null);
+        $oppName = $oppProd !== null ? $oppProd['name'].(! empty($oppProd['sku']) ? ' ('.$oppProd['sku'].')' : '') : $leadName;
+        $topProfit = $prod['top_by_profit'][0] ?? null;
+        $topProfitName = $topProfit !== null ? $topProfit['name'] : $leadName;
+
+        return match ($id) {
             'review_cost_coverage' => [
-                'action' => $coverageMissing || $costsMissing ? 'Reconcile sales dates and unit costs' : 'Maintain sales and cost coverage',
+                'title' => $coverageMissing || $costsMissing ? 'Reconcile sales dates and unit costs' : 'Maintain sales and cost coverage',
+                'category' => 'Data quality',
+                'opportunity' => $coverageMissing
+                    ? 'Recorded sales are present, but reporting completeness is unconfirmed for '.max(0, (int) $quality['days'] - (int) $quality['confirmed_days']).' day(s).'
+                    : 'Keep verified reporting coverage and dated unit costs current across every upload.',
+                'why_it_matters' => 'Confirmed coverage upgrades provisional growth and forecasts into official management benchmarks without re-uploading.',
                 'objective' => 'Give the owner a trustworthy basis for comparing sales and margin',
                 'owner' => 'Owner or bookkeeper',
                 'effort' => 'Low',
-                'timeline' => 'Start in the next two business days and review before the next sales meeting',
+                'readiness' => 'Ready to implement',
+                'force_priority' => $coverageMissing || $costsMissing ? 'High' : 'Medium',
+                'duration' => 'Start in the next two business days and review before the next sales meeting',
+                'resources' => 'Source POS/accounting export summary and supplier costing sheet.',
+                'budget' => 'Zero external spend (internal verification only).',
                 'steps' => [
                     'Open the source import and compare its first and last dates with the original register or order export. Record any missing dates and identify genuine zero-sale days.',
                     'Reconcile transaction counts and net revenue against the source export for the same period. Confirm a period only when it includes its complete sales history.',
                     'For products missing unit costs, collect the dated supplier invoice or costing sheet. Match the SKU, unit of measure and sale period before using those costs.',
                     'Review the next validated import in Headquarters and record which dates and costs are still outstanding.',
                 ],
-                'kpi' => 'Confirmed sales days, reconciliation discrepancies and sales lines with verified unit costs',
-                'decision' => 'Use period comparisons after reconciliation. Use gross margin for pricing decisions only when the period and relevant unit costs are complete.',
+                'measurable_objectives' => ['100% confirmed date coverage for the active reporting period', '100% unit-cost coverage across sold SKUs'],
+                'kpi_summary' => 'Confirmed sales days, reconciliation discrepancies and sales lines with verified unit costs',
+                'potential_benefits' => 'Unlocks official confirmed revenue growth, confirmed statistical forecasts, and reliable gross profit tracking.',
                 'risk' => 'Backfilling missing dates or costs with guesses can overstate margin or hide missing sales.',
-                'supporting' => ['data.coverage', 'sales.transactions'],
+                'risk_mitigation' => 'Mark genuine closures as confirmed zero-sales dates and leave unknown costs unpopulated until verified invoices are available.',
+                'dependencies' => 'Access to original POS or bookkeeping totals.',
+                'decision_rule' => 'Use period comparisons after reconciliation. Use gross margin for pricing decisions only when the period and relevant unit costs are complete.',
+                'review_schedule' => 'Upon every CSV upload and before monthly financial close.',
+                'data_limitations' => 'Requires owner verification against source ledger.',
+                'supporting' => ['data.coverage', 'data.recorded_coverage', 'sales.transactions'],
             ],
-            'track_forecast' => [
-                'action' => 'Review actual revenue against the forecast',
-                'objective' => 'Decide where the forecast is dependable enough for planning',
-                'owner' => 'Owner or finance lead',
+            'track_sales' => [
+                'title' => 'Track the weekly revenue baseline',
+                'category' => 'Sales operations',
+                'opportunity' => 'Consistent weekly tracking distinguishes genuine demand shifts from closures, promotions, or incomplete exports.',
+                'why_it_matters' => 'Turns static historical CSVs into an early-warning operating cadence for the business owner.',
+                'objective' => 'Create a repeatable weekly sales review',
+                'owner' => $industry === 'e-commerce' ? 'E-commerce operations lead' : 'Owner or operations manager',
                 'effort' => 'Low',
-                'timeline' => 'Review after each of the next four completed forecast weeks',
+                'readiness' => 'Ready to implement',
+                'duration' => 'Set up this week and review each Monday',
+                'resources' => '15-minute weekly Monday review using BIZMIND Sales Overview.',
+                'budget' => 'Zero external spend.',
                 'steps' => [
-                    'Save the forecast before the week starts. Record its cutoff, source and projected net revenue for the same Monday-to-Sunday week.',
-                    'After the week closes, record confirmed net revenue and calculate the absolute difference from the saved forecast.',
-                    'Note any stockouts, closures, promotions or exceptional orders and compare the four-week average error with the saved holdout MAE.',
+                    'Use the same sales source and Monday-to-Sunday window. Log net revenue, transactions and average sale value from Source analytics.',
+                    'Mark any week with incomplete coverage. Record promotions, closures, unusual orders or stockouts in the same log.',
+                    'Compare the latest complete week with the preceding complete week. If revenue fell, check whether transaction volume, average sale value or both changed.',
                 ],
-                'kpi' => 'Weekly absolute error, forecast bias and four-week average absolute error',
-                'decision' => 'If errors stay above the historical benchmark or keep leaning in one direction, review source coverage and changed conditions before relying on the forecast.',
-                'risk' => 'An accurate historical comparison does not guarantee future results.',
-                'supporting' => ['forecast.holdout_mae', 'data.coverage'],
+                'measurable_objectives' => ['4 consecutive Monday-to-Sunday reviews logged without missed weeks'],
+                'kpi_summary' => 'Complete weeks logged, weekly net revenue, transaction count and average sale value',
+                'potential_benefits' => 'Faster detection of revenue dips and cleaner attribution of marketing experiments.',
+                'risk' => 'Changes in operating days, promotions and source exports can distort comparisons.',
+                'risk_mitigation' => 'Log closures and special events alongside each week\'s export.',
+                'dependencies' => 'Weekly CSV upload cadence.',
+                'decision_rule' => 'Investigate a change when it persists across two comparable weeks. Resolve incomplete coverage before drawing a sales conclusion.',
+                'review_schedule' => 'Every Monday morning.',
+                'data_limitations' => ! empty($quality['synthetic_transactions']) ? 'Transaction counts reflect line-level estimates until original receipt IDs are exported.' : 'Reflects recorded sales sources only.',
+                'supporting' => ['sales.transactions', 'sales.average_order', 'data.coverage'],
             ],
             'track_gross_profit' => [
-                'action' => 'Review gross profit alongside revenue',
+                'title' => 'Review gross profit alongside revenue',
+                'category' => 'Gross profitability',
+                'opportunity' => sprintf('Observed gross margin is %s%% (%s %s gross profit before overhead) — protecting margin dollars is vital as sales grow.', $fin['gross_margin_pct'] ?? 'n/a', $cur, $this->fmt($fin['gross_profit'] ?? null)),
+                'why_it_matters' => 'Higher top-line sales can still yield less gross profit if volume shifts toward low-margin items or deep discounts.',
                 'objective' => 'Spot periods where higher sales may be yielding less gross profit',
                 'owner' => $industry === 'restaurant' ? 'Owner or kitchen cost lead' : 'Owner or bookkeeper',
                 'effort' => 'Moderate',
-                'timeline' => 'Review the first two comparable complete periods',
+                'readiness' => $costsMissing ? 'Requires additional information' : ($coverageMissing ? 'Pilot or controlled experiment' : 'Ready to implement'),
+                'duration' => 'Review the first two comparable complete periods',
+                'resources' => 'Dated supplier cost sheets and BIZMIND gross margin breakdown.',
+                'budget' => 'Zero external spend.',
                 'steps' => [
                     'Reconcile unit costs against dated invoices or costing records. Use the same currency and unit of measure.',
                     'Compare net revenue, gross profit and gross margin for the same products across complete periods. Separate price, cost and product-mix changes.',
                     'Investigate the largest verified cost or mix difference before changing pricing or purchasing.',
                 ],
-                'kpi' => 'Gross profit and gross margin by comparable period with complete cost data',
-                'decision' => 'Investigate a margin decline supported by complete data. Resolve cost or coverage gaps before recommending a price change.',
+                'measurable_objectives' => ['Track monthly gross profit dollars and gross margin % against '.$fin['gross_margin_pct'].'% baseline'],
+                'kpi_summary' => 'Gross profit and gross margin by comparable period with complete cost data',
+                'potential_benefits' => 'Prevents margin leakage from creeping supplier costs or unprofitable discounting.',
                 'risk' => 'A shift toward lower-margin products can look like a cost increase.',
-                'supporting' => ['sales.revenue', 'data.cost_coverage', 'data.coverage'],
+                'risk_mitigation' => 'Review category and product-level margins separately before adjusting prices.',
+                'dependencies' => 'Verified unit cost records on all sold items.',
+                'decision_rule' => 'Investigate a margin decline supported by complete data. Resolve cost or coverage gaps before recommending a price change.',
+                'review_schedule' => 'Monthly financial close.',
+                'data_limitations' => 'Gross profit excludes operating expenses (rent, payroll, utilities, taxes).',
+                'supporting' => ['sales.revenue', 'sales.gross_margin', 'data.cost_coverage', 'data.coverage'],
+            ],
+            'track_forecast' => [
+                'title' => 'Review actual revenue against the forecast',
+                'category' => 'Financial monitoring',
+                'opportunity' => ! empty($fc['ready'])
+                    ? sprintf('Active %s projection (%s basis) provides a measurable benchmark (%s %s over next %d %s).', $fc['model'], $fc['basis'], $cur, $this->fmt($fc['horizon_total']), (int) ($fc['horizon_count'] ?? 4), $fc['horizon_unit'] ?? 'weeks')
+                    : 'Build disciplined forecast-vs-actual variance tracking.',
+                'why_it_matters' => 'Measuring rolling forecast error tells you how tightly you can plan staffing and purchasing without overcommitting.',
+                'objective' => 'Decide where the forecast is dependable enough for planning',
+                'owner' => 'Owner or finance lead',
+                'effort' => 'Low',
+                'readiness' => $coverageMissing ? 'Requires confirmation' : 'Ready to implement',
+                'duration' => 'Review after each of the next four completed forecast periods',
+                'resources' => 'Saved BIZMIND forecast snapshot and closed-period sales total.',
+                'budget' => 'Zero external spend.',
+                'steps' => [
+                    'Save the forecast before the period starts. Record its cutoff, source and projected net revenue for the matching calendar period.',
+                    'After the period closes, record confirmed net revenue and calculate the absolute difference from the saved forecast.',
+                    'Note any stockouts, closures, promotions or exceptional orders and compare the rolling average error with the saved holdout MAE.',
+                ],
+                'measurable_objectives' => ['Log actual vs. forecast variance across 4 consecutive closed periods'],
+                'kpi_summary' => 'Period absolute error, forecast bias and rolling average error vs. holdout MAE',
+                'potential_benefits' => 'Prevents over-purchasing during high-uncertainty periods and validates when statistical projections can guide ordering.',
+                'risk' => 'An accurate historical comparison does not guarantee future results.',
+                'risk_mitigation' => 'Treat projections as directional bands rather than fixed sales commitments.',
+                'dependencies' => 'Closed-period sales uploads matching the forecast cutoff.',
+                'decision_rule' => 'If errors stay above the historical benchmark or keep leaning in one direction, review source coverage and changed conditions before relying on the forecast.',
+                'review_schedule' => 'At the close of every projected week or month.',
+                'data_limitations' => $fc['basis'] === 'recorded' ? 'Currently on recorded-sales basis; confirm coverage for an official forecast.' : 'Statistical extrapolation only.',
+                'supporting' => ['forecast.holdout_mae', 'forecast.mape', 'data.coverage'],
+            ],
+            'diversify_product_mix' => [
+                'title' => 'Reduce reliance on top-concentrated products',
+                'category' => 'Business risk reduction',
+                'opportunity' => sprintf('Top 3 products contribute %s%% of total net revenue across %d active products.', $prod['concentration']['top3_pct'] ?? 'n/a', (int) ($prod['total_products'] ?? 0)),
+                'why_it_matters' => 'Heavy dependence on a few items exposes revenue if any leading item runs out of stock or experiences supplier cost spikes.',
+                'objective' => 'Broaden revenue contribution across promising secondary items while protecting leading SKUs',
+                'owner' => $industry === 'restaurant' ? 'Owner or menu lead' : 'Store or merchandising lead',
+                'effort' => 'Moderate',
+                'readiness' => 'Pilot or controlled experiment',
+                'duration' => '30–60 days across two review cycles',
+                'resources' => 'Merchandising/menu placement and bi-weekly product share review.',
+                'budget' => 'Minimal — focus on placement and staff recommendations before paid media.',
+                'steps' => [
+                    'Verify continuous availability and supplier backup for your top 3 revenue-generating items.',
+                    'Select 2–3 profitable mid-tier items (such as '.$oppName.') and elevate their placement beside high-traffic items.',
+                    'Review Top-3 revenue share and secondary product gross profit after 30 and 60 days.',
+                ],
+                'measurable_objectives' => ['Maintain leading SKU revenue while increasing secondary high-margin item contribution'],
+                'kpi_summary' => 'Top-3 revenue concentration %, secondary product revenue, and category gross profit',
+                'potential_benefits' => 'More resilient revenue base and lower vulnerability to single-SKU disruptions.',
+                'risk' => 'Removing prime space from top sellers could reduce overall traffic if done abruptly.',
+                'risk_mitigation' => 'Keep top sellers accessible and test secondary placements incrementally.',
+                'dependencies' => 'Physical stock check on secondary items before promotion.',
+                'decision_rule' => 'Keep secondary placements that lift combined category gross profit; restore original layout if total category revenue slips.',
+                'review_schedule' => 'Every 30 days.',
+                'data_limitations' => 'Physical inventory levels and supplier lead times are not in V1 sales data.',
+                'supporting' => ['product.concentration_top3', 'product.leading_revenue', 'product.profit_opportunity'],
+            ],
+            'optimize_product_margins' => [
+                'title' => 'Expand high-margin profit-opportunity products',
+                'category' => 'Product performance',
+                'opportunity' => sprintf('"%s" achieves a %s%% gross margin (above catalog median %s%%) with room to grow unit sales.', $oppName, $oppProd['gross_margin_pct'] ?? 'n/a', $prod['thresholds']['median_margin_pct'] ?? 'n/a'),
+                'why_it_matters' => 'Shifting even a small share of sales toward above-median margin items lifts gross profit faster than chasing low-margin volume.',
+                'objective' => 'Lift gross profit contribution by systematically growing verified high-margin items',
+                'owner' => $industry === 'restaurant' ? 'Menu or front-of-house lead' : 'Owner or merchandising lead',
+                'effort' => 'Moderate',
+                'readiness' => $costsMissing ? 'Requires additional information' : 'Pilot or controlled experiment',
+                'duration' => '30-day structured merchandising & mix pilot',
+                'resources' => 'Existing display space, staff briefing, and BIZMIND product margin tracking.',
+                'budget' => 'Low-cost display refresh; no deep discounting required.',
+                'steps' => [
+                    'Confirm current supplier unit cost and physical stock availability for '.$oppName.' and 1–2 other Profit Opportunity items.',
+                    'Improve visibility (eye-level placement, menu highlight, or homepage feature) without cutting price below target margin.',
+                    'Review unit volume, revenue share, and total category gross profit at Day 15 and Day 30.',
+                ],
+                'measurable_objectives' => ['Grow unit volume and gross profit dollars on selected Profit Opportunity items over 30 days'],
+                'kpi_summary' => 'Featured SKU units sold, gross profit dollars, and overall gross margin %',
+                'potential_benefits' => 'Higher gross profit dollars per customer visit without increasing fixed overhead.',
+                'risk' => 'Low baseline sales could reflect limited customer awareness or past stockouts.',
+                'risk_mitigation' => 'Test on a modest stock batch first and measure demand response over 14–30 days.',
+                'dependencies' => 'Verified unit costs and physical stock verification.',
+                'decision_rule' => 'Scale shelf/menu priority when featured items generate repeatable incremental gross profit across two periods.',
+                'review_schedule' => 'Day 15 and Day 30.',
+                'data_limitations' => 'Low historical sales do not prove low demand if stockouts or late launches occurred.',
+                'supporting' => ['product.profit_opportunity', 'sales.gross_profit', 'sales.gross_margin'],
+            ],
+            'stabilize_sales_cadence' => [
+                'title' => 'Diagnose and smooth revenue volatility across periods',
+                'category' => 'Revenue growth',
+                'opportunity' => sprintf('Period-to-period revenue volatility is %s%% CV (%s), spanning from %s %s (%s) to %s %s (%s).', $fin['volatility_cv_pct'] ?? 'n/a', $fin['volatility_label'] ?? 'varied', $cur, $this->fmt($fin['lowest_period']['revenue'] ?? null), $fin['lowest_period']['period'] ?? 'low', $cur, $this->fmt($fin['peak_period']['revenue'] ?? null), $fin['peak_period']['period'] ?? 'peak'),
+                'why_it_matters' => 'Identifying what drove trough periods lets you stabilize cash inflows and narrow forecast uncertainty.',
+                'objective' => 'Identify operational vs. demand causes of slow periods and test targeted smoothing actions',
+                'owner' => 'Owner or operations manager',
+                'effort' => 'Low',
+                'readiness' => 'Ready to implement',
+                'duration' => '30 days diagnostic + 30 days targeted pilot',
+                'resources' => 'Calendar of closures, paydays, weather/local events, and prior promotions.',
+                'budget' => 'Zero external spend for diagnostic phase.',
+                'steps' => [
+                    'Annotate your strongest period ('.($fin['peak_period']['period'] ?? 'peak').') and weakest period ('.($fin['lowest_period']['period'] ?? 'trough').') with closures, stockouts, or past promotions.',
+                    'Separate preventable operational drops (stockouts, unannounced closures) from natural demand dips.',
+                    'Schedule one low-cost promotional highlight during the next historically softer window and measure lift against baseline.',
+                ],
+                'measurable_objectives' => ['Document root causes of top 3 trough periods and narrow trough-to-average gap'],
+                'kpi_summary' => 'Period revenue CV %, trough period revenue vs. rolling average, and documented operating days',
+                'potential_benefits' => 'Steadier cash generation, better staffing fit, and lower forecast error.',
+                'risk' => 'Over-reacting to a one-off holiday or closure with unnecessary price cuts.',
+                'risk_mitigation' => 'Verify operating days and completeness before attributing a dip to weak demand.',
+                'dependencies' => 'Operating calendar notes alongside CSV exports.',
+                'decision_rule' => 'Apply demand-smoothing campaigns only to recurring slow periods verified to have normal operating hours.',
+                'review_schedule' => 'Monthly review.',
+                'data_limitations' => 'One year of data shows within-year variation but does not confirm multi-year seasonality.',
+                'supporting' => ['sales.volatility', 'sales.revenue', 'data.coverage'],
             ],
             'test_product_visibility', 'compare_product_visibility' => [
-                'action' => 'Run a measured product visibility experiment',
-                'objective' => 'Test whether a small change in visibility improves sales of '.$productName,
+                'title' => 'Run a measured product visibility experiment',
+                'category' => 'Marketing',
+                'opportunity' => 'Test structured placement lift on leading revenue generator '.$leadName.' using a matched comparison item.',
+                'why_it_matters' => 'Controlled A/B-style merchandising tests isolate real demand lift from weekly traffic noise.',
+                'objective' => 'Test whether a small change in visibility improves sales of '.$leadName,
                 'owner' => match ($industry) {
                     'restaurant' => 'Menu or front-of-house lead',
                     'e-commerce' => 'Storefront merchandiser',
                     default => 'Store or merchandising lead',
                 },
                 'effort' => 'Moderate',
-                'timeline' => 'Record a baseline week, run one comparable test week and review the following week',
+                'readiness' => $costsMissing ? 'Requires additional information' : 'Pilot or controlled experiment',
+                'duration' => 'Record a baseline week, run one comparable test week and review the following week',
+                'resources' => 'Existing store display, menu layout, or storefront slot + weekly tracking.',
+                'budget' => 'Minimal — placement change only (no mandatory discount).',
                 'steps' => [
-                    'For '.$productName.', record units, revenue and stock availability on comparable weekdays. Choose one similar item to leave unchanged as a comparison.',
+                    'For '.$leadName.', record units, revenue and stock availability on comparable weekdays. Choose one similar item to leave unchanged as a comparison.',
                     match ($industry) {
                         'restaurant' => 'Move the item to a more visible menu position for the test. Keep the price, portion and serving schedule consistent.',
                         'e-commerce' => 'Change one category or product listing position for the test. Keep the price, discounts and marketing spend consistent.',
@@ -176,28 +1584,143 @@ final class WorkflowPlan
                     },
                     'Compare units and revenue against the baseline and the comparison item. Record stockouts, traffic changes and any difference in gross profit where costs are available.',
                 ],
-                'kpi' => 'Units, net revenue, stockout days and gross profit for the same item and matched comparison periods',
-                'decision' => 'Repeat the test before rolling out. Expand only if an improvement repeats in comparable periods and verified gross profit holds up.',
+                'measurable_objectives' => ['Measure percentage change in units and gross profit of '.$leadName.' relative to the unchanged control item'],
+                'kpi_summary' => 'Units, net revenue, stockout days and gross profit for the same item and matched comparison periods',
+                'potential_benefits' => 'Repeatable, zero-discount merchandising lift validated by internal sales evidence.',
                 'risk' => 'Stockouts, different customer traffic and other changes can explain an apparent improvement.',
+                'risk_mitigation' => 'Hold prices constant during the test week and benchmark against an unchanged control SKU.',
+                'dependencies' => 'Adequate physical stock on both test and control items.',
+                'decision_rule' => 'Repeat the test before rolling out. Expand only if an improvement repeats in comparable periods and verified gross profit holds up.',
+                'review_schedule' => 'End of Test Week and End of Repeat Confirmation Week.',
+                'data_limitations' => 'Requires matched control tracking because external foot traffic is not recorded in CSVs.',
                 'supporting' => ['product.leading_units', 'data.coverage', 'data.cost_coverage'],
             ],
+            'promote_high_margin_products' => [
+                'title' => 'Launch a 14-day high-margin product spotlight campaign',
+                'category' => 'Marketing',
+                'opportunity' => sprintf('Promote high-margin item %s (%s%% gross margin) with capped offers to maximize incremental gross profit.', $oppName, $oppProd['gross_margin_pct'] ?? 'n/a'),
+                'why_it_matters' => 'Promoting above-median margin items returns significantly more gross profit per sale than promoting thin-margin staples.',
+                'objective' => 'Drive incremental unit sales and gross profit on verified high-margin products',
+                'owner' => $industry === 'e-commerce' ? 'Storefront marketing lead' : 'Store or marketing lead',
+                'effort' => 'Moderate',
+                'readiness' => 'Pilot or controlled experiment',
+                'duration' => '14-day campaign (+ 7-day baseline)',
+                'resources' => 'Display signage, staff suggestion script, or social/storefront feature.',
+                'budget' => 'Owner-defined low-cost pilot; verify break-even in Scenario Planner before paid spend.',
+                'steps' => [
+                    'Establish a clean 14-day baseline for '.$oppName.' (units, revenue, and gross profit) plus one control item.',
+                    'Launch a 14-day spotlight highlighting product value; if discounting, cap the discount strictly so net margin stays strong.',
+                    'Compare incremental gross profit minus promotional cost against baseline on Day 7 and Day 15.',
+                ],
+                'measurable_objectives' => ['Positive net incremental gross profit after all promotional costs over 14 days'],
+                'kpi_summary' => 'Incremental units, incremental gross profit, campaign ROI vs. break-even threshold',
+                'potential_benefits' => 'Directly grows gross profit dollars while keeping marketing risk strictly capped.',
+                'risk' => 'Deep discounts or stockouts could neutralize campaign gains.',
+                'risk_mitigation' => 'Check physical stock pre-launch and enforce a strict discount cap.',
+                'dependencies' => 'Verified unit costs and stock readiness.',
+                'decision_rule' => 'Continue or rotate to similar high-margin SKUs only if incremental gross profit exceeds campaign expenses.',
+                'review_schedule' => 'Day 7 mid-check and Day 15 final review.',
+                'data_limitations' => 'Target audience is a hypothesis until customer-level data is available.',
+                'supporting' => ['product.profit_opportunity', 'sales.gross_margin', 'data.cost_coverage'],
+            ],
+            'launch_period_demand_campaign' => [
+                'title' => 'Run a targeted slow-day demand campaign',
+                'category' => 'Marketing',
+                'opportunity' => ! empty($weekday['weakest_day'])
+                    ? sprintf('%s is the softest recorded day (%s %s avg vs. %s %s %s avg).', $weekday['weakest_day']['weekday'], $cur, $this->fmt($weekday['weakest_day']['average_revenue']), $weekday['strongest_day']['weekday'] ?? 'peak', $cur, $this->fmt($weekday['strongest_day']['average_revenue'] ?? null))
+                    : 'Address recurring weekday/weekend demand gaps.',
+                'why_it_matters' => 'Lifting slower-day revenue improves fixed-cost absorption (rent and staff hours already paid for).',
+                'objective' => 'Test whether a focused slow-day feature increases weekly net revenue and gross profit',
+                'owner' => 'Owner or store lead',
+                'effort' => 'Low',
+                'readiness' => 'Pilot or controlled experiment',
+                'duration' => '4 consecutive weeks',
+                'resources' => 'In-store/social notice and weekly sales tracking.',
+                'budget' => 'Low-cost organic announcement; no mandatory paid ads.',
+                'steps' => [
+                    'Record the prior 4 weeks of daily revenue for your weakest and strongest weekdays.',
+                    'Run a consistent '.($weekday['weakest_day']['weekday'] ?? 'mid-week').'-only spotlight on high-margin items for 4 weeks.',
+                    'Measure both target-day lift AND total 7-day weekly gross profit to ensure demand is genuinely incremental.',
+                ],
+                'measurable_objectives' => ['Measurable lift on slow-day average revenue without lowering total weekly gross profit'],
+                'kpi_summary' => 'Slow-day average revenue, total weekly net revenue, and weekly gross margin %',
+                'potential_benefits' => 'Smooths weekly cash inflows and improves staff utilization on slower days.',
+                'risk' => 'Existing buyers might shift purchases from regular days to the promotional day.',
+                'risk_mitigation' => 'Evaluate total weekly gross profit rather than the single promoted day.',
+                'dependencies' => 'Consistent operating hours on the targeted weekday.',
+                'decision_rule' => 'Keep the slow-day feature only if total 7-day weekly gross profit improves across at least 3 of 4 weeks.',
+                'review_schedule' => 'Every Monday for 4 weeks.',
+                'data_limitations' => ($weekday['basis'] ?? 'recorded') === 'recorded' ? 'Weekday averages are provisional until completeness is confirmed.' : 'Based on confirmed calendar days.',
+                'supporting' => ['sales.weekday_pattern', 'sales.revenue'],
+            ],
+            'test_bundle_experiment' => [
+                'title' => 'Pilot an anchor + companion product bundle',
+                'category' => 'Marketing',
+                'opportunity' => 'Test pairing top revenue/profit driver '.$topProfitName.' with a complementary item to grow order value.'.(! empty($quality['synthetic_transactions']) ? ' Framed as a controlled experiment because receipt-level basket grouping is unavailable.' : ''),
+                'why_it_matters' => 'Targeted bundles introduce existing buyers to high-margin companion items without lowering standalone prices.',
+                'objective' => 'Test whether a curated product pairing raises companion volume and combined gross profit',
+                'owner' => $industry === 'restaurant' ? 'Front-of-house or menu lead' : 'Store or merchandising lead',
+                'effort' => 'Low',
+                'readiness' => 'Pilot or controlled experiment',
+                'duration' => '14-day controlled pilot',
+                'resources' => 'Adjacent display placement and simple staff/POS bundle tracking.',
+                'budget' => 'Minimal — any small bundle incentive must remain fully gross-profit positive.',
+                'steps' => [
+                    'Log 14 days of standalone baseline sales for both the anchor item and companion item.',
+                    'Place both items together with clear value-led signage (avoid heavy discounting on the anchor item).',
+                    'Track combined gross profit and companion unit sales over 14 days before deciding whether to keep the pairing.',
+                ],
+                'measurable_objectives' => ['Increase companion item unit volume while growing combined gross profit over 14 days'],
+                'kpi_summary' => 'Bundle redemptions, companion SKU units, and combined gross profit dollars',
+                'potential_benefits' => 'Higher revenue and gross profit per buyer visit.',
+                'risk' => 'Giving away margin on items customers already bought together.',
+                'risk_mitigation' => 'Keep bundle savings modest and apply only to the higher-margin companion item.',
+                'dependencies' => 'Physical stock availability on both items.',
+                'decision_rule' => 'Keep the pairing only when combined gross profit exceeds the 14-day standalone baseline.',
+                'review_schedule' => 'Day 7 and Day 15.',
+                'data_limitations' => ! empty($quality['synthetic_transactions']) ? 'Receipt IDs were synthetic; co-purchase affinity is not pre-verified.' : 'Validate repeatability across a second 14-day cycle.',
+                'supporting' => ['product.top_profit', 'product.leading_revenue'],
+            ],
             'measure_order_baseline' => [
-                'action' => 'Record a baseline before changing promotions',
+                'title' => 'Record a baseline before changing promotions',
+                'category' => 'Sales operations',
+                'opportunity' => 'Establish clean comparable period baselines while preparing item-level exports for future SKU marketing.',
+                'why_it_matters' => 'Without a fair baseline, it is impossible to tell whether a promotion increased profit or merely discounted existing demand.',
                 'objective' => 'Set up a fair comparison for a later promotion test',
                 'owner' => 'Owner or sales lead',
                 'effort' => 'Low',
-                'timeline' => 'Record two comparable complete weeks before testing a change',
+                'readiness' => 'Ready to implement',
+                'duration' => 'Record two comparable complete periods before testing a change',
+                'resources' => 'Periodic BIZMIND analytics review and promotion log.',
+                'budget' => 'Zero external spend.',
                 'steps' => [
-                    'Record daily order counts and net revenue from the same source. Note closures, discounts and missing exports.',
-                    'Choose comparable weekdays and keep a control period or item unchanged during any later test.',
-                    'Record promotion costs and changes in order volume, net revenue and gross profit before deciding whether to repeat.',
+                    'Record periodic net revenue and order counts (where available) from the same source. Note closures, discounts and missing exports.',
+                    'Choose comparable periods and keep a control period or item unchanged during any later test.',
+                    'Record promotion costs and changes in net revenue and gross profit before deciding whether to repeat.',
                 ],
-                'kpi' => 'Order count, net revenue, promotion spend and gross profit where verified',
-                'decision' => 'Start a small promotion test once both baseline weeks reconcile. Review incremental gross profit and promotion costs before repeating it.',
+                'measurable_objectives' => ['Two consecutive confirmed baseline periods logged'],
+                'kpi_summary' => 'Net revenue, order count (where supported), promotion spend and verified gross profit',
+                'potential_benefits' => 'Prevents wasted marketing spend and builds clean attribution discipline.',
                 'risk' => 'Traffic changes and partial exports can create misleading comparisons.',
+                'risk_mitigation' => 'Confirm reporting completeness before evaluating promotional lift.',
+                'dependencies' => 'Consistent periodic CSV uploads.',
+                'decision_rule' => 'Start a small promotion test once both baseline periods reconcile. Review incremental gross profit and promotion costs before repeating it.',
+                'review_schedule' => 'End of each baseline period.',
+                'data_limitations' => 'Aggregate datasets lack SKU breakdown until item-level exports are uploaded.',
                 'supporting' => ['sales.revenue', 'data.coverage'],
             ],
-            default => throw new LogicException('Unexpected validated recommendation.'),
+            default => throw new LogicException('Unexpected validated recommendation: '.$id),
         };
+    }
+
+    private function fmt(mixed $val): string
+    {
+        if ($val === null || $val === '') {
+            return 'Unavailable';
+        }
+        $num = (float) $val;
+        $decimals = str_contains((string) $val, '.') ? min(2, strlen(explode('.', (string) $val)[1])) : 0;
+
+        return number_format($num, $decimals);
     }
 }

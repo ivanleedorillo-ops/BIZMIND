@@ -135,6 +135,9 @@ final class ValueNormalizer
         if (preg_match('/\A(\d{4})[-\/](\d{1,2})\z/', $clean, $m) === 1) {
             $year = (int) $m[1];
             $month = (int) $m[2];
+        } elseif (preg_match('/\A(\d{4})[-\/](\d{1,2})[-\/]\d{1,2}\z/', $clean, $m) === 1) {
+            $year = (int) $m[1];
+            $month = (int) $m[2];
         } elseif (preg_match('/\A(\d{1,2})[-\/](\d{4})\z/', $clean, $m) === 1) {
             $month = (int) $m[1];
             $year = (int) $m[2];

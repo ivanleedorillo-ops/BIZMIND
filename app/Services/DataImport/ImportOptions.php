@@ -21,6 +21,8 @@ final readonly class ImportOptions
     public const EXTENDED_FIELDS = [
         ...self::FIELDS,
         'revenue' => 'Line / Total Revenue',
+        'total_cost' => 'Total Cost / COGS',
+        'gross_profit' => 'Gross Profit',
         'discount_percent' => 'Discount %',
         'period' => 'Period / Month',
     ];
@@ -61,6 +63,8 @@ final readonly class ImportOptions
         public bool $skipSummaryRows = false,
         public string $discountMode = 'amount',
         public string $datasetType = 'detailed',
+        public ?string $optionalPeriodStart = null,
+        public ?string $optionalPeriodEnd = null,
     ) {}
 
     /** @param list<string> $headers

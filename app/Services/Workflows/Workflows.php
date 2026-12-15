@@ -366,7 +366,7 @@ final class Workflows
     {
         $workflow->events()->create([
             'business_id' => $workflow->business_id, 'ai_task_id' => $task?->id,
-            'sequence_no' => (int) $workflow->events()->max('sequence_no') + 1,
+            'sequence_no' => (int) $workflow->events()->lockForUpdate()->max('sequence_no') + 1,
             'type' => $type, 'status' => $task->status ?? $workflow->status, 'role_code' => $task?->role_code->value,
             'code' => $code, 'occurred_at_ms' => $this->nowMs(),
         ]);

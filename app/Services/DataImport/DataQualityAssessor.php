@@ -65,27 +65,62 @@ final class DataQualityAssessor
         // 1. Structural validity (0..20)
         $structural = max(0, (int) round(20 * max(0, 1 - ($malformed / $totalRows) * 5)));
 
-        // 2. Completeness of mapped core fields (0..20)
+        // 2. Completeness of mapped core fields (0..20) — dataset-type aware!
+        // Never penalize undated Product Sales Summaries for missing sale_date/period when dates are optional.
         $mapping = $semantic['mapping'] ?? [];
-        $mappedRequired = 0;
-        $requiredChecks = ['sale_date', 'quantity', 'unit_price', 'sku'];
-        foreach ($requiredChecks as $req) {
-            if (($mapping[$req] ?? null) !== null) {
+        $datasetType = (string) ($dataset['type'] ?? DatasetClassifier::TYPE_DETAILED);
+        $hasCostField = ($mapping['unit_cost'] ?? null) !== null
+            || ($mapping['total_cost'] ?? null) !== null
+            || ($mapping['gross_profit'] ?? null) !== null;
+
+        if ($datasetType === DatasetClassifier::TYPE_PRODUCT_SUMMARY) {
+            $mappedRequired = 0;
+            if (($mapping['product_name'] ?? null) !== null || ($mapping['sku'] ?? null) !== null) {
                 $mappedRequired++;
             }
-        }
-        if (($mapping['unit_price'] ?? null) === null && ($mapping['revenue'] ?? null) !== null) {
-            $mappedRequired++;
-        }
-        if (($mapping['sku'] ?? null) === null && ($mapping['product_name'] ?? null) !== null) {
-            $mappedRequired++;
-        }
-        if (($mapping['sale_date'] ?? null) === null && (($mapping['period'] ?? null) !== null || count($profile['wide_month_columns'] ?? []) >= 2)) {
-            $mappedRequired++;
-        }
-        $completeness = min(20, (int) round(($mappedRequired / 4) * 20));
-        if (($mapping['unit_cost'] ?? null) === null) {
-            $completeness = max(0, $completeness - 2);
+            if (($mapping['revenue'] ?? null) !== null || (($mapping['quantity'] ?? null) !== null && ($mapping['unit_price'] ?? null) !== null)) {
+                $mappedRequired++;
+            }
+            if (($mapping['quantity'] ?? null) !== null) {
+                $mappedRequired++;
+            }
+            if ($hasCostField) {
+                $mappedRequired++;
+            }
+            $completeness = min(20, (int) round(($mappedRequired / 4) * 20));
+        } elseif (in_array($datasetType, [DatasetClassifier::TYPE_DAILY_SUMMARY, DatasetClassifier::TYPE_MONTHLY_SUMMARY], true)) {
+            $mappedRequired = 0;
+            if (($mapping['sale_date'] ?? null) !== null || ($mapping['period'] ?? null) !== null) {
+                $mappedRequired += 2;
+            }
+            if (($mapping['revenue'] ?? null) !== null) {
+                $mappedRequired += 2;
+            }
+            $completeness = min(20, (int) round(($mappedRequired / 4) * 20));
+            if (! $hasCostField) {
+                $completeness = max(0, $completeness - 2);
+            }
+        } else {
+            $mappedRequired = 0;
+            $requiredChecks = ['sale_date', 'quantity', 'unit_price', 'sku'];
+            foreach ($requiredChecks as $req) {
+                if (($mapping[$req] ?? null) !== null) {
+                    $mappedRequired++;
+                }
+            }
+            if (($mapping['unit_price'] ?? null) === null && ($mapping['revenue'] ?? null) !== null) {
+                $mappedRequired++;
+            }
+            if (($mapping['sku'] ?? null) === null && ($mapping['product_name'] ?? null) !== null) {
+                $mappedRequired++;
+            }
+            if (($mapping['sale_date'] ?? null) === null && (($mapping['period'] ?? null) !== null || count($profile['wide_month_columns'] ?? []) >= 2)) {
+                $mappedRequired++;
+            }
+            $completeness = min(20, (int) round(($mappedRequired / 4) * 20));
+            if (! $hasCostField) {
+                $completeness = max(0, $completeness - 2);
+            }
         }
 
         // 3. Mapping reliability (0..20)
