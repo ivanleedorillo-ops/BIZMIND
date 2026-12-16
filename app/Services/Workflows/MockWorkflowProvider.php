@@ -44,6 +44,12 @@ final class MockWorkflowProvider implements WorkflowProvider
     {
         $sales = array_keys($request->options, WorkflowRole::Sales->value, true);
         $marketing = array_keys($request->options, WorkflowRole::Marketing->value, true);
+        $material = array_values(array_filter($sales, fn (string $id) => str_starts_with($id, 'investigate_')));
+        if ($material !== []) {
+            $priority = [...$material, ...array_intersect($sales, ['track_forecast'])];
+
+            return array_slice([...$priority, ...array_diff($sales, $priority), ...$marketing], 0, 10);
+        }
 
         return array_slice([...array_slice($sales, 0, 2), ...$marketing, ...array_slice($sales, 2)], 0, 10);
     }

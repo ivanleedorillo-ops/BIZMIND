@@ -3,6 +3,14 @@ export type WorkflowMode = 'mock' | 'openai' | 'gemini';
 export type WorkflowSummary = {
     id: number;
     source?: string | null;
+    input_import_id?: number | null;
+    period?: {
+        preset: string;
+        label: string;
+        from: string | null;
+        to: string | null;
+        days: number;
+    } | null;
     status: string;
     active: boolean;
     revision: number;
@@ -44,6 +52,8 @@ const errors: Record<string, string> = {
     budget_limit: 'The simulated usage budget was reached.',
     processing_error: 'Data preparation could not finish.',
     invalid_output: 'The response failed structured output or evidence checks.',
+    financial_evidence_conflict:
+        'The report could not be published because its financial calculations did not reconcile. Review the source sales and costs before starting another run.',
     worker_interrupted: 'The queue worker stopped before finishing the task.',
     rate_limited: 'The provider reported a rate limit.',
     timeout: 'The provider reported a timeout.',

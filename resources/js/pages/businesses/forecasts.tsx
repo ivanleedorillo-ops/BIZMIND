@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import type { FormEvent } from 'react';
+import type { ForecastFreshness } from '@/components/reports/report-types';
 import DataPage from '@/components/businesses/data-page';
 import ForecastChart from '@/components/businesses/forecast-chart';
 import InputError from '@/components/input-error';
@@ -33,6 +34,7 @@ type Forecast = {
     cutoff: string;
     horizon: number;
     source: string | null;
+    review?: ForecastFreshness;
     data: {
         granularity?: 'week' | 'month' | 'undated';
         reason:
@@ -243,6 +245,17 @@ function Projection({ forecast }: { forecast: Forecast }) {
     const unitPlural = isMonthly ? 'months' : 'weeks';
     const unitSingular = isMonthly ? 'Month' : 'Week';
     const hasRange = data.projection.some((week) => week.lower !== null);
+    const reviews = new Map(
+        (forecast.review?.periods ?? []).map((period) => [period.from, period]),
+    );
+    const projection = data.projection.map((period) => {
+        const review = reviews.get(period.from);
+        return {
+            ...period,
+            actual: review?.actual ?? null,
+            periodStatus: review ? periodStatus[review.status] : 'Unavailable',
+        };
+    });
     const points = useMemo(
         () => [
             ...data.history.slice(-24).map((week) => ({
@@ -374,13 +387,17 @@ function Projection({ forecast }: { forecast: Forecast }) {
                 <div className="overflow-x-auto rounded-md border">
                     <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
                         <caption className="sr-only">
-                            Projected weekly net revenue
+                            Projected and confirmed net revenue by period
                         </caption>
                         <thead className="bg-muted/60">
                             <tr>
                                 <th scope="col">{unitSingular}</th>
+                                <th scope="col">Period status</th>
                                 <th scope="col" className="text-right">
                                     Forecast
+                                </th>
+                                <th scope="col" className="text-right">
+                                    Confirmed actual
                                 </th>
                                 {hasRange && (
                                     <th scope="col" className="text-right">
@@ -390,13 +407,17 @@ function Projection({ forecast }: { forecast: Forecast }) {
                             </tr>
                         </thead>
                         <tbody>
-                            {data.projection.map((week) => (
+                            {projection.map((week) => (
                                 <tr key={week.from} className="border-t">
                                     <th scope="row" className="font-medium">
                                         {week.from} – {week.to}
                                     </th>
+                                    <td>{week.periodStatus}</td>
                                     <td className="text-right whitespace-nowrap tabular-nums">
                                         {money(week.value, currency)}
+                                    </td>
+                                    <td className="text-right whitespace-nowrap tabular-nums">
+                                        {money(week.actual, currency)}
                                     </td>
                                     {hasRange && (
                                         <td className="text-right whitespace-nowrap tabular-nums">
@@ -411,14 +432,23 @@ function Projection({ forecast }: { forecast: Forecast }) {
                 </div>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <TableExport
-                        data={data.projection}
+                        data={projection}
                         columns={[
-                            { key: 'from', header: 'Week from' },
-                            { key: 'to', header: 'Week to' },
+                            { key: 'from', header: 'Period from' },
+                            { key: 'to', header: 'Period to' },
+                            { key: 'periodStatus', header: 'Period status' },
                             {
                                 key: 'value',
                                 header: 'Forecast',
                                 render: (r) => money(r.value, currency),
+                            },
+                            {
+                                key: 'actual',
+                                header: 'Confirmed actual',
+                                render: (r) =>
+                                    r.actual === null
+                                        ? ''
+                                        : money(r.actual, currency),
                             },
                             {
                                 key: 'lower',
@@ -444,6 +474,50 @@ function Projection({ forecast }: { forecast: Forecast }) {
     );
 }
 
+const periodStatus = {
+    elapsed_actuals_available: 'Ended · actuals confirmed',
+    elapsed_actuals_unavailable: 'Ended · actuals unavailable',
+    ongoing: 'In progress',
+    upcoming: 'Upcoming',
+};
+
+function ForecastDates({ review }: { review: ForecastFreshness }) {
+    return (
+        <section aria-label="Forecast dates" className={panel}>
+            <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                <div>
+                    <dt className="text-muted-foreground">
+                        Forecast generated
+                    </dt>
+                    <dd className="font-medium">
+                        {review.generated_date ?? 'Unavailable'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted-foreground">
+                        Latest recorded sales
+                    </dt>
+                    <dd className="font-medium">
+                        {review.latest_sales_date ?? 'Unavailable'}
+                        {review.dataset_age_days != null &&
+                            ` · ${review.dataset_age_days} calendar days old`}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted-foreground">
+                        Cutoff relative to sales
+                    </dt>
+                    <dd className="font-medium capitalize">
+                        {review.cutoff_status ?? 'Unavailable'}
+                        {review.cutoff_lag_days != null &&
+                            ` · ${review.cutoff_lag_days} days behind`}
+                    </dd>
+                </div>
+            </dl>
+        </section>
+    );
+}
+
 function Accuracy({ forecast }: { forecast: Forecast }) {
     const { currency, data } = forecast;
     const isMonthly = data.granularity === 'month';
@@ -454,6 +528,28 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                 <h2 id="forecast-accuracy" className="text-lg font-semibold">
                     Forecast accuracy
                 </h2>
+                {forecast.review?.as_of && (
+                    <div className="space-y-1 text-sm text-muted-foreground">
+                        <p>
+                            As of {forecast.review.as_of},{' '}
+                            {forecast.review.elapsed_periods} periods have
+                            ended, {forecast.review.ongoing_periods} are
+                            ongoing, and {forecast.review.upcoming_periods} are
+                            fully upcoming.
+                        </p>
+                        <p>
+                            Projected revenue for fully upcoming periods:{' '}
+                            {money(
+                                forecast.review.upcoming_total,
+                                forecast.currency,
+                            )}
+                            . Next review{' '}
+                            {forecast.review.next_review_on ??
+                                'when confirmed actuals are available'}
+                            .
+                        </p>
+                    </div>
+                )}
                 <p className="mt-1 text-sm text-muted-foreground">
                     Each model was fit on {data.training_weeks} earlier{' '}
                     {unitPlural} and evaluated on the last {data.holdout.length}{' '}
@@ -636,7 +732,7 @@ export default function RevenueForecastPage(props: Props) {
                     {forecast.source ?? 'All sources'} ·{' '}
                     {isUndated
                         ? 'Reporting dates not provided'
-                        : `Sales through ${forecast.cutoff}`}{' '}
+                        : `Forecast cutoff ${forecast.cutoff}`}{' '}
                     ({forecast.timezone}) · Dataset revision {forecast.revision}
                     {forecast.revision !== forecast.latest_revision &&
                         ` · Latest revision ${forecast.latest_revision}`}
@@ -669,6 +765,9 @@ export default function RevenueForecastPage(props: Props) {
             )}
             {forecast.status === 'ready' ? (
                 <>
+                    {forecast.review && (
+                        <ForecastDates review={forecast.review} />
+                    )}
                     <Projection forecast={forecast} />
                     <Accuracy forecast={forecast} />
                 </>

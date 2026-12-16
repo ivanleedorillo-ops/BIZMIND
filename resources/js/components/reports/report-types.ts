@@ -2,9 +2,9 @@ export type ReportViewMode = 'executive' | 'comprehensive' | 'action_plan';
 
 export type Evidence = {
     label: string;
-    value: string | number | null;
-    unit: string;
-    period: string | null;
+    value?: string | number | null;
+    unit?: string | null;
+    period?: string | null;
 };
 
 export type LegacyAction = {
@@ -46,6 +46,17 @@ export type ConsultancyCover = {
     workflow_id: number;
     provider_mode: string;
     completeness_status: string;
+    analysis_scope?: {
+        preset: string;
+        label: string;
+        from: string | null;
+        to: string | null;
+        days: number;
+        group: string | null;
+        range_label?: string | null;
+        basis?: string;
+        warnings?: string[];
+    } | null;
 };
 
 export type ExecutiveSummaryData = {
@@ -152,7 +163,237 @@ export type FinancialAnalysisSection = {
         implication: string;
         next_step: string;
     }[];
+    revenue_drivers?: RevenueDrivers | null;
+    profit_leakage?: ProfitLeakage | null;
+    trading?: TradingEvidence | null;
     terminology_safeguards: string[];
+};
+
+type TradingPeriod = {
+    from: string | null;
+    to: string | null;
+    lines: number;
+    units: string;
+    net_revenue: string;
+    product_cost: string | null;
+    discounts: string;
+    gross_profit: string | null;
+    gross_margin_pct: string | null;
+    gross_profit_per_unit: string | null;
+    list_price_weighted: string | null;
+    realized_price_weighted: string | null;
+};
+
+type ReceiptMetrics = {
+    receipts: number;
+    net_revenue: string;
+    gross_profit: string | null;
+    average_receipt: string;
+    average_gross_profit_per_receipt: string | null;
+    average_units_per_receipt: string;
+    average_products_per_receipt: string;
+    single_product_receipts: number;
+    multi_product_receipts: number;
+    observed_pairs: { products: string[]; receipts: number }[];
+};
+
+export type TradingEvidence = {
+    supported: boolean;
+    known_cost_lines?: number;
+    recent_from?: string;
+    recent_to?: string;
+    baseline_from?: string;
+    baseline_to?: string | null;
+    note: string;
+    cost_changes?: {
+        sku: string;
+        name: string;
+        product_revenue: string;
+        earliest_unit_cost: string;
+        latest_unit_cost: string;
+        unit_cost_change_pct: string | null;
+        weighted_unit_cost: string | null;
+        before: TradingPeriod;
+        after: TradingPeriod;
+        higher_cost_at_observed_units: string;
+    }[];
+    loss_making_sales?: {
+        sku: string;
+        name: string;
+        loss: TradingPeriod;
+        affected_receipts: number | null;
+        zero_profit_lines: number;
+        historical_margin_pct: string | null;
+        recent_margin_pct: string | null;
+        share_of_recent_sales_pct: string | null;
+    }[];
+    receipts?: {
+        previous_period: string;
+        current_period: string;
+        status: string;
+        prior: ReceiptMetrics;
+        recent: ReceiptMetrics;
+        revenue_change_pct: string | null;
+        gross_profit_change_pct: string | null;
+        receipt_count_effect: string;
+        average_receipt_effect: string;
+        rounding_residual: string;
+    } | null;
+};
+
+export type PartialPeriod = {
+    starts_mid_month: boolean;
+    ends_mid_month: boolean;
+    label: string | null;
+};
+
+export type HorizonCoverage = {
+    current_recorded_days: number | null;
+    previous_recorded_days: number | null;
+    current_confirmed_days?: number | null;
+    previous_confirmed_days?: number | null;
+    current_recorded_pct: number | null;
+    previous_recorded_pct: number | null;
+    window_days: number | null;
+    comparable: boolean;
+};
+
+export type HorizonComparison = {
+    key: string;
+    label: string;
+    relevance: string;
+    current_period: string;
+    previous_period: string;
+    current_revenue: string | null;
+    previous_revenue: string | null;
+    growth_pct: string | null;
+    status: string;
+    note: string;
+    basis: string;
+    coverage: HorizonCoverage | null;
+    partial: PartialPeriod | null;
+};
+
+export type HorizonSection = {
+    supported: boolean;
+    basis: string;
+    items: HorizonComparison[];
+    note: string;
+};
+
+export type RevenueDriverWindow = {
+    current_revenue: string;
+    previous_revenue: string;
+    current_units: string;
+    previous_units: string;
+    current_average_net_price: string;
+    previous_average_net_price: string;
+    volume_effect: string;
+    price_mix_effect: string;
+    rounding_residual: string;
+    total_change: string;
+    interpretation: string;
+    note: string;
+};
+
+export type ProductMomentumItem = {
+    name: string;
+    category: string;
+    first_half_revenue: string;
+    second_half_revenue: string;
+    change: string;
+    contribution_pct: string | null;
+};
+
+export type ProductMomentum = {
+    supported: boolean;
+    gainers: ProductMomentumItem[];
+    decliners: ProductMomentumItem[];
+    total_change: string | null;
+    note: string;
+};
+
+export type RevenueDrivers = {
+    supported: boolean;
+    status: string;
+    basis: string;
+    window: RevenueDriverWindow | null;
+    product_momentum: ProductMomentum;
+    note: string;
+};
+
+export type ProfitLeakageProduct = {
+    name: string;
+    category: string;
+    revenue: string;
+    gross_sales?: string;
+    discounts?: string;
+    discount_rate_pct?: string | null;
+    gross_profit?: string;
+    gross_margin_pct?: string;
+    company_margin_pct?: string;
+    margin_gap_pp?: string;
+    benchmark_profit_difference?: string;
+    gap_vs_company_margin?: string;
+};
+
+export type ProfitLeakage = {
+    supported: boolean;
+    discount_cost: string | null;
+    discount_rate_pct: string | null;
+    margin_gap_products: ProfitLeakageProduct[];
+    negative_margin_products: ProfitLeakageProduct[];
+    top_discount_products: ProfitLeakageProduct[];
+    top_discount_categories: {
+        name: string;
+        discounts: string;
+        revenue: string;
+    }[];
+    uncosted_revenue_share_pct: string | null;
+    recovery: {
+        one_point_of_gross_sales: string | null;
+        ten_percent_of_discounts: string | null;
+    };
+    note: string;
+};
+
+export type ForecastFreshness = {
+    ready: boolean;
+    status: string;
+    generated_at?: string | null;
+    generated_date?: string | null;
+    age_days?: number | null;
+    latest_sales_date?: string | null;
+    dataset_age_days?: number | null;
+    cutoff?: string | null;
+    cutoff_lag_days?: number | null;
+    expected_lag_days?: number;
+    cutoff_status?: string;
+    generation_status?: string;
+    basis?: string;
+    granularity?: string;
+    note?: string;
+    refresh_recommendation?: string;
+    as_of?: string;
+    cutoff_age_days?: number | null;
+    calendar_status?: string;
+    elapsed_periods?: number;
+    ongoing_periods?: number;
+    upcoming_periods?: number;
+    upcoming_total?: string | null;
+    next_review_on?: string | null;
+    periods?: {
+        from: string;
+        to: string;
+        value: string;
+        actual: string | null;
+        status:
+            | 'elapsed_actuals_available'
+            | 'elapsed_actuals_unavailable'
+            | 'ongoing'
+            | 'upcoming';
+        review_on: string | null;
+    }[];
 };
 
 export type SalesComparison = {
@@ -165,6 +406,8 @@ export type SalesComparison = {
     growth_pct: string | null;
     status: string;
     note: string;
+    coverage?: HorizonCoverage | null;
+    partial?: PartialPeriod | null;
 };
 
 export type WeekdayDay = {
@@ -187,6 +430,8 @@ export type WeekdayAnalysis = {
 
 export type SalesIntelligenceSection = {
     comparisons: SalesComparison[];
+    horizons?: HorizonSection | null;
+    partial_period?: PartialPeriod | null;
     weekday_analysis: WeekdayAnalysis;
     monthly_series: MonthlyPoint[];
     weekly_series: WeeklyPoint[];
@@ -302,6 +547,7 @@ export type ForecastOutlookSection = {
     plain_english?: string;
     limitations?: string[];
     implications?: string;
+    freshness?: ForecastFreshness | null;
 };
 
 export type ScenarioItem = {
@@ -329,6 +575,10 @@ export type ScenariosSection = {
         monthly_revenue: string;
         gross_margin_pct: string | null;
         monthly_gross_profit: string | null;
+    } | null;
+    historical_baseline?: {
+        monthly_revenue: string;
+        gross_margin_pct: string | null;
     } | null;
     items?: ScenarioItem[];
 };
@@ -450,6 +700,14 @@ export type ValidationAudit = {
     checks_run: number;
     checks: string[];
     adjustments: string[];
+    review_warnings?: string[];
+    recommendation_coverage?: {
+        recommendations: number;
+        roadmap_covered: number;
+        kpi_covered: number;
+        roadmap_gaps_closed: number;
+        kpi_gaps_closed: number;
+    };
     validated_at: string;
 };
 
@@ -520,6 +778,15 @@ export type ReportContext = {
         growth: string | null;
         provisionalGrowth?: string | null;
         growthStatus?: string | null;
+        growthDetail?: string | null;
+        growthCoverage?: {
+            current_recorded_days: number;
+            previous_recorded_days: number;
+            window_days: number;
+            current_recorded_pct: number;
+            previous_recorded_pct: number;
+            comparable: boolean;
+        } | null;
     };
     products: {
         id: number;

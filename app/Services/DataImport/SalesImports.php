@@ -19,6 +19,8 @@ use Throwable;
 
 class SalesImports
 {
+    private const REINTERPRETED_FILE = 'This exact file was already committed for this sales source. The new mapping would add duplicate sales. Review the earlier import before correcting this dataset.';
+
     public function __construct(
         private ImportReview $review,
         private CsvFileInspector $inspector,
@@ -225,6 +227,10 @@ class SalesImports
                 $review = $this->review->inspect($lockedBusiness, $csv, $options);
             }
 
+            if ($review['error_count'] === 0 && $this->reinterpretsCommittedFile($lockedBusiness, $current, $options, $review['new_sales'])) {
+                $review['error_count'] = 1;
+                $review['errors'][] = ['row' => 1, 'message' => self::REINTERPRETED_FILE];
+            }
             $valid = $review['error_count'] === 0;
             // Always refresh semantic classification, capabilities, limitations & clarifications
             // whenever the user updates dataset_type or column mappings (eliminates stale warnings!)
@@ -346,6 +352,9 @@ class SalesImports
 
             if ($review['error_count'] !== 0) {
                 throw ValidationException::withMessages(['preview' => 'The file no longer passes validation. Preview it again.']);
+            }
+            if ($this->reinterpretsCommittedFile($lockedBusiness, $current, $options, $review['new_sales'])) {
+                throw ValidationException::withMessages(['preview' => self::REINTERPRETED_FILE]);
             }
 
             $newCoverage = $options->coverageStart !== null && ! $lockedBusiness->imports()
@@ -569,6 +578,13 @@ class SalesImports
         }
 
         return CsvFile::open($path, $import->format_options ?? []);
+    }
+
+    private function reinterpretsCommittedFile(Business $business, DataImport $import, ImportOptions $options, int $newSales): bool
+    {
+        return $newSales > 0
+            && $business->imports()->where('status', ImportStatus::Committed->value)
+                ->where('source_system', $options->source)->where('file_hash', $import->file_hash)->exists();
     }
 
     /**

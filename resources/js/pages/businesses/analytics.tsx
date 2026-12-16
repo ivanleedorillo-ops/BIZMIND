@@ -100,6 +100,7 @@ type Snapshot = {
     id: number;
     revision: number;
     latest_revision: number;
+    calculation_version: number;
     currency: string;
     timezone: string;
     from: string;
@@ -116,18 +117,30 @@ type Snapshot = {
             to: string;
             confirmed_days: number;
             recorded_days?: number;
+            days?: number;
+            basis?: string;
             revenue: string | null;
         };
         growth: string | null;
-        growth_reason: 'coverage' | 'baseline' | null;
+        growth_reason: 'coverage' | 'baseline' | 'comparability' | null;
         provisional_growth?: string | null;
         growth_status?:
             | 'confirmed'
             | 'provisional'
             | 'new_revenue'
             | 'no_change'
+            | 'incomparable'
+            | 'insufficient'
             | 'unavailable';
         growth_detail?: string;
+        growth_coverage?: {
+            current_recorded_days: number;
+            previous_recorded_days: number;
+            window_days: number;
+            current_recorded_pct: number;
+            previous_recorded_pct: number;
+            comparable: boolean;
+        } | null;
         trend: Bucket[];
         products: Ranking;
         categories: Ranking;
@@ -158,6 +171,7 @@ type Props = {
     snapshot: Snapshot;
     availableRange?: { min: string | null; max: string | null };
     canConfirmCoverage?: boolean;
+    latestCalculation: number;
     availableSources: string[];
     analyticsUrl: string;
     snapshotUrl: string;
@@ -191,24 +205,6 @@ function percentage(value: string | null, signed = false): string {
     return `${signed && Number(value) > 0 ? '+' : ''}${exactDecimal(value)}%`;
 }
 
-function shiftDays(iso: string, delta: number): string {
-    const dt = new Date(`${iso}T00:00:00Z`);
-    dt.setUTCDate(dt.getUTCDate() + delta);
-    return dt.toISOString().slice(0, 10);
-}
-
-function shiftMonths(iso: string, months: number): string {
-    const dt = new Date(`${iso}T00:00:00Z`);
-    dt.setUTCMonth(dt.getUTCMonth() + months);
-    return dt.toISOString().slice(0, 10);
-}
-
-function dayDiff(from: string, to: string): number {
-    const start = Date.parse(`${from}T00:00:00Z`);
-    const end = Date.parse(`${to}T00:00:00Z`);
-    return Math.max(1, Math.round((end - start) / 86_400_000) + 1);
-}
-
 function Filters({
     snapshot,
     sources,
@@ -229,29 +225,6 @@ function Filters({
         source: snapshot.source ?? '',
     });
 
-    const anchorEnd = availableRange?.max ?? snapshot.to;
-    const minAvailable = availableRange?.min ?? null;
-
-    function submitFilters(
-        nextFrom: string,
-        nextTo: string,
-        nextGroup: string,
-        nextSource: string,
-    ) {
-        const clampedFrom = nextFrom < '1000-01-01' ? '1000-01-01' : nextFrom;
-        const payload = {
-            from: clampedFrom,
-            to: nextTo,
-            group: nextGroup,
-            source: nextSource,
-            ...(embedded ? { panel: 'analytics' } : {}),
-        };
-        router.get(url, payload, {
-            preserveState: 'errors',
-            preserveScroll: embedded,
-        });
-    }
-
     function apply(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         form.transform((data) =>
@@ -260,39 +233,16 @@ function Filters({
         form.get(url, { preserveState: 'errors', preserveScroll: embedded });
     }
 
-    function applyPreset(
-        preset: '7d' | '30d' | '90d' | '6m' | '12m' | 'ytd' | 'all',
-    ) {
-        const to = anchorEnd;
-        let from = shiftDays(to, -29);
-        let group = form.data.group;
-
-        if (preset === '7d') {
-            from = shiftDays(to, -6);
-            group = 'day';
-        } else if (preset === '30d') {
-            from = shiftDays(to, -29);
-            group = 'day';
-        } else if (preset === '90d') {
-            from = shiftDays(to, -89);
-            group = 'week';
-        } else if (preset === '6m') {
-            from = shiftMonths(to, -6);
-            group = 'month';
-        } else if (preset === '12m') {
-            from = shiftDays(shiftMonths(to, -12), 1);
-            group = 'month';
-        } else if (preset === 'ytd') {
-            from = `${to.slice(0, 4)}-01-01`;
-            group = dayDiff(from, to) > 90 ? 'month' : 'day';
-        } else if (preset === 'all') {
-            from = minAvailable ?? shiftDays(to, -364);
-            const span = dayDiff(from, to);
-            group = span > 366 ? 'month' : span > 90 ? 'week' : 'day';
-        }
-
-        if (from > to) from = to;
-        submitFilters(from, to, group, form.data.source);
+    function applyPreset(preset: string) {
+        router.get(
+            url,
+            {
+                preset,
+                source: form.data.source,
+                ...(embedded ? { panel: 'analytics' } : {}),
+            },
+            { preserveState: 'errors', preserveScroll: embedded },
+        );
     }
 
     const presets: {
@@ -305,7 +255,9 @@ function Filters({
         { key: '6m', label: '6M' },
         { key: '12m', label: '12M' },
         { key: 'ytd', label: 'This year' },
-        ...(minAvailable ? [{ key: 'all' as const, label: 'All data' }] : []),
+        ...(availableRange?.min
+            ? [{ key: 'all' as const, label: 'All data' }]
+            : []),
     ];
 
     return (
@@ -336,9 +288,9 @@ function Filters({
                         </Button>
                     ))}
                 </div>
-                {minAvailable && anchorEnd && (
+                {availableRange?.min && availableRange.max && (
                     <span className="font-mono text-[11px] text-muted-foreground">
-                        Available: {minAvailable} → {anchorEnd}
+                        Available: {availableRange.min} → {availableRange.max}
                     </span>
                 )}
             </div>
@@ -983,6 +935,20 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                 <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
                     View trend data table
                 </summary>
+                <div className="flex justify-end border-t px-3 py-2">
+                    <TableExport
+                        data={snapshot.data.trend}
+                        columns={[
+                            { key: 'from', header: 'Period start' },
+                            { key: 'to', header: 'Period end' },
+                            { key: 'revenue', header: 'Net revenue' },
+                            { key: 'transactions', header: 'Transactions' },
+                            { key: 'recorded_days', header: 'Recorded days' },
+                            { key: 'confirmed_days', header: 'Confirmed days' },
+                        ]}
+                        filename={`analytics-trend-${snapshot.group}-${snapshot.from}-${snapshot.to}`}
+                    />
+                </div>
                 <div className="max-h-96 overflow-auto border-t">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-muted/60">
@@ -1217,6 +1183,7 @@ export default function Analytics({
     snapshot,
     availableRange,
     canConfirmCoverage = false,
+    latestCalculation,
     availableSources,
     analyticsUrl,
     snapshotUrl,
@@ -1227,6 +1194,8 @@ export default function Analytics({
     const { summary, previous } = snapshot.data;
     const cov = snapshot.data.coverage;
     const observed = snapshot.data.current_coverage < snapshot.data.days;
+    const historicalCalculation =
+        snapshot.calculation_version < latestCalculation;
     const growthStatus =
         snapshot.data.growth_status ??
         (snapshot.data.growth !== null ? 'confirmed' : 'unavailable');
@@ -1253,19 +1222,24 @@ export default function Analytics({
                 ? { label: 'New', tone: 'info' as const }
                 : growthStatus === 'no_change'
                   ? { label: 'Unchanged', tone: 'neutral' as const }
-                  : null;
+                  : growthStatus === 'incomparable'
+                    ? { label: 'Not comparable', tone: 'warning' as const }
+                    : growthStatus === 'insufficient'
+                      ? { label: 'Insufficient', tone: 'neutral' as const }
+                      : null;
 
-    const growthNote =
-        growthStatus === 'provisional'
-            ? `Recorded sales vs ${money(previous.revenue, snapshot.currency)} (${previous.from} – ${previous.to}) · Confirm completeness to lock`
-            : growthStatus === 'confirmed'
-              ? `Confirmed vs ${money(previous.revenue, snapshot.currency)} (${previous.from} – ${previous.to})`
-              : (snapshot.data.growth_detail ??
-                (snapshot.data.growth_reason === 'coverage'
-                    ? 'Requires complete coverage in both periods'
-                    : snapshot.data.growth_reason === 'baseline'
-                      ? 'Requires positive prior revenue'
-                      : `Previous: ${money(previous.revenue, snapshot.currency)}`));
+    const growthNote = historicalCalculation
+        ? 'Saved with a previous growth calculation. Choose a range to recalculate using current coverage rules.'
+        : growthStatus === 'provisional'
+          ? `Recorded sales vs ${money(previous.revenue, snapshot.currency)} (${previous.from} – ${previous.to}) · Confirm completeness to lock`
+          : growthStatus === 'confirmed'
+            ? `Confirmed vs ${money(previous.revenue, snapshot.currency)} (${previous.from} – ${previous.to})`
+            : (snapshot.data.growth_detail ??
+              (snapshot.data.growth_reason === 'coverage'
+                  ? 'Requires complete coverage in both periods'
+                  : snapshot.data.growth_reason === 'baseline'
+                    ? 'Requires positive prior revenue'
+                    : `Previous: ${money(previous.revenue, snapshot.currency)}`));
 
     const metrics = [
         {
@@ -1482,11 +1456,23 @@ export default function Analytics({
                 </summary>
                 <div className="space-y-3 border-t p-4 text-sm">
                     <p className="text-muted-foreground">
-                        Previous period {previous.from} to {previous.to} ·{' '}
+                        Selected period {snapshot.from} to {snapshot.to} ·{' '}
+                        {cov?.recorded_days ?? snapshot.data.current_coverage}{' '}
+                        of {snapshot.data.days} days recorded ·{' '}
+                        {snapshot.data.current_coverage} of {snapshot.data.days}{' '}
+                        days confirmed.
+                    </p>
+                    <p className="text-muted-foreground">
+                        {previous.basis === 'prior_year_to_date'
+                            ? 'Prior year to date'
+                            : previous.basis === 'calendar_months'
+                              ? 'Previous calendar-month window'
+                              : 'Previous period'}{' '}
+                        {previous.from} to {previous.to} ·{' '}
                         {previous.recorded_days ?? previous.confirmed_days} of{' '}
-                        {snapshot.data.days} days recorded ·{' '}
-                        {previous.confirmed_days} of {snapshot.data.days} days
-                        confirmed.
+                        {previous.days ?? snapshot.data.days} days recorded ·{' '}
+                        {previous.confirmed_days} of{' '}
+                        {previous.days ?? snapshot.data.days} days confirmed.
                     </p>
                     {snapshot.data.sources.length > 0 ? (
                         <>

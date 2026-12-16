@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AnalyticsResult;
 use App\Models\Business;
+use App\Services\Analytics\AnalysisScope;
 use App\Services\Analytics\AnalyticsSnapshots;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\Analytics\SalesWindow;
@@ -15,7 +16,7 @@ use Inertia\Response;
 
 class SalesAnalyticsController extends Controller
 {
-    public function __construct(private SalesAnalytics $analytics, private AnalyticsSnapshots $snapshots) {}
+    public function __construct(private SalesAnalytics $analytics, private AnalyticsSnapshots $snapshots, private AnalysisScope $scope) {}
 
     public function index(Request $request, Business $business): Response
     {
@@ -31,13 +32,18 @@ class SalesAnalyticsController extends Controller
             'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
             'group' => ['nullable', 'string', Rule::in(SalesWindow::GROUPS)],
             'source' => ['nullable', 'string', Rule::in($sources)],
+            'preset' => ['nullable', 'string', Rule::in(AnalysisScope::PRESETS)],
         ]);
 
         $group = $filters['group'] ?? null;
         $source = $request->has('source') ? ($filters['source'] ?? null) : $defaultSource;
-        $window = isset($filters['from'], $filters['to'])
+        $preset = $filters['preset'] ?? null;
+        $resolved = $preset === null ? null : $this->scope->resolve($business, $preset, $filters['from'] ?? null, $filters['to'] ?? null, $source);
+        $window = isset($resolved['from'], $resolved['to'])
+            ? $this->scope->window($business, $resolved['from'], $resolved['to'], $group ?? $resolved['group'] ?? 'day', $source, $preset)
+            : (isset($filters['from'], $filters['to'])
             ? new SalesWindow($filters['from'], $filters['to'], $group ?? 'day', $source)
-            : $this->snapshots->defaultWindow($business, $group, $source);
+            : $this->snapshots->defaultWindow($business, $group, $source));
 
         return $this->data($business, $this->snapshots->load($business, $window, $sources), $sources, $office);
     }
@@ -70,10 +76,12 @@ class SalesAnalyticsController extends Controller
                 'currency' => $snapshot->currency_code, 'timezone' => $snapshot->business_timezone,
                 'from' => $snapshot->date_from, 'to' => $snapshot->date_to,
                 'group' => $snapshot->granularity, 'source' => $snapshot->source_system,
+                'calculation_version' => $snapshot->calculation_version,
                 'data' => $snapshot->metrics_and_provenance,
             ],
             'availableRange' => $this->analytics->availableDateRange($business, $snapshot->source_system),
             'canConfirmCoverage' => Gate::allows('update', $business),
+            'latestCalculation' => SalesAnalytics::VERSION,
             'availableSources' => $sources,
             'analyticsUrl' => $office ? route('businesses.headquarters', $business) : route('businesses.analytics.index', $business),
             'snapshotUrl' => $office ? OfficeLinks::panel($business, 'analytics', ['snapshot' => $snapshot->id]) : route('businesses.analytics.show', [$business, $snapshot]),

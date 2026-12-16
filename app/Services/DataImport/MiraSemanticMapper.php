@@ -56,7 +56,7 @@ final class MiraSemanticMapper
         ],
         'quantity' => [
             'quantity', 'qty', 'units', 'unitssold', 'soldquantity', 'numberofitems',
-            'quantitysold', 'dami', 'bilang', 'pcs', 'pieces', 'count', 'volume',
+            'quantitysold', 'qtysold', 'dami', 'bilang', 'pcs', 'pieces', 'count', 'volume',
         ],
         'unit_price' => [
             'unitprice', 'price', 'sellingprice', 'retailprice', 'priceperunit', 'itemprice',
@@ -75,7 +75,7 @@ final class MiraSemanticMapper
             'discountpercentage', 'discountpercent', 'discountpct', 'discpct', 'discountrate', 'pctdiscount',
         ],
         'unit_cost' => [
-            'unitcost', 'costperunit', 'itemcost', 'itemunitcost', 'costprice', 'purchaseprice',
+            'unitcost', 'costeach', 'costperunit', 'itemcost', 'itemunitcost', 'costprice', 'purchaseprice',
             'purchasepriceperunit', 'acquisitioncost', 'costperitem', 'buyingprice', 'wholesaleprice',
             'unitcogs',
         ],
@@ -144,7 +144,14 @@ final class MiraSemanticMapper
             $dataset = $this->classifier->describeType($savedType, $profile, $mapping);
             $details = $this->buildDetailsFromProfile($mapping, $headers, $profile);
             [$transformations, $clarifications] = $this->evaluateTransformationsAndClarifications($dataset, $mapping, $profile, $details);
-            $savedHasBlocking = count(array_filter($clarifications, static fn (array $c) => $c['severity'] === 'blocking')) > 0;
+            $discountReview = collect($profile['columns'])->contains(function (array $column) use ($mapping, $saved): bool {
+                return $column['has_percent'] && $this->isAmountDiscountHeader($column['header'])
+                    && (($mapping['discount_percent'] ?? null) !== $column['index'] || $saved->discount_mode !== 'percent' || ! $column['all_percent']);
+            });
+            if ($discountReview) {
+                $suggestedSource = $saved->source_system;
+            }
+            $savedHasBlocking = $discountReview || count(array_filter($clarifications, static fn (array $c) => $c['severity'] === 'blocking')) > 0;
 
             $useSaved = ! $savedHasBlocking;
             if ($savedHasBlocking) {
@@ -152,7 +159,7 @@ final class MiraSemanticMapper
                 $freshDataset = $this->classifier->classify($profile, $freshMap);
                 [, $freshClar] = $this->evaluateTransformationsAndClarifications($freshDataset, $freshMap, $profile, $freshDetails, $freshAmb);
                 $freshBlocking = count(array_filter($freshClar, static fn (array $c) => $c['severity'] === 'blocking')) > 0;
-                $useSaved = $freshBlocking; // Only reuse blocking profile if fresh mapping also blocks
+                $useSaved = $freshBlocking && ! $discountReview;
             }
 
             if ($useSaved) {
@@ -286,8 +293,16 @@ final class MiraSemanticMapper
                 if ($field === 'line_discount' && ($col['has_percent'] || str_contains($key, 'percent') || str_contains($key, 'pct'))) {
                     continue;
                 }
-                if ($field === 'discount_percent' && in_array($key, ['discount', 'linediscount', 'promodiscount', 'disc'], true) && $col['has_percent']) {
-                    $scores[] = ['field' => 'discount_percent', 'col' => $idx, 'score' => 0.94, 'evidence' => 'Column "'.$col['header'].'" contains percentage discount values (e.g. '.($col['samples'][0] ?? '%').').'];
+                if ($field === 'discount_percent' && $this->isAmountDiscountHeader($col['header']) && $col['has_percent']) {
+                    if ($col['all_percent']) {
+                        $scores[] = ['field' => 'discount_percent', 'col' => $idx, 'score' => 0.94, 'evidence' => 'Column "'.$col['header'].'" contains percentage discounts.'];
+                    } else {
+                        $ambiguities[] = [
+                            'field' => 'discount_percent',
+                            'question' => 'Column "'.$col['header'].'" contains values with and without percent signs. Confirm the discount format before importing.',
+                            'severity' => 'blocking',
+                        ];
+                    }
 
                     continue;
                 }
@@ -411,6 +426,13 @@ final class MiraSemanticMapper
         }
 
         return [$mapping, $details, $ambiguities];
+    }
+
+    private function isAmountDiscountHeader(string $header): bool
+    {
+        $key = preg_replace('/[^a-z0-9]/', '', strtolower($header));
+
+        return $key === 'disc' || in_array($key, self::SEMANTIC_ALIASES['line_discount'], true);
     }
 
     /** @param list<string> $aliases */
@@ -594,7 +616,7 @@ final class MiraSemanticMapper
         } catch (ConnectionException) {
             return ['provider' => $providerName, 'note' => 'AI semantic mapping timed out; fell back to deterministic mapping.', 'proposals' => []];
         } catch (\Throwable $e) {
-            Log::warning('Mira semantic mapping fallback.', ['provider' => $providerName, 'error' => $e->getMessage()]);
+            Log::warning('Mira semantic mapping fallback.', ['provider' => $providerName, 'exception_type' => $e::class]);
 
             return ['provider' => $providerName, 'note' => 'AI semantic mapping unavailable; fell back to deterministic mapping.', 'proposals' => []];
         }

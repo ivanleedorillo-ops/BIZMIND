@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ProviderRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
@@ -163,10 +164,14 @@ class GeminiProviderTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         // Simulate 429 rate limit followed by 400 API_KEY_INVALID -> must retry once, then fail (never mock!)
+        Log::spy();
         Http::fake([
             self::API_PATTERN => Http::sequence()
                 ->push(['error' => ['code' => 429, 'message' => 'Resource has been exhausted (RPM).', 'status' => 'RESOURCE_EXHAUSTED']], 429)
-                ->push(['error' => ['code' => 400, 'message' => 'API key not valid. Please pass a valid API key.', 'details' => [['reason' => 'API_KEY_INVALID']]]], 400),
+                ->push([
+                    'responseId' => self::KEY,
+                    'error' => ['code' => 400, 'message' => 'Invalid API key '.self::KEY, 'status' => self::KEY, 'details' => [['reason' => 'API_KEY_INVALID']]],
+                ], 400),
         ]);
 
         $this->post(route('admin.ai.providers.diagnostic', ['provider' => 'gemini']))->assertRedirect();
@@ -184,6 +189,8 @@ class GeminiProviderTest extends TestCase
         $this->assertSame('failed', $workflow->refresh()->status);
         $this->assertSame('provider_auth', $workflow->failure_code);
         $this->assertDatabaseCount('strategic_plans', 0);
+        Log::shouldHaveReceived('warning')->with('Gemini provider HTTP failure.', ['status' => 400, 'failure_code' => 'provider_auth'])->once();
+        $this->assertDatabaseMissing('api_usage_logs', ['provider_request_id' => self::KEY]);
     }
 
     public function test_gemini_503_high_demand_retries_cleanly_instead_of_failing_with_usage_unknown(): void

@@ -37,14 +37,15 @@ import {
     Section20Appendices,
 } from '@/components/reports/report-sections';
 import type {
-    Evidence,
+    ConsultancyReport,
     Plan,
     ReportContext,
     ReportViewMode,
 } from '@/components/reports/report-types';
+import { ErrorBoundary } from '@/components/error-boundary';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
-import { exactDecimal, money } from '@/lib/sales-display';
+import { evidenceDisplay, exactDecimal, money } from '@/lib/sales-display';
 import { workflowTime } from '@/lib/workflow-display';
 import type { WorkflowBusiness, WorkflowSummary } from '@/lib/workflow-display';
 import './report-print.css';
@@ -78,10 +79,7 @@ const EXECUTIVE_TOC: readonly TocItem[] = [
     { id: 'sec-01-cover', num: '01', label: 'Report Cover' },
     { id: 'sec-02-executive', num: '02', label: 'Executive Summary' },
     { id: 'sec-03-health', num: '03', label: 'Business Health' },
-    { id: 'sec-05-financial', num: '05', label: 'Financial Snapshot' },
     { id: 'sec-10-forecast', num: '10', label: 'Forecast Outlook' },
-    { id: 'sec-13-recommendations', num: '13', label: 'Priority Actions' },
-    { id: 'sec-19-conclusion', num: '19', label: 'Executive Conclusion' },
 ];
 
 const ACTION_PLAN_TOC: readonly TocItem[] = [
@@ -107,6 +105,7 @@ export default function StrategicPlan({
     report,
     publishedAt,
     latestRevision,
+    historicalCalculation,
     refreshUrl,
     reportsUrl,
     context,
@@ -120,6 +119,7 @@ export default function StrategicPlan({
     report: Plan;
     publishedAt: string;
     latestRevision?: number;
+    historicalCalculation?: boolean;
     refreshUrl?: string | null;
     reportsUrl: string;
     context: ReportContext;
@@ -129,6 +129,7 @@ export default function StrategicPlan({
     const [mode, setMode] = useState<ReportViewMode>('comprehensive');
     const [activeSection, setActiveSection] = useState<string>('sec-01-cover');
     const consultancy = report.consultancy;
+    const evidenceItems = report.evidence?.items ?? {};
 
     const toc = useMemo(() => {
         if (mode === 'executive') return EXECUTIVE_TOC;
@@ -238,6 +239,27 @@ export default function StrategicPlan({
                     </div>
                 }
             >
+                {historicalCalculation && (
+                    <aside className="pixel-callout pixel-callout-warning flex flex-wrap items-center justify-between gap-3 text-sm">
+                        <p>
+                            Historical report. The saved evidence uses earlier
+                            period and growth rules.
+                        </p>
+                        {refreshUrl && (
+                            <Button
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                data-print-hidden
+                            >
+                                <Link href={refreshUrl}>
+                                    Open analysis setup for a corrected report
+                                </Link>
+                            </Button>
+                        )}
+                    </aside>
+                )}
+
                 {isOutdated && (
                     <aside
                         data-print-hidden
@@ -416,129 +438,200 @@ export default function StrategicPlan({
 
                             {/* Main Report Body */}
                             <div className="min-w-0 space-y-5">
-                                <Section01Cover
-                                    consultancy={consultancy}
-                                    workflow={workflow}
-                                    publishedAt={publishedAt}
-                                />
-
-                                {(mode === 'comprehensive' ||
-                                    mode === 'executive') && (
-                                    <>
-                                        <Section02ExecutiveSummary
-                                            consultancy={consultancy}
-                                            plan={report}
-                                            items={report.evidence.items}
-                                        />
-                                        <Section03HealthAssessment
-                                            consultancy={consultancy}
-                                            items={report.evidence.items}
-                                        />
-                                    </>
-                                )}
-
-                                {mode === 'comprehensive' && (
-                                    <Section04DataQuality
+                                <ErrorBoundary
+                                    key={mode}
+                                    resetKey={workflow.id}
+                                    title="This report view could not be displayed"
+                                    description="The saved report and your data are unchanged. Try again, switch view mode, or reload the page."
+                                >
+                                    <Section01Cover
                                         consultancy={consultancy}
-                                    />
-                                )}
-
-                                {(mode === 'comprehensive' ||
-                                    mode === 'executive') && (
-                                    <Section05FinancialAnalysis
-                                        consultancy={consultancy}
-                                        currency={context.currency}
-                                    />
-                                )}
-
-                                {mode === 'comprehensive' && (
-                                    <>
-                                        <Section06SalesIntelligence
-                                            consultancy={consultancy}
-                                            currency={context.currency}
-                                        />
-                                        <Section07ProductIntelligence
-                                            consultancy={consultancy}
-                                            currency={context.currency}
-                                        />
-                                        <Section08MarketingStrategies
-                                            consultancy={consultancy}
-                                            items={report.evidence.items}
-                                        />
-                                        <Section09Swot
-                                            consultancy={consultancy}
-                                            items={report.evidence.items}
-                                        />
-                                    </>
-                                )}
-
-                                {(mode === 'comprehensive' ||
-                                    mode === 'executive') && (
-                                    <Section10ForecastOutlook
-                                        consultancy={consultancy}
-                                        context={context}
-                                    />
-                                )}
-
-                                {mode === 'comprehensive' && (
-                                    <Section11Scenarios
-                                        consultancy={consultancy}
-                                        currency={context.currency}
-                                    />
-                                )}
-
-                                {(mode === 'comprehensive' ||
-                                    mode === 'action_plan') && (
-                                    <Section12RiskRegister
-                                        consultancy={consultancy}
-                                    />
-                                )}
-
-                                <Section13Recommendations
-                                    consultancy={consultancy}
-                                    items={report.evidence.items}
-                                    expandAllDefault={mode === 'action_plan'}
-                                />
-
-                                {(mode === 'comprehensive' ||
-                                    mode === 'action_plan') && (
-                                    <>
-                                        <Section14Roadmap
-                                            consultancy={consultancy}
-                                        />
-                                        <Section15KpiFramework
-                                            consultancy={consultancy}
-                                        />
-                                        <Section16BudgetPlanning
-                                            consultancy={consultancy}
-                                        />
-                                        <Section17DecisionFramework
-                                            consultancy={consultancy}
-                                        />
-                                    </>
-                                )}
-
-                                {mode === 'comprehensive' && (
-                                    <Section18TeamSummary
-                                        consultancy={consultancy}
-                                    />
-                                )}
-
-                                {(mode === 'comprehensive' ||
-                                    mode === 'executive') && (
-                                    <Section19ExecutiveConclusion
-                                        consultancy={consultancy}
-                                    />
-                                )}
-
-                                {mode === 'comprehensive' && (
-                                    <Section20Appendices
-                                        consultancy={consultancy}
-                                        plan={report}
                                         workflow={workflow}
-                                        context={context}
+                                        publishedAt={publishedAt}
                                     />
-                                )}
+
+                                    {(mode === 'comprehensive' ||
+                                        mode === 'executive') && (
+                                        <>
+                                            <Section02ExecutiveSummary
+                                                consultancy={consultancy}
+                                                plan={report}
+                                                items={evidenceItems}
+                                                compact={mode === 'executive'}
+                                            />
+                                            {mode === 'executive' ? (
+                                                <section
+                                                    id="sec-03-health"
+                                                    className="space-y-2 rounded-md border bg-card p-4"
+                                                >
+                                                    <h2 className="font-semibold">
+                                                        Business health and what
+                                                        to measure
+                                                    </h2>
+                                                    {consultancy.health_assessment
+                                                        .slice(0, 3)
+                                                        .map((item) => (
+                                                            <p
+                                                                key={
+                                                                    item.category
+                                                                }
+                                                                className="text-sm"
+                                                            >
+                                                                <strong>
+                                                                    {
+                                                                        item.category
+                                                                    }{' '}
+                                                                    ·{' '}
+                                                                    {
+                                                                        item.status
+                                                                    }
+                                                                </strong>
+                                                                .{' '}
+                                                                {item.evidence}
+                                                            </p>
+                                                        ))}
+                                                    {consultancy
+                                                        .recommendations[0]
+                                                        ?.measurable_objectives[0] && (
+                                                        <p className="text-sm">
+                                                            First checkpoint
+                                                            metric:{' '}
+                                                            {
+                                                                consultancy
+                                                                    .recommendations[0]
+                                                                    .measurable_objectives[0]
+                                                            }
+                                                            .
+                                                        </p>
+                                                    )}
+                                                </section>
+                                            ) : (
+                                                <Section03HealthAssessment
+                                                    consultancy={consultancy}
+                                                    items={evidenceItems}
+                                                />
+                                            )}
+                                        </>
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <Section04DataQuality
+                                            consultancy={consultancy}
+                                        />
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <Section05FinancialAnalysis
+                                            consultancy={consultancy}
+                                            currency={context.currency}
+                                        />
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <>
+                                            <Section06SalesIntelligence
+                                                consultancy={consultancy}
+                                                currency={context.currency}
+                                            />
+                                            <Section07ProductIntelligence
+                                                consultancy={consultancy}
+                                                currency={context.currency}
+                                            />
+                                            <Section08MarketingStrategies
+                                                consultancy={consultancy}
+                                                items={evidenceItems}
+                                            />
+                                            <Section09Swot
+                                                consultancy={consultancy}
+                                                items={evidenceItems}
+                                            />
+                                        </>
+                                    )}
+
+                                    {(mode === 'comprehensive' ||
+                                        mode === 'executive') && (
+                                        <Section10ForecastOutlook
+                                            consultancy={consultancy}
+                                            context={context}
+                                            compact={mode === 'executive'}
+                                        />
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <Section11Scenarios
+                                            consultancy={consultancy}
+                                            currency={context.currency}
+                                        />
+                                    )}
+
+                                    {(mode === 'comprehensive' ||
+                                        mode === 'action_plan') && (
+                                        <Section12RiskRegister
+                                            consultancy={consultancy}
+                                        />
+                                    )}
+
+                                    {mode !== 'executive' && (
+                                        <Section13Recommendations
+                                            consultancy={consultancy}
+                                            items={evidenceItems}
+                                            expandAllDefault={
+                                                mode === 'action_plan'
+                                            }
+                                        />
+                                    )}
+                                    {mode === 'action_plan' && (
+                                        <PrintedActions
+                                            consultancy={consultancy}
+                                        />
+                                    )}
+
+                                    {(mode === 'comprehensive' ||
+                                        mode === 'action_plan') && (
+                                        <>
+                                            <Section14Roadmap
+                                                consultancy={consultancy}
+                                            />
+                                            <Section15KpiFramework
+                                                consultancy={consultancy}
+                                            />
+                                            <Section16BudgetPlanning
+                                                consultancy={consultancy}
+                                            />
+                                            <Section17DecisionFramework
+                                                consultancy={consultancy}
+                                            />
+                                        </>
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <Section18TeamSummary
+                                            consultancy={consultancy}
+                                        />
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <Section19ExecutiveConclusion
+                                            consultancy={consultancy}
+                                        />
+                                    )}
+
+                                    {mode === 'comprehensive' && (
+                                        <ErrorBoundary
+                                            compact
+                                            resetKey={workflow.id}
+                                            title="Evidence & audit appendix unavailable"
+                                            description="The rest of the report is still available. Try again or reload the page."
+                                        >
+                                            <Section20Appendices
+                                                consultancy={consultancy}
+                                                plan={report}
+                                                workflow={workflow}
+                                                context={context}
+                                            />
+                                        </ErrorBoundary>
+                                    )}
+                                </ErrorBoundary>
                             </div>
                         </div>
                     </>
@@ -552,6 +645,68 @@ export default function StrategicPlan({
                 )}
             </DataPage>
         </div>
+    );
+}
+
+function PrintedActions({ consultancy }: { consultancy: ConsultancyReport }) {
+    const recommendations = new Map(
+        consultancy.recommendations.map((item) => [item.id, item]),
+    );
+    return (
+        <section data-action-plan-print className="hidden print:block">
+            <h2 className="font-semibold">Management action plan</h2>
+            {consultancy.roadmap_30_60_90.map((phase) => (
+                <div key={phase.phase} className="mt-3">
+                    <h3 className="font-semibold">{phase.phase}</h3>
+                    <table className="w-full text-left [&_td]:p-2 [&_th]:p-2">
+                        <thead>
+                            <tr>
+                                <th>Action and steps</th>
+                                <th>Owner and timing</th>
+                                <th>Measure and decision</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {phase.actions.map((action) => {
+                                const recommendation = recommendations.get(
+                                    action.recommendation_id,
+                                );
+                                return (
+                                    <tr
+                                        key={action.title}
+                                        className="border-t align-top"
+                                    >
+                                        <td>
+                                            <strong>{action.title}</strong>
+                                            <ul className="list-disc pl-4">
+                                                {action.tasks.map((task) => (
+                                                    <li key={task}>{task}</li>
+                                                ))}
+                                            </ul>
+                                        </td>
+                                        <td>
+                                            {action.owner}
+                                            <br />
+                                            {action.start} · {action.target}
+                                            <br />
+                                            {action.dependencies}
+                                            <br />
+                                            {recommendation?.budget}
+                                        </td>
+                                        <td>
+                                            {action.kpi_ref}
+                                            <br />
+                                            {recommendation?.decision_rule ??
+                                                action.success_criteria}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            ))}
+        </section>
     );
 }
 
@@ -570,12 +725,6 @@ const findings: Record<string, string> = {
     compare_product_visibility: 'Revised product visibility experiment',
     measure_order_baseline: 'Record a baseline before changing promotions',
 };
-
-function evidenceValue(item: Evidence): string {
-    return item.value === null
-        ? 'Unavailable'
-        : `${exactDecimal(String(item.value))} ${item.unit}`;
-}
 
 function priorityTone(priority: string) {
     const p = priority.toLowerCase();
@@ -608,7 +757,11 @@ function LegacyReportView({
               ? `${Number(sales.provisionalGrowth) > 0 ? '+' : ''}${exactDecimal(sales.provisionalGrowth)}% (Provisional)`
               : sales.growthStatus === 'new_revenue'
                 ? 'New revenue'
-                : 'Unavailable';
+                : sales.growthStatus === 'incomparable'
+                  ? 'Withheld (unequal coverage)'
+                  : sales.growthStatus === 'insufficient'
+                    ? 'Withheld (incomplete coverage)'
+                    : 'Unavailable';
 
     return (
         <>
@@ -628,6 +781,9 @@ function LegacyReportView({
                     </h2>
                     <span className="font-mono text-xs text-muted-foreground">
                         Analysis #{workflow.id} · {workflow.model} ·{' '}
+                        {workflow.period?.label
+                            ? `${workflow.period.label} · `
+                            : ''}
                         {context.from} to {context.to} ({context.timezone})
                     </span>
                 </div>
@@ -697,6 +853,14 @@ function LegacyReportView({
                         </div>
                     ))}
                 </dl>
+                {(sales.growthStatus === 'incomparable' ||
+                    sales.growthStatus === 'insufficient' ||
+                    sales.growthStatus === 'unavailable') &&
+                    sales.growthDetail && (
+                        <p className="pixel-callout pixel-callout-warning mt-3 text-sm">
+                            {sales.growthDetail}
+                        </p>
+                    )}
             </section>
 
             <section className={panel} aria-labelledby="strategic-actions">
@@ -857,9 +1021,13 @@ function LegacyReportView({
                             id={`evidence-${id}`}
                             className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm"
                         >
-                            <dt className="font-medium">{item.label}</dt>
+                            <dt className="font-medium">
+                                {typeof item?.label === 'string'
+                                    ? item.label
+                                    : id}
+                            </dt>
                             <dd className="font-mono text-xs tabular-nums">
-                                {evidenceValue(item)}
+                                {evidenceDisplay(item?.value, item?.unit)}
                             </dd>
                         </div>
                     ))}

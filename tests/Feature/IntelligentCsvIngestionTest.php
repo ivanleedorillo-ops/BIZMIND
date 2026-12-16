@@ -10,6 +10,8 @@ use App\Models\DataImport;
 use App\Models\ImportProfile;
 use App\Models\User;
 use App\Services\DataImport\DatasetClassifier;
+use App\Services\DataImport\ImportOptions;
+use App\Services\DataImport\SalesImports;
 use App\Services\DataImport\ValueNormalizer;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -138,6 +140,55 @@ class IntelligentCsvIngestionTest extends TestCase
         $prices = $business->sales()->with('lines')->get()->map(fn ($s) => $s->lines->first()->unit_price)->sort()->values()->all();
         $this->assertSame(['95.0000', '150.0000'], $prices);
         $this->assertSame('790.00', $import->qualityReport->validation_summary['total_net_revenue']);
+    }
+
+    public function test_bayanmart_discount_mapping_preserves_totals_and_rejects_reinterpreting_an_existing_file(): void
+    {
+        $business = $this->createBusiness();
+        $csv = "Petsa;Produkto;Dami;Presyo;Puhunan;Diskwento;Kategorya\n"
+            ."2026-12-01;Bigas;2;250.00;180.00;10%;Grocery\n"
+            ."2026-12-02;Mantika;1;120.00;90.00;0%;Grocery\n";
+        $import = $this->smartUpload($business, $csv, 'bayanmart.csv');
+        $this->assertSame(ImportStatus::Committed, $import->status);
+        $this->assertSame('570.00', $import->qualityReport->validation_summary['total_net_revenue']);
+        $this->assertSame(5, $import->column_mapping['discount_percent']);
+        $repeat = $this->smartUpload($business, $csv, 'bayanmart.csv');
+        $this->assertSame(0, $repeat->qualityReport->validation_summary['new_sales']);
+
+        $legacyBusiness = $this->createBusiness();
+        $owner = auth()->user();
+        $sales = app(SalesImports::class);
+        $staged = $sales->stage($legacyBusiness, $owner, UploadedFile::fake()->createWithContent('old.csv', $csv));
+        $mapping = $staged->ingestion_metadata['semantic']['mapping'];
+        $mapping['discount_percent'] = null;
+        $sales->preview($legacyBusiness, $staged, new ImportOptions('register', $mapping, true, null, null,
+            smartNormalize: true, autoGenerateIds: true, autoGenerateSkus: true, datasetType: DatasetClassifier::TYPE_LINES_NO_ID));
+        $staged->refresh();
+        $sales->commit($legacyBusiness, $staged, $owner, $staged->preview_token);
+
+        $retry = $this->smartUpload($legacyBusiness, $csv, 'new-filename.csv');
+        $this->assertSame('register', $retry->source_system);
+        $this->assertSame(ImportStatus::Invalid, $retry->status);
+        $this->assertStringContainsString('already committed', $retry->qualityReport->validation_summary['errors'][0]['message']);
+        $this->assertSame(2, $legacyBusiness->sales()->count());
+
+        $mixed = $this->smartUpload($this->createBusiness(), str_replace(';0%;', ';20.00;', $csv), 'mixed-discounts.csv');
+        $this->assertSame('clarification_needed', $mixed->processing_stage);
+    }
+
+    public function test_bomless_cafeluna_windows_text_is_detected_after_ascii_rows(): void
+    {
+        $business = $this->createBusiness();
+        $csv = "sale_id|line_id|sale_date|sku|product_name|quantity|unit_price|unit_cost|discount\n";
+        for ($i = 1; $i <= 11; $i++) {
+            $csv .= "R{$i}|1|2026-12-01|A|Americano|1|100.00|50.00|0.00\n";
+        }
+        $csv .= "R12|1|2026-12-01|B|Caf\xE9 Latte|2|125.00|60.00|20.00\n";
+        $import = $this->smartUpload($business, $csv, 'cafeluna.csv');
+        $this->assertSame(ImportStatus::Committed, $import->status);
+        $this->assertSame('Windows-1252', $import->format_options['encoding']);
+        $this->assertSame('1330.00', $import->qualityReport->validation_summary['total_net_revenue']);
+        $this->assertDatabaseHas('products', ['business_id' => $business->id, 'name' => 'Café Latte']);
     }
 
     public function test_ambiguous_slash_dates_pause_for_clarification_instead_of_guessing(): void

@@ -5,6 +5,7 @@ import DataPage from '@/components/businesses/data-page';
 import InputError from '@/components/input-error';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { markWorkflowStarted } from '@/features/headquarters/workflow-stage';
 import { workflowTime, workflowTitle } from '@/lib/workflow-display';
@@ -52,6 +53,8 @@ export default function WorkflowIndex({
     embedded,
     selectedSource,
     sources = [],
+    periods = [],
+    periodRange,
     importUrl,
     currentRun,
     onStarted,
@@ -59,6 +62,8 @@ export default function WorkflowIndex({
     embedded?: boolean;
     selectedSource?: string | null;
     sources?: string[];
+    periods?: { value: string; label: string; description: string }[];
+    periodRange?: { min: string | null; max: string | null } | null;
     importUrl?: string | null;
     currentRun?: WorkflowSummary | null;
     providerStatus?: ProviderReadiness;
@@ -75,10 +80,16 @@ export default function WorkflowIndex({
     const start = useForm<{
         mode: WorkflowMode;
         source: string;
+        period: string;
+        from: string;
+        to: string;
         workflow: string;
     }>({
         mode: modes.default,
         source: selectedSource ?? '',
+        period: 'auto',
+        from: '',
+        to: '',
         workflow: '',
     });
 
@@ -152,6 +163,95 @@ export default function WorkflowIndex({
                                 </select>
                             </div>
                         )}
+                        {periods.length > 0 && (
+                            <>
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="analysis-period">
+                                        Analysis period
+                                    </Label>
+                                    <select
+                                        id="analysis-period"
+                                        value={start.data.period}
+                                        onChange={(event) =>
+                                            start.setData(
+                                                'period',
+                                                event.target.value,
+                                            )
+                                        }
+                                        title={
+                                            periods.find(
+                                                (period) =>
+                                                    period.value ===
+                                                    start.data.period,
+                                            )?.description
+                                        }
+                                        className="pixel-select w-auto min-w-40"
+                                    >
+                                        {periods.map((period) => (
+                                            <option
+                                                key={period.value}
+                                                value={period.value}
+                                            >
+                                                {period.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                {start.data.period === 'custom' && (
+                                    <>
+                                        <div className="grid gap-1.5">
+                                            <Label htmlFor="analysis-from">
+                                                Start date
+                                            </Label>
+                                            <Input
+                                                id="analysis-from"
+                                                type="date"
+                                                min={
+                                                    periodRange?.min ??
+                                                    '1000-01-01'
+                                                }
+                                                max={
+                                                    periodRange?.max ??
+                                                    undefined
+                                                }
+                                                value={start.data.from}
+                                                onChange={(event) =>
+                                                    start.setData(
+                                                        'from',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                        <div className="grid gap-1.5">
+                                            <Label htmlFor="analysis-to">
+                                                End date
+                                            </Label>
+                                            <Input
+                                                id="analysis-to"
+                                                type="date"
+                                                min={
+                                                    start.data.from ||
+                                                    periodRange?.min ||
+                                                    '1000-01-01'
+                                                }
+                                                max={
+                                                    periodRange?.max ??
+                                                    undefined
+                                                }
+                                                value={start.data.to}
+                                                onChange={(event) =>
+                                                    start.setData(
+                                                        'to',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    </>
+                                )}
+                            </>
+                        )}
                         {modes.live && (
                             <div className="grid gap-1.5">
                                 <Label htmlFor="analysis-mode">Provider</Label>
@@ -207,7 +307,11 @@ export default function WorkflowIndex({
                         <InputError
                             className="w-full"
                             message={
-                                start.errors.workflow ?? start.errors.source
+                                start.errors.workflow ??
+                                start.errors.period ??
+                                start.errors.source ??
+                                start.errors.from ??
+                                start.errors.to
                             }
                         />
                     </form>
@@ -253,6 +357,7 @@ export default function WorkflowIndex({
                             <tr>
                                 <th scope="col">Run</th>
                                 {embedded && <th scope="col">Sales source</th>}
+                                <th scope="col">Analysis period</th>
                                 <th scope="col">Started</th>
                                 <th scope="col">Dataset revision</th>
                                 <th scope="col">Status</th>
@@ -282,6 +387,22 @@ export default function WorkflowIndex({
                                                 {run.source ?? 'All sources'}
                                             </td>
                                         )}
+                                        <td
+                                            title={
+                                                run.period?.from &&
+                                                run.period?.to
+                                                    ? `${run.period.from} → ${run.period.to}`
+                                                    : undefined
+                                            }
+                                        >
+                                            {run.period?.label ??
+                                                (run.input_import_id
+                                                    ? 'Pinned import coverage'
+                                                    : run.purpose ===
+                                                        'diagnostic'
+                                                      ? 'Diagnostic'
+                                                      : 'Default window')}
+                                        </td>
                                         <td className="whitespace-nowrap tabular-nums">
                                             {workflowTime(run.started_at)}
                                         </td>

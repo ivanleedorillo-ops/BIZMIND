@@ -19,6 +19,7 @@ class AiWorkflow extends Model
         'forecast_cutoff', 'fingerprint', 'workflow_version', 'provider', 'model', 'budget_microusd', 'status',
         'review_round', 'evidence', 'disposition', 'failure_code', 'finished_at', 'started_at_ms', 'finished_at_ms',
         'ai_provider_id', 'ai_credential_id', 'provider_settings', 'purpose', 'source_system', 'input_import_id',
+        'analysis_preset', 'analysis_label', 'analysis_from', 'analysis_to', 'analysis_group', 'analysis_days',
     ];
 
     protected function casts(): array

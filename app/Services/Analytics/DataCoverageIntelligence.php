@@ -270,6 +270,9 @@ final class DataCoverageIntelligence
             $isConfirmed = isset($confirmed[$day]);
 
             if ($day < $window->firstDay) {
+                if ($day > $window->previousLastDay) {
+                    continue;
+                }
                 $recordedPrevious += (int) $hasRecorded;
                 $confirmedPrevious += (int) $isConfirmed;
 

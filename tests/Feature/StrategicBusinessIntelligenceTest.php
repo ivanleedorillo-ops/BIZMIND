@@ -124,7 +124,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
         $this->assertStringContainsString('NOT net profit', $safeguards);
         $this->assertNotEmpty($fin['unavailable_fields']);
         $this->assertTrue($c['validation']['passed']);
-        $this->assertSame(5, $c['validation']['checks_run']);
+        $this->assertSame(14, $c['validation']['checks_run']);
     }
 
     public function test_strategic_report_validator_strips_hallucinated_evidence_and_enforces_capabilities(): void
@@ -360,7 +360,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."POS-1,1,2026-11-15,SKU1,Milk 1L,Dairy,4,120.00,80.00\n"
                     ."POS-2,1,2026-12-01,SKU2,Cheese 200g,Dairy,3,200.00,110.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true, 'synthetic' => false],
+                ['expected_revenue' => '1080.00', 'products' => true, 'has_cost' => true, 'synthetic' => false],
             ],
             '02_filipino_tagalog_headers' => [
                 'tindahan-benta.csv',
@@ -368,7 +368,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-18,R-100,Bigas 5kg,Grocery,2,280.00,220.00\n"
                     ."2026-12-04,R-101,Mantika 1L,Grocery,3,110.00,85.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '890.00', 'products' => true, 'has_cost' => true],
             ],
             '03_semicolon_delimited' => [
                 'excel-euro.csv',
@@ -376,7 +376,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-20;INV-1;Espresso Beans;2;450.00;250.00\n"
                     ."2026-12-03;INV-2;Matcha Tin;3;380.00;190.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '2040.00', 'products' => true, 'has_cost' => true],
             ],
             '04_tab_separated_tsv' => [
                 'sheet-export.tsv',
@@ -384,7 +384,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-22\tNotebook A5\t5\t95.00\t45.00\n"
                     ."2026-12-05\tGel Pen Set\t4\t120.00\t60.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true, 'synthetic' => true],
+                ['expected_revenue' => '955.00', 'products' => true, 'has_cost' => true, 'synthetic' => true],
             ],
             '05_pipe_separated_legacy' => [
                 'legacy-pipe.txt',
@@ -392,7 +392,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-24|ORD-1|T-Shirt Medium|3|350.00|175.00\n"
                     ."2026-12-06|ORD-2|Denim Cap|2|250.00|120.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '1550.00', 'products' => true, 'has_cost' => true],
             ],
             '06_utf8_bom_crlf_quoted_commas' => [
                 'bom-quoted.csv',
@@ -400,7 +400,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-26,\"Rice, Premium 5kg\",2,310.00,240.00\r\n"
                     ."2026-12-07,\"Coffee, Dark Roast\",3,240.00,120.00\r\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '1340.00', 'products' => true, 'has_cost' => true],
             ],
             '07_currency_symbols_and_percent_discounts' => [
                 'currency-discounts.csv',
@@ -408,7 +408,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-28,Shampoo 400ml,2,\"₱1,250.00\",10%,PHP 600.00\n"
                     ."2026-12-08,Conditioner 400ml,2,\"PHP 450.00\",5%,220.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '3105.00', 'products' => true, 'has_cost' => true],
             ],
             '08_missing_sale_and_line_ids' => [
                 'no-receipt-ids.csv',
@@ -416,7 +416,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-29,Bread Loaf,4,75.00,45.00\n"
                     ."2026-12-09,Butter 200g,3,145.00,95.00\n",
                 'committed',
-                ['products' => true, 'synthetic' => true],
+                ['expected_revenue' => '735.00', 'products' => true, 'synthetic' => true],
             ],
             '09_missing_product_skus' => [
                 'no-sku.csv',
@@ -424,7 +424,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."INV-90,2026-11-30,Iced Latte,Drinks,6,140.00,55.00\n"
                     ."INV-91,2026-12-10,Croissant,Pastry,5,110.00,48.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '1390.00', 'products' => true, 'has_cost' => true],
             ],
             '10_missing_unit_costs' => [
                 'no-costs.csv',
@@ -432,7 +432,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-12-01,R1,Phone Case,3,299.00\n"
                     ."2026-12-11,R2,USB-C Cable,4,199.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => false],
+                ['expected_revenue' => '1693.00', 'products' => true, 'has_cost' => false],
             ],
             '11_intro_metadata_and_grand_total_row' => [
                 'excel-report.csv',
@@ -444,7 +444,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-12-12,Socks Pack,5,180.00,70.00\n"
                     ."Grand Total,,7,4500.00,2250.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '4500.00', 'products' => true, 'has_cost' => true],
             ],
             '12_type_c_daily_sales_summary' => [
                 'daily-summary.csv',
@@ -453,7 +453,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-12-02,14100.00,38\n"
                     ."2026-12-03,11800.00,29\n",
                 'committed',
-                ['products' => false, 'has_cost' => false],
+                ['expected_revenue' => '38400.00', 'products' => false, 'has_cost' => false],
             ],
             '13_type_d_monthly_sales_summary' => [
                 'monthly-summary.csv',
@@ -462,7 +462,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-10,92000.00,56000.00\n"
                     ."2026-11,98500.00,59000.00\n",
                 'committed',
-                ['products' => false, 'has_cost' => true],
+                ['expected_revenue' => '275500.00', 'products' => false, 'has_cost' => true],
             ],
             '14_type_e_product_summary' => [
                 'product-summary.csv',
@@ -470,7 +470,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-11-01,2026-11-30,Arabica 1kg,Coffee,45,38250.00,21000.00\n"
                     ."2026-11-01,2026-11-30,Oat Milk 1L,Dairy,80,14400.00,9600.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true],
+                ['expected_revenue' => '52650.00', 'products' => true, 'has_cost' => true],
             ],
             '15_type_f_wide_monthly_crosstab' => [
                 'wide-crosstab.csv',
@@ -478,7 +478,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."Cold Brew Bottle,18000,21500,24200\n"
                     ."Matcha Latte Mix,12400,13900,15800\n",
                 'committed',
-                ['products' => true, 'has_cost' => false],
+                ['expected_revenue' => '105800.00', 'products' => true, 'has_cost' => false],
             ],
             '16_partial_period_unconfirmed' => [
                 'partial-week.csv',
@@ -486,7 +486,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."2026-12-05,Water Bottle,10,40.00,20.00\n"
                     ."2026-12-12,Energy Bar,8,75.00,35.00\n",
                 'committed',
-                ['products' => true, 'has_cost' => true, 'unconfirmed' => true],
+                ['expected_revenue' => '1000.00', 'products' => true, 'has_cost' => true, 'unconfirmed' => true],
             ],
             '17_confirmed_zero_sales_closure' => [
                 'with-zero-day.csv',
@@ -494,7 +494,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
                     ."Z1,1,2026-12-10,SKU-Z,Soup Bowl,5,150.00,70.00\n"
                     ."Z2,1,2026-12-12,SKU-Z,Soup Bowl,6,150.00,70.00\n",
                 'committed',
-                ['products' => true, 'zero_day' => '2026-12-11'],
+                ['expected_revenue' => '1650.00', 'products' => true, 'zero_day' => '2026-12-11'],
             ],
             '18_duplicate_upload_idempotency' => [
                 'duplicate-check.csv',

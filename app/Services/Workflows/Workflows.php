@@ -11,6 +11,7 @@ use App\Models\AiWorkflow;
 use App\Models\Business;
 use App\Models\StrategicPlan;
 use App\Models\User;
+use App\Services\Analytics\AnalysisScope;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\Forecasting\RevenueForecasts;
 use App\Services\Providers\ProviderConfiguration;
@@ -44,11 +45,21 @@ final class Workflows
         private WorkflowOutput $output,
         private WorkflowPlan $plans,
         private HqActivity $hq,
+        private AnalysisScope $scope,
     ) {}
 
-    public function start(Business $business, User $owner, ?string $mode = null, bool $diagnostic = false, ?string $source = null, ?int $inputImportId = null): AiWorkflow
-    {
-        return DB::transaction(function () use ($business, $owner, $mode, $diagnostic, $source, $inputImportId) {
+    public function start(
+        Business $business,
+        User $owner,
+        ?string $mode = null,
+        bool $diagnostic = false,
+        ?string $source = null,
+        ?int $inputImportId = null,
+        ?string $period = null,
+        ?string $from = null,
+        ?string $to = null,
+    ): AiWorkflow {
+        return DB::transaction(function () use ($business, $owner, $mode, $diagnostic, $source, $inputImportId, $period, $from, $to) {
             $business = Business::query()->lockForUpdate()->findOrFail($business->id);
             $this->requireOwner($business, $owner);
             $purpose = $diagnostic ? 'diagnostic' : 'analysis';
@@ -62,15 +73,31 @@ final class Workflows
             }
 
             $active = $business->workflows()->whereIn('status', AiWorkflow::ACTIVE)->latest('id')->first();
+            if (! $diagnostic && ! $this->analytics->hasCommittedData($business, $source)) {
+                throw ValidationException::withMessages(['workflow' => $source === null ? 'Commit a sales CSV before starting an analysis.' : 'The selected source has no committed sales.']);
+            }
+
+            // Pin the selected strategic period before any work starts. Import-pinned runs keep
+            // the import's own coverage and diagnostics never carry an analysis scope.
+            $scope = $diagnostic || $inputImportId !== null
+                ? null
+                : $this->scope->resolve($business, $period, $from, $to, $source);
+
             if ($active !== null) {
-                if ($active->purpose !== $purpose || $active->source_system !== $source || $active->input_import_id !== $inputImportId || ($mode !== null && $active->provider !== $mode)) {
+                $sameScope = $scope === null
+                    ? $active->analysis_preset === null
+                    : ($active->analysis_preset === $scope['preset']
+                        && (string) $active->analysis_from === (string) $scope['from']
+                        && (string) $active->analysis_to === (string) $scope['to']);
+                if ($active->purpose !== $purpose || $active->source_system !== $source || $active->input_import_id !== $inputImportId || ($mode !== null && $active->provider !== $mode) || ! $sameScope) {
                     throw ValidationException::withMessages(['workflow' => 'Another analysis or diagnostic is already in progress for this business.']);
                 }
 
                 return $active;
             }
-            if (! $diagnostic && ! $this->analytics->hasCommittedData($business, $source)) {
-                throw ValidationException::withMessages(['workflow' => $source === null ? 'Commit a sales CSV before starting an analysis.' : 'The selected source has no committed sales.']);
+
+            if ($scope !== null && ! $this->scope->hasData($business, $scope, $source)) {
+                throw ValidationException::withMessages(['period' => 'No committed sales exist in the selected analysis period.']);
             }
 
             $cutoffs = $diagnostic ? [] : $this->forecasts->suggestedCutoffs($business, $this->analytics->sources($business));
@@ -87,12 +114,16 @@ final class Workflows
             ];
             if (! $diagnostic) {
                 $fingerprintInput[] = WorkflowPlan::VERSION;
+                $fingerprintInput[] = SalesAnalytics::VERSION;
             }
             if ($source !== null) {
                 $fingerprintInput[] = $source;
             }
             if ($inputImportId !== null) {
                 $fingerprintInput[] = ['import' => $inputImportId];
+            }
+            if ($scope !== null) {
+                $fingerprintInput[] = ['scope' => $scope['preset'], $scope['from'], $scope['to'], $scope['group']];
             }
             if ($pin['provider'] !== 'mock') {
                 $fingerprintInput[] = [$purpose, $pin['ai_credential_id'], $pin['provider_settings']];
@@ -108,6 +139,9 @@ final class Workflows
                 'currency_code' => $business->currency_code, 'business_timezone' => $business->timezone,
                 'forecast_cutoff' => $cutoff, 'workflow_version' => $version, 'fingerprint' => $fingerprint,
                 'status' => 'queued', 'review_round' => 0, 'purpose' => $purpose, 'source_system' => $source, 'input_import_id' => $inputImportId,
+                'analysis_preset' => $scope['preset'] ?? null, 'analysis_label' => $scope['label'] ?? null,
+                'analysis_from' => $scope['from'] ?? null, 'analysis_to' => $scope['to'] ?? null,
+                'analysis_group' => $scope['group'] ?? null, 'analysis_days' => $scope['days'] ?? null,
                 'started_at_ms' => $this->nowMs(),
                 ...$pin,
             ]);
@@ -313,9 +347,16 @@ final class Workflows
     /** @param list<string> $recommendations */
     private function publish(AiWorkflow $workflow, array $recommendations): void
     {
+        try {
+            $content = $this->plans->assemble($workflow, $recommendations);
+        } catch (\DomainException) {
+            $this->terminate($workflow, 'failed', 'financial_evidence_conflict');
+
+            return;
+        }
         StrategicPlan::query()->create([
             'business_id' => $workflow->business_id, 'ai_workflow_id' => $workflow->id,
-            'schema_version' => WorkflowPlan::VERSION, 'content' => $this->plans->assemble($workflow, $recommendations),
+            'schema_version' => WorkflowPlan::VERSION, 'content' => $content,
         ]);
         $this->event($workflow, 'report_created');
         $this->terminate($workflow, 'completed');

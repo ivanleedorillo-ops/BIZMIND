@@ -3,6 +3,8 @@
 namespace App\Services\Workflows;
 
 use App\Models\AiWorkflow;
+use App\Models\Business;
+use App\Services\Forecasting\ForecastReviewCalendar;
 use LogicException;
 
 final class WorkflowPlan
@@ -14,6 +16,7 @@ final class WorkflowPlan
     public function __construct(
         private WorkflowOutput $output,
         private StrategicReportValidator $validator,
+        private ForecastReviewCalendar $forecastReview,
     ) {}
 
     /**
@@ -29,6 +32,23 @@ final class WorkflowPlan
         $quality = $evidence['quality'];
         $planning = $evidence['planning'] ?? [];
         $intel = $evidence['intelligence'] ?? [];
+        $forecastCalendar = $intel['diagnostics']['forecast_freshness'] ?? null;
+        $publicationDate = now($workflow->business_timezone)->toDateString();
+        if ($workflow->forecast_id !== null && isset($forecastCalendar['as_of']) && $forecastCalendar['as_of'] !== $publicationDate) {
+            $business = Business::query()->findOrFail($workflow->business_id);
+            $business->data_revision = $workflow->data_revision;
+            $business->currency_code = $workflow->currency_code;
+            $business->timezone = $workflow->business_timezone;
+            $forecast = $business->forecasts()->findOrFail($workflow->forecast_id);
+            $updatedCalendar = $this->forecastReview->describe($business, $forecast, $publicationDate);
+            $intel['diagnostics']['forecast_freshness'] = array_replace($forecastCalendar, $updatedCalendar);
+            if ($forecastCalendar['ready'] ?? false) {
+                $intel['forecast_interpretation']['plain_english'] = sprintf(
+                    'At publication on %s, %d forecast periods had elapsed, %d were ongoing, and %d were fully upcoming.',
+                    $publicationDate, $updatedCalendar['elapsed_periods'], $updatedCalendar['ongoing_periods'], $updatedCalendar['upcoming_periods'],
+                );
+            }
+        }
         $items = $evidence['items'] ?? [];
         $findings = $this->output->latestFindings($workflow);
 
@@ -40,6 +60,9 @@ final class WorkflowPlan
         if ($needsChecks && in_array($coverageAction, $recommendations, true)) {
             $recommendations = [$coverageAction, ...array_values(array_diff($recommendations, [$coverageAction]))];
         }
+        $materialIds = ['investigate_receipt_decline', 'investigate_unit_cost', 'investigate_loss_sales'];
+        $investigations = array_values(array_intersect($materialIds, $recommendations));
+        $recommendations = [...$investigations, ...array_values(array_diff($recommendations, $investigations))];
 
         $actions = [];
         $detailedRecommendations = [];
@@ -49,7 +72,7 @@ final class WorkflowPlan
             $references = array_values(array_unique(array_filter([$primaryRef, ...$spec['supporting']])));
             $references = array_values(array_filter($references, static fn (string $key) => isset($items[$key])));
 
-            $wait = ($missingDays > 0 && ! in_array($id, [$coverageAction, 'track_sales', 'stabilize_sales_cadence'], true))
+            $wait = ($missingDays > 0 && ! in_array($id, [$coverageAction, 'track_sales', 'stabilize_sales_cadence', ...$materialIds], true))
                 || ($missingCosts > 0 && in_array($id, ['track_gross_profit', 'test_product_visibility', 'compare_product_visibility', 'optimize_product_margins', 'promote_high_margin_products', 'test_bundle_experiment'], true));
 
             $priority = $spec['force_priority'] ?? ($wait ? 'Medium' : ($position <= 1 ? 'High' : 'Medium'));
@@ -121,14 +144,21 @@ final class WorkflowPlan
         $marketingStrategies = $this->buildMarketingStrategies($planning, $intel, $quality, $recommendations);
         $swot = $this->buildSwot($intel, $quality);
         $riskRegister = $this->buildRiskRegister($intel, $quality);
-        $roadmap = $this->buildRoadmap($detailedRecommendations, $missingDays > 0, $missingCosts > 0);
-        $kpiFramework = $this->buildKpiFramework($planning, $intel, $quality, $detailedRecommendations);
+        $diagnostics = is_array($intel['diagnostics'] ?? null) ? $intel['diagnostics'] : [];
+        $roadmap = $this->buildRoadmap($detailedRecommendations, $missingDays > 0, $diagnostics['forecast_freshness'] ?? []);
+        $kpiFramework = $this->buildKpiFramework($planning, $intel, $quality, $detailedRecommendations, $diagnostics);
         $budgetPlanning = $this->buildBudgetPlanning($detailedRecommendations, $intel);
         $decisionFramework = $this->buildDecisionFramework($intel, $quality);
         $teamSummary = $this->buildTeamSummary($workflow, $intel, $quality, $detailedRecommendations);
         $executiveConclusion = $this->buildExecutiveConclusion($planning, $intel, $quality, $detailedRecommendations);
 
+        $forecastOutlook = is_array($intel['forecast_interpretation'] ?? null) ? $intel['forecast_interpretation'] : ['ready' => false];
+        if (isset($diagnostics['forecast_freshness'])) {
+            $forecastOutlook['freshness'] = $diagnostics['forecast_freshness'];
+        }
+
         $period = $intel['period'] ?? ['from' => null, 'to' => null, 'days' => (int) $quality['days'], 'is_undated' => $isUndated];
+        $analysisScope = $evidence['analysis_scope'] ?? null;
         $cover = [
             'report_title' => 'Comprehensive Business Performance Analysis & Strategic Growth Plan',
             'report_reference' => sprintf('BM-%s-W%d-R%d', now()->format('Ymd'), $workflow->id, $workflow->data_revision),
@@ -150,6 +180,7 @@ final class WorkflowPlan
             'workflow_id' => $workflow->id,
             'provider_mode' => $workflow->provider,
             'completeness_status' => $isUndated ? 'undated' : ($quality['coverage_status'] ?? 'awaiting_confirmation'),
+            'analysis_scope' => $analysisScope,
         ];
 
         $dataQuality = [
@@ -189,6 +220,7 @@ final class WorkflowPlan
             ],
             'actions' => $actions,
             'evidence' => $evidence,
+            'analysis_scope' => $analysisScope,
             'review' => $workflow->disposition,
             'consultancy' => [
                 'report_version' => self::CONSULTANCY_VERSION,
@@ -197,11 +229,11 @@ final class WorkflowPlan
                 'health_assessment' => $intel['health'] ?? [],
                 'data_quality' => $dataQuality,
                 'financial_analysis' => $this->buildFinancialNarrative($planning, $intel, $quality),
-                'sales_intelligence' => $this->buildSalesIntelligence($intel, $quality),
+                'sales_intelligence' => $this->buildSalesIntelligence($intel, $quality, $diagnostics),
                 'product_intelligence' => $intel['products'] ?? ['supported' => false],
                 'marketing_strategies' => $marketingStrategies,
                 'swot' => $swot,
-                'forecast_outlook' => $intel['forecast_interpretation'] ?? ['ready' => false],
+                'forecast_outlook' => $forecastOutlook,
                 'scenarios' => $intel['scenarios'] ?? ['supported' => false],
                 'risk_register' => $riskRegister,
                 'recommendations' => $detailedRecommendations,
@@ -268,6 +300,21 @@ final class WorkflowPlan
         };
 
         $keyFindings = [];
+        $receipts = $intel['trading']['receipts'] ?? null;
+        if ($receipts !== null && (float) $receipts['revenue_change_pct'] < -12.0) {
+            $keyFindings[] = [
+                'title' => 'Quarterly decline and smaller receipts',
+                'detail' => sprintf(
+                    'Comparable 90-day revenue changed %s%% and gross profit changed %s. Receipts moved from %d to %d. Average receipt value fell from %s %s to %s %s.',
+                    $receipts['revenue_change_pct'],
+                    $receipts['gross_profit_change_pct'] === null ? 'by an unavailable amount' : $receipts['gross_profit_change_pct'].'%',
+                    $receipts['prior']['receipts'],
+                    $receipts['recent']['receipts'],
+                    $cur, $receipts['prior']['average_receipt'], $cur, $receipts['recent']['average_receipt'],
+                ),
+                'evidence_ids' => ['sales.growth_90d', 'trading.gross_profit_change', 'trading.receipt_effect', 'trading.receipt_count_effect'],
+            ];
+        }
         if ($rev !== null) {
             $keyFindings[] = [
                 'title' => 'Revenue & profitability baseline',
@@ -285,6 +332,17 @@ final class WorkflowPlan
                     'title' => 'Comparable sales momentum',
                     'detail' => sprintf('%s showed %s%s%% (%s %s vs. %s %s; %s).', $comp['label'], $sign, $comp['growth_pct'], $cur, $this->fmt($comp['current_revenue']), $cur, $this->fmt($comp['previous_revenue']), $comp['status']),
                     'evidence_ids' => $comp['key'] === 'full_window' ? ['sales.growth'] : ['sales.recent_growth'],
+                ];
+                break;
+            }
+        }
+
+        foreach ($comps as $comp) {
+            if (($comp['status'] ?? null) === 'incomparable') {
+                $keyFindings[] = [
+                    'title' => 'Growth comparability safeguard',
+                    'detail' => (string) ($comp['note'] ?? 'Revenue growth was withheld because recorded coverage differs materially between the selected period and the preceding period.'),
+                    'evidence_ids' => ['sales.growth', 'data.recorded_coverage'],
                 ];
                 break;
             }
@@ -427,13 +485,58 @@ final class WorkflowPlan
             ];
         }
 
+        $diagnostics = is_array($intel['diagnostics'] ?? null) ? $intel['diagnostics'] : [];
+        $leakage = is_array($diagnostics['profit_leakage'] ?? null) ? $diagnostics['profit_leakage'] : [];
+        $driverWindow = is_array($diagnostics['revenue_drivers']['window'] ?? null) ? $diagnostics['revenue_drivers']['window'] : null;
+
+        if (($leakage['discount_cost'] ?? null) !== null) {
+            $topDiscount = $leakage['top_discount_products'][0] ?? null;
+            $recovery = $leakage['recovery']['ten_percent_of_discounts'] ?? null;
+            $metrics[] = [
+                'name' => 'Discount cost & profit leakage',
+                'value' => sprintf(
+                    '%s %s (%s%% of gross sales)',
+                    $cur,
+                    $this->fmt($leakage['discount_cost']),
+                    $leakage['discount_rate_pct'] ?? 'n/a',
+                ),
+                'meaning' => 'Recorded discounts are the gap between gross sales and net revenue. They are a direct profit leakage only where the same units would otherwise have sold at full price; this dataset cannot prove that counterfactual.',
+                'implication' => $topDiscount !== null
+                    ? sprintf('%s carries the largest recorded discount (%s %s). Review whether the depth was planned and whether volume or basket size actually rose.', (string) ($topDiscount['name'] ?? 'The top item'), $cur, $this->fmt($topDiscount['discounts'] ?? null))
+                    : 'No product-level discount concentration is available in this dataset.',
+                'next_step' => $recovery !== null
+                    ? sprintf('Test a targeted %s %s discount reduction on the highest-discount items; treat the %s recovery as a hypothetical, volume-held-constant ceiling, not a forecast.', $cur, $this->fmt($recovery), $cur)
+                    : 'Record discount reasons and campaign periods so future leakage can be separated from planned promotions.',
+            ];
+        }
+
+        if ($driverWindow !== null) {
+            $metrics[] = [
+                'name' => 'Revenue drivers: volume vs. price/mix',
+                'value' => sprintf(
+                    'Volume %s %s; price/mix %s %s',
+                    $cur,
+                    $this->fmt($driverWindow['volume_effect'] ?? null),
+                    $cur,
+                    $this->fmt($driverWindow['price_mix_effect'] ?? null),
+                ),
+                'meaning' => 'The selected-window revenue change is split into a unit-volume effect at the prior average net price and an average-net-price/mix effect at current volume. Average net price includes discounts and product mix.',
+                'implication' => (string) ($driverWindow['interpretation'] ?? 'No driver interpretation is available.'),
+                'next_step' => 'Pair the volume effect with stockout and campaign notes, and the price/mix effect with discount and assortment changes, before choosing a pricing or promotion action.',
+            ];
+        }
+
         return [
             'metrics' => $fin,
             'interpretations' => $metrics,
+            'revenue_drivers' => $diagnostics['revenue_drivers'] ?? null,
+            'profit_leakage' => $diagnostics['profit_leakage'] ?? null,
+            'trading' => $intel['trading'] ?? null,
             'terminology_safeguards' => [
                 'Gross profit reflects net revenue minus recorded unit product costs only; it is NOT net profit.',
                 'Sales revenue does not equal available cash or spending capacity after operating expenses.',
                 'Where original receipt IDs were absent, sales-line records are explicitly labeled as estimates rather than customer transaction counts.',
+                'Discount recovery figures are hypothetical, hold volume constant, and are not forecasts or guaranteed savings.',
             ],
         ];
     }
@@ -441,15 +544,18 @@ final class WorkflowPlan
     /**
      * @param  array<string, mixed>  $intel
      * @param  array<string, mixed>  $quality
+     * @param  array<string, mixed>  $diagnostics
      * @return array<string, mixed>
      */
-    private function buildSalesIntelligence(array $intel, array $quality): array
+    private function buildSalesIntelligence(array $intel, array $quality, array $diagnostics = []): array
     {
         $period = $intel['period'] ?? [];
         $fin = $intel['financials'] ?? [];
 
         return [
             'comparisons' => $intel['comparisons'] ?? [],
+            'horizons' => $diagnostics['horizons'] ?? null,
+            'partial_period' => $diagnostics['partial_period'] ?? null,
             'weekday_analysis' => $intel['weekday_analysis'] ?? ['supported' => false],
             'monthly_series' => $fin['monthly_series'] ?? [],
             'weekly_series' => $fin['weekly_series'] ?? [],
@@ -910,15 +1016,38 @@ final class WorkflowPlan
      * @param  list<array<string, mixed>>  $recommendations
      * @return list<array<string, mixed>>
      */
-    private function buildRoadmap(array $recommendations, bool $coverageMissing, bool $costsMissing): array
+    private function buildRoadmap(array $recommendations, bool $coverageMissing, array $forecastCalendar): array
     {
         $p30 = [];
         $p60 = [];
         $p90 = [];
+        $operational = [];
 
         foreach ($recommendations as $rec) {
             $id = $rec['id'];
-            if (in_array($id, ['review_cost_coverage', 'track_sales', 'measure_order_baseline'], true)) {
+            if ($id === 'track_forecast') {
+                $operational[] = [
+                    'title' => $rec['title'],
+                    'recommendation_id' => $id,
+                    'objective' => $rec['objective'],
+                    'owner' => $rec['owner'],
+                    'start' => $forecastCalendar['next_review_on'] ?? 'When confirmed actuals are uploaded',
+                    'target' => 'Review each saved period on the dates below',
+                    'tasks' => array_map(
+                        fn ($period) => $period['from'].' to '.$period['to'].' · '.($period['review_on'] ?? 'Upload and confirm actuals before reviewing'),
+                        $forecastCalendar['periods'] ?? [],
+                    ),
+                    'dependencies' => $rec['dependencies'],
+                    'resources' => $rec['resources'],
+                    'kpi_ref' => $rec['measurable_objectives'][0],
+                    'success_criteria' => 'Use matching confirmed actuals and keep retrospective reviews separate from future planning.',
+                    'review_method' => $rec['review_schedule'],
+                ];
+
+                continue;
+            }
+            $material = str_starts_with($id, 'investigate_');
+            if ($material || in_array($id, ['review_cost_coverage', 'track_sales', 'measure_order_baseline'], true)) {
                 $p30[] = [
                     'title' => $rec['title'],
                     'recommendation_id' => $id,
@@ -926,11 +1055,11 @@ final class WorkflowPlan
                     'tasks' => array_slice($rec['steps'], 0, 3),
                     'owner' => $rec['owner'],
                     'start' => 'Week 1',
-                    'target' => 'Day 14–30',
+                    'target' => $material ? 'Day 7 review' : 'Day 14–30',
                     'dependencies' => $rec['dependencies'],
                     'resources' => $rec['resources'],
                     'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
-                    'success_criteria' => 'Verified baseline logged and reporting completeness/costs reconciled.',
+                    'success_criteria' => $material ? $rec['measurable_objectives'][0] : 'Verified baseline logged and reporting completeness/costs reconciled.',
                     'review_method' => $rec['review_schedule'],
                 ];
             } elseif (in_array($id, ['test_product_visibility', 'compare_product_visibility', 'promote_high_margin_products', 'launch_period_demand_campaign', 'test_bundle_experiment', 'stabilize_sales_cadence'], true)) {
@@ -989,6 +1118,7 @@ final class WorkflowPlan
         }
 
         return array_values(array_filter([
+            $operational !== [] ? ['phase' => 'Forecast Review', 'theme' => 'Calendar-dated operating tasks', 'actions' => $operational] : null,
             $p30 !== [] ? ['phase' => 'First 30 Days', 'theme' => 'Establish Baselines & Confirm Data', 'actions' => $p30] : null,
             $p60 !== [] ? ['phase' => 'Days 31–60', 'theme' => 'Run Controlled Pilots & Optimize Margin', 'actions' => $p60] : null,
             $p90 !== [] ? ['phase' => 'Days 61–90', 'theme' => 'Evaluate, Recalibrate & Selectively Scale', 'actions' => $p90] : null,
@@ -1002,9 +1132,10 @@ final class WorkflowPlan
      * @param  array<string, mixed>  $intel
      * @param  array<string, mixed>  $quality
      * @param  list<array<string, mixed>>  $recommendations
+     * @param  array<string, mixed>  $diagnostics
      * @return list<array<string, mixed>>
      */
-    private function buildKpiFramework(array $planning, array $intel, array $quality, array $recommendations): array
+    private function buildKpiFramework(array $planning, array $intel, array $quality, array $recommendations, array $diagnostics = []): array
     {
         $fin = $intel['financials'] ?? [];
         $prod = $intel['products'] ?? [];
@@ -1013,7 +1144,9 @@ final class WorkflowPlan
         $cur = $planning['currency'] ?? 'PHP';
         $isUndated = ! empty($quality['undated_summary']);
         $range = $isUndated ? 'Aggregated product summary (undated)' : (($period['from'] ?? '').' to '.($period['to'] ?? ''));
-        $firstRec = $recommendations[0]['id'] ?? 'foundation';
+        $recIds = array_column($recommendations, 'id');
+        $routineIds = array_values(array_filter($recIds, fn (string $id) => ! str_starts_with($id, 'investigate_')));
+        $firstRec = $routineIds[0] ?? 'foundation';
 
         $kpis = [
             [
@@ -1049,6 +1182,88 @@ final class WorkflowPlan
                 'limitations' => 'Requires owner verification against source POS/accounting ledger.',
             ]]),
         ];
+
+        $thirtyDay = null;
+        foreach ((array) ($diagnostics['horizons']['items'] ?? []) as $horizon) {
+            if (is_array($horizon) && ($horizon['key'] ?? null) === '30d') {
+                $thirtyDay = $horizon;
+                break;
+            }
+        }
+        if ($thirtyDay !== null && ($thirtyDay['growth_pct'] ?? null) !== null) {
+            $kpis[] = [
+                'name' => '30-day comparable revenue growth',
+                'definition' => 'Recorded net revenue in the latest 30 days versus the preceding 30 equal calendar days, expressed as a percentage of the prior window.',
+                'baseline' => sprintf(
+                    '%s%% (%s; %s vs %s)',
+                    $thirtyDay['growth_pct'],
+                    (string) ($thirtyDay['status'] ?? 'provisional'),
+                    (string) ($thirtyDay['current_period'] ?? ''),
+                    (string) ($thirtyDay['previous_period'] ?? ''),
+                ),
+                'baseline_period' => $range,
+                'proposed_target' => 'Owner-defined; maintain or improve the comparable 30-day rate without annualizing it',
+                'formula' => '((Current 30-day net revenue − Prior 30-day net revenue) ÷ Prior 30-day net revenue) × 100',
+                'unit' => '%',
+                'frequency' => 'Monthly (rolling 30 days)',
+                'owner' => 'Owner or operations manager',
+                'review_date' => 'Every 30 days',
+                'recommendation_id' => in_array('stabilize_sales_cadence', $recIds, true) ? 'stabilize_sales_cadence' : $firstRec,
+                'required_data' => 'Equal-length current and prior windows with comparable recorded coverage',
+                'limitations' => 'Short-horizon growth is volatile. It is withheld when recorded coverage differs materially or either window is less than half covered.',
+            ];
+        }
+
+        $leakage = is_array($diagnostics['profit_leakage'] ?? null) ? $diagnostics['profit_leakage'] : [];
+        if (($leakage['discount_rate_pct'] ?? null) !== null) {
+            $kpis[] = [
+                'name' => 'Discount rate & profit leakage',
+                'definition' => 'Line discounts as a percentage of gross sales before discounts, with the top discounted items and hypothetical recovery ceiling disclosed separately.',
+                'baseline' => sprintf(
+                    '%s%% (%s %s discounts on %s %s gross sales)',
+                    $leakage['discount_rate_pct'],
+                    $cur,
+                    $this->fmt($leakage['discount_cost'] ?? null),
+                    $cur,
+                    $this->fmt($fin['gross_sales'] ?? null),
+                ),
+                'baseline_period' => $range,
+                'proposed_target' => 'Owner-defined ceiling; review the highest-discount items before renewing or deepening offers',
+                'formula' => '(Sum of line discounts ÷ Gross sales before discounts) × 100',
+                'unit' => '%',
+                'frequency' => 'Monthly & per campaign',
+                'owner' => 'Owner or merchandising lead',
+                'review_date' => 'Month-end close and after each campaign',
+                'recommendation_id' => in_array('optimize_product_margins', $recIds, true) ? 'optimize_product_margins' : (in_array('test_bundle_experiment', $recIds, true) ? 'test_bundle_experiment' : $firstRec),
+                'required_data' => 'Line-level gross sales and discount amounts with dated costs',
+                'limitations' => 'Discount recovery is hypothetical and holds volume constant; it is not guaranteed savings or a forecast.',
+            ];
+        }
+
+        $freshness = is_array($diagnostics['forecast_freshness'] ?? null) ? $diagnostics['forecast_freshness'] : [];
+        if (! empty($freshness['ready'])) {
+            $kpis[] = [
+                'name' => 'Forecast freshness',
+                'definition' => 'Age of the saved statistical forecast and the gap between its cutoff and the latest closed reporting date.',
+                'baseline' => sprintf(
+                    '%s (generated %s; cutoff %s; cutoff lag %s days)',
+                    (string) ($freshness['status'] ?? 'unknown'),
+                    (string) ($freshness['generated_at'] ?? 'unknown'),
+                    (string) ($freshness['cutoff'] ?? 'unknown'),
+                    $freshness['cutoff_lag_days'] === null ? 'unknown' : (string) $freshness['cutoff_lag_days'],
+                ),
+                'baseline_period' => $range,
+                'proposed_target' => 'Regenerate at every closed-period boundary before committing inventory or campaign spend',
+                'formula' => 'Latest closed reporting date − Forecast cutoff date',
+                'unit' => 'days',
+                'frequency' => 'Each reporting cycle',
+                'owner' => 'Owner or finance lead',
+                'review_date' => 'Before each purchasing or campaign commitment',
+                'recommendation_id' => in_array('track_forecast', $recIds, true) ? 'track_forecast' : $firstRec,
+                'required_data' => 'Confirmed closed periods and a pinned forecast cutoff',
+                'limitations' => 'Freshness does not validate forecast accuracy; use holdout MAE and variance tracking together.',
+            ];
+        }
 
         if (($fin['gross_margin_pct'] ?? null) !== null) {
             $kpis[] = [
@@ -1101,6 +1316,40 @@ final class WorkflowPlan
                 'recommendation_id' => in_array('track_forecast', array_column($recommendations, 'id'), true) ? 'track_forecast' : $firstRec,
                 'required_data' => 'Closed-period confirmed revenue compared against pinned forecast',
                 'limitations' => 'Unplanned closures or major promotions naturally widen forecast variance.',
+            ];
+        }
+
+        $trading = $intel['trading'] ?? [];
+        $receipt = $trading['receipts']['recent'] ?? [];
+        $cost = collect($trading['cost_changes'] ?? [])->first(fn ($row) => (float) $row['unit_cost_change'] > 0
+            && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
+            && (float) $row['after']['gross_margin_pct'] < (float) $row['before']['gross_margin_pct']) ?? [];
+        $loss = $trading['loss_making_sales'][0]['loss'] ?? [];
+        $investigationMetrics = [
+            'investigate_receipt_decline' => ['Average receipt value', $receipt['average_receipt'] ?? null, 'Recorded net revenue ÷ verified receipt count', $trading['receipts']['current_period'] ?? $range],
+            'investigate_unit_cost' => ['Observed unit cost', $cost['latest_unit_cost'] ?? null, 'Verified supplier unit cost for the same SKU and pack size', $cost['after']['from'] ?? $range],
+            'investigate_loss_sales' => ['Gross profit on below-cost sales', $loss['gross_profit'] ?? null, 'Sum of net revenue less recorded product cost for lines sold below cost', $trading['recent_from'] ?? $range],
+        ];
+        foreach ($recommendations as $recommendation) {
+            $id = $recommendation['id'];
+            if (! isset($investigationMetrics[$id])) {
+                continue;
+            }
+            [$name, $baseline, $formula, $period] = $investigationMetrics[$id];
+            $kpis[] = [
+                'name' => $name,
+                'definition' => $formula,
+                'baseline' => $baseline === null ? 'Unavailable' : $cur.' '.$this->fmt($baseline),
+                'baseline_period' => $period,
+                'proposed_target' => 'Owner-defined after verifying the comparison',
+                'formula' => $formula,
+                'unit' => $cur,
+                'frequency' => 'Weekly during the investigation',
+                'owner' => $recommendation['owner'],
+                'review_date' => 'Day 7 review',
+                'recommendation_id' => $id,
+                'required_data' => $recommendation['resources'],
+                'limitations' => $recommendation['data_limitations'],
             ];
         }
 
@@ -1345,6 +1594,7 @@ final class WorkflowPlan
         $fin = $intel['financials'] ?? [];
         $weekday = $intel['weekday_analysis'] ?? [];
         $fc = $intel['forecast_interpretation'] ?? [];
+        $forecastCalendar = $intel['diagnostics']['forecast_freshness'] ?? [];
 
         $leadProd = $planning['leading_product'] ?? null;
         $leadName = $leadProd === null ? 'the leading product in Source analytics' : $leadProd['name'];
@@ -1355,6 +1605,9 @@ final class WorkflowPlan
         $oppName = $oppProd !== null ? $oppProd['name'].(! empty($oppProd['sku']) ? ' ('.$oppProd['sku'].')' : '') : $leadName;
         $topProfit = $prod['top_by_profit'][0] ?? null;
         $topProfitName = $topProfit !== null ? $topProfit['name'] : $leadName;
+        if (str_starts_with($id, 'investigate_')) {
+            return $this->investigation($id, $intel['trading'] ?? [], $cur);
+        }
 
         return match ($id) {
             'review_cost_coverage' => [
@@ -1448,15 +1701,13 @@ final class WorkflowPlan
             'track_forecast' => [
                 'title' => 'Review actual revenue against the forecast',
                 'category' => 'Financial monitoring',
-                'opportunity' => ! empty($fc['ready'])
-                    ? sprintf('Active %s projection (%s basis) provides a measurable benchmark (%s %s over next %d %s).', $fc['model'], $fc['basis'], $cur, $this->fmt($fc['horizon_total']), (int) ($fc['horizon_count'] ?? 4), $fc['horizon_unit'] ?? 'weeks')
-                    : 'Build disciplined forecast-vs-actual variance tracking.',
+                'opportunity' => sprintf('%d elapsed, %d ongoing, %d fully upcoming periods. Compare actuals only after each period closes.', $forecastCalendar['elapsed_periods'] ?? 0, $forecastCalendar['ongoing_periods'] ?? 0, $forecastCalendar['upcoming_periods'] ?? 0),
                 'why_it_matters' => 'Measuring rolling forecast error tells you how tightly you can plan staffing and purchasing without overcommitting.',
                 'objective' => 'Decide where the forecast is dependable enough for planning',
                 'owner' => 'Owner or finance lead',
                 'effort' => 'Low',
                 'readiness' => $coverageMissing ? 'Requires confirmation' : 'Ready to implement',
-                'duration' => 'Review after each of the next four completed forecast periods',
+                'duration' => 'Follow the dated forecast review schedule; review elapsed periods as soon as confirmed actuals arrive.',
                 'resources' => 'Saved BIZMIND forecast snapshot and closed-period sales total.',
                 'budget' => 'Zero external spend.',
                 'steps' => [
@@ -1464,7 +1715,7 @@ final class WorkflowPlan
                     'After the period closes, record confirmed net revenue and calculate the absolute difference from the saved forecast.',
                     'Note any stockouts, closures, promotions or exceptional orders and compare the rolling average error with the saved holdout MAE.',
                 ],
-                'measurable_objectives' => ['Log actual vs. forecast variance across 4 consecutive closed periods'],
+                'measurable_objectives' => ['Log absolute revenue variance for each closed period with confirmed actuals'],
                 'kpi_summary' => 'Period absolute error, forecast bias and rolling average error vs. holdout MAE',
                 'potential_benefits' => 'Prevents over-purchasing during high-uncertainty periods and validates when statistical projections can guide ordering.',
                 'risk' => 'An accurate historical comparison does not guarantee future results.',
@@ -1711,6 +1962,65 @@ final class WorkflowPlan
             ],
             default => throw new LogicException('Unexpected validated recommendation: '.$id),
         };
+    }
+
+    private function investigation(string $id, array $trading, string $currency): array
+    {
+        $receipts = $trading['receipts'] ?? [];
+        $cost = collect($trading['cost_changes'] ?? [])->first(fn ($row) => (float) $row['unit_cost_change'] > 0
+            && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
+            && (float) $row['after']['gross_margin_pct'] < (float) $row['before']['gross_margin_pct']) ?? [];
+        $loss = $trading['loss_making_sales'][0] ?? [];
+        [$title, $category, $baseline, $owner, $steps, $metric, $support] = match ($id) {
+            'investigate_receipt_decline' => [
+                'Investigate the decline in average receipt value', 'Sales performance',
+                sprintf('Comparable 90-day receipt value moved from %s %s to %s %s across %s and %s recorded receipts.',
+                    $currency, $receipts['prior']['average_receipt'] ?? 'unavailable', $currency, $receipts['recent']['average_receipt'] ?? 'unavailable',
+                    $receipts['prior']['receipts'] ?? 'unavailable', $receipts['recent']['receipts'] ?? 'unavailable'),
+                'Store manager',
+                ['Reconcile both periods against the POS export and check changes in units, mix and discounts.', 'Select a measured, margin-protected merchandising test with a comparable control.', 'Compare gross profit and average receipt value weekly before any expansion.'],
+                'Average receipt value and gross profit per receipt versus the verified 90-day baseline',
+                ['sales.growth_90d', 'trading.receipt_effect', 'trading.receipt_count_effect', 'trading.gross_profit_change'],
+            ],
+            'investigate_unit_cost' => [
+                'Verify the cost and margin change for '.($cost['name'] ?? 'the affected SKU'), 'Gross profitability',
+                sprintf('Observed unit cost moved from %s %s to %s %s. Gross margin moved from %s%% to %s%% across the observed cost regimes.',
+                    $currency, $cost['earliest_unit_cost'] ?? 'unavailable', $currency, $cost['latest_unit_cost'] ?? 'unavailable',
+                    $cost['before']['gross_margin_pct'] ?? 'unavailable', $cost['after']['gross_margin_pct'] ?? 'unavailable'),
+                'Purchasing lead',
+                ['Compare dated invoices, pack size and cost entry with the selected SKU.', 'Check current list price, realized price and promotional terms before approving volume offers.', 'Compare verified unit cost and gross profit per unit after any correction.'],
+                'Verified unit cost and gross profit per unit for the affected SKU',
+                ['trading.unit_cost_change', 'data.cost_coverage'],
+            ],
+            'investigate_loss_sales' => [
+                'Review below-cost sales for '.($loss['name'] ?? 'the affected SKU'), 'Gross profitability',
+                sprintf('%s recorded lines with known costs contributed %s %s gross profit across the recent loss window.',
+                    $loss['loss']['lines'] ?? 'Unavailable', $currency, $loss['loss']['gross_profit'] ?? 'unavailable'),
+                'Pricing or store lead',
+                ['Trace the identified loss-making lines to their POS discounts and verified landed unit costs.', 'Review whether promotion rules can allow a below-cost sale and seek owner approval for a price-floor test.', 'Measure below-cost line count and incremental gross profit against a comparable period.'],
+                'Loss-making lines and gross profit on the affected SKU versus the recorded baseline',
+                ['trading.loss_making_sales', 'sales.discount_cost', 'data.cost_coverage'],
+            ],
+            default => throw new LogicException('Unexpected investigation: '.$id),
+        };
+
+        return [
+            'title' => $title, 'category' => $category, 'opportunity' => $baseline,
+            'why_it_matters' => 'Close the identified evidence gap before making a pricing, promotion or purchasing commitment.',
+            'objective' => $title, 'owner' => $owner, 'effort' => 'Low', 'force_priority' => 'High',
+            'readiness' => 'Ready to investigate', 'duration' => 'Start this week and review after 7 days',
+            'resources' => 'Dated POS export, product records and invoice or promotion records as applicable.',
+            'budget' => 'Internal review. Set any pilot budget with the owner.',
+            'steps' => $steps, 'supporting' => $support,
+            'kpi_summary' => $metric, 'measurable_objectives' => [$metric],
+            'potential_benefits' => 'Identify changes that can protect gross profit without committing to an unverified cause.',
+            'risk' => 'Different coverage, pack sizes or operating conditions can distort the comparison.',
+            'risk_mitigation' => 'Confirm source completeness and compare like-for-like records before acting.',
+            'dependencies' => 'Verify affected source records before any pilot. Obtain owner approval for changes in spend or prices.',
+            'decision_rule' => 'Stop if source checks contradict the finding or the test reduces gross profit. Continue while evidence is consistent. Scale only after a repeated gross-profit improvement and owner approval.',
+            'review_schedule' => 'Review at day 7 and after each comparable week during a pilot.',
+            'data_limitations' => 'Recorded sales show observed financial changes. Confirm the cause with the original source records.',
+        ];
     }
 
     private function fmt(mixed $val): string

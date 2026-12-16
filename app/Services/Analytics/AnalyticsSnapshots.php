@@ -44,6 +44,7 @@ final class AnalyticsSnapshots
         $key = hash('sha256', json_encode([
             $version, $business->data_revision, $business->currency_code, $business->timezone,
             $window->from, $window->to, $window->group, $window->source,
+            $window->previousFirstDay, $window->previousLastDay, $window->comparisonBasis,
         ], JSON_THROW_ON_ERROR));
 
         return $business->analyticsResults()->firstOrCreate(['snapshot_key' => $key], fn () => [

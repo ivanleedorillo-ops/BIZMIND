@@ -166,6 +166,7 @@ final class CsvFileInspector
                 'has_currency_symbols' => $s['currency_hits'] !== [],
                 'currencies' => array_keys($s['currency_hits']),
                 'has_percent' => $s['percent_hits'] > 0,
+                'all_percent' => $s['percent_hits'] > 0 && $s['percent_hits'] === $s['non_empty'],
                 'identifier_ratio' => $s['non_empty'] > 0 ? round($s['identifier_like'] / $s['non_empty'], 3) : 0.0,
                 'numeric_avg' => $numericAvg,
                 'numeric_max' => $numericMax,

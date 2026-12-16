@@ -1,5 +1,20 @@
 # Testing and evaluation strategy
 
+## V1 release checks
+
+Run the build before HTTP tests, and run the database suites serially. The Laravel suite uses in-memory SQLite. The MariaDB suite requires the dedicated `.env.testing` schema and its migrations. Verify that schema name before applying migrations. Chrome QA uses local or isolated installations, and provider errors are simulated. Detailed fixtures, observed results, private staging requirements and known limits are in the [V1 release validation](V1_RELEASE_VALIDATION.md).
+
+```powershell
+npm.cmd run build
+php artisan test --filter=test_twenty_real_world_csv_formats_matrix
+php artisan test --compact
+php vendor/bin/phpunit -c phpunit.mariadb.xml
+npm.cmd run types:check
+npm.cmd run check
+npm.cmd test
+node --test tests/Frontend/office-life.test.mjs
+```
+
 ## Verification by milestone
 
 | Layer                      | Cases and acceptance evidence                                                                                                                                                                                                                                                                                                                                   |

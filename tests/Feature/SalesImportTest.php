@@ -245,7 +245,7 @@ class SalesImportTest extends TestCase
     public function test_upload_rejects_bad_headers_and_encoding_before_staging(): void
     {
         $business = $this->business();
-        foreach (["sku,SKU\nA,B", "sku,price\nX,\xFF"] as $contents) {
+        foreach (["sku,SKU\nA,B", "sku,price\nX,\x81", "sku,price\nX,\x00"] as $contents) {
             $this->post(route('businesses.imports.store', $business), ['file' => UploadedFile::fake()->createWithContent('bad.csv', $contents)])
                 ->assertSessionHasErrors('file');
         }

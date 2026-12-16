@@ -95,11 +95,10 @@ final class GeminiWorkflowProvider implements WorkflowProvider
                 }
                 break;
             } while ($attempts < 2);
-        } catch (ConnectionException $exception) {
+        } catch (ConnectionException) {
             Log::warning('Gemini provider connection failure.', [
                 'model' => $request->model,
                 'role' => $request->role->value,
-                'error' => $exception->getMessage(),
             ]);
 
             return new WorkflowProviderResult(null, null, null, 'timeout');
@@ -174,13 +173,6 @@ final class GeminiWorkflowProvider implements WorkflowProvider
         $message = strtolower((string) $response->json('error.message', ''));
         $reason = strtoupper((string) $response->json('error.details.0.reason', ''));
         $status = $response->status();
-        Log::warning('Gemini provider HTTP failure.', [
-            'status' => $status,
-            'error_status' => $response->json('error.status'),
-            'reason' => $reason !== '' ? $reason : null,
-            'message' => substr((string) $response->json('error.message', ''), 0, 240),
-        ]);
-
         $code = match ($status) {
             400, 422 => ($reason === 'API_KEY_INVALID' || str_contains($message, 'api key'))
                 ? 'provider_auth'
@@ -193,6 +185,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             502, 503, 504 => 'rate_limited',
             default => null,
         };
+        Log::warning('Gemini provider HTTP failure.', ['status' => $status, 'failure_code' => $code ?? 'provider_error']);
 
         return $code === null
             ? new WorkflowProviderResult(null, null, null, 'provider_error', $this->requestId($response))
@@ -207,7 +200,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
         }
         $candidate = trim($candidate);
 
-        return preg_match('/\A[A-Za-z0-9_-]{4,90}\z/', $candidate) === 1 ? $candidate : null;
+        return ! str_contains($candidate, $this->apiKey) && preg_match('/\A[A-Za-z0-9_-]{4,90}\z/', $candidate) === 1 ? $candidate : null;
     }
 
     private function instructions(WorkflowRole $role): string

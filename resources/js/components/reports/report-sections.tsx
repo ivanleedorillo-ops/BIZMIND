@@ -33,7 +33,8 @@ import { PixelAgentPortrait } from '@/components/pixel-workforce';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import type { RoleCode } from '@/features/headquarters/activity';
-import { exactDecimal, money } from '@/lib/sales-display';
+import { evidenceDisplay, money, percentage } from '@/lib/sales-display';
+import { cn } from '@/lib/utils';
 import { workflowTime } from '@/lib/workflow-display';
 import type { WorkflowSummary } from '@/lib/workflow-display';
 import {
@@ -48,6 +49,7 @@ import type {
     DetailedRecommendation,
     Evidence,
     Plan,
+    ProfitLeakageProduct,
     ReportContext,
 } from './report-types';
 
@@ -99,10 +101,8 @@ function SectionHeader({
     );
 }
 
-function evidenceValue(item: Evidence): string {
-    return item.value === null
-        ? 'Unavailable'
-        : `${exactDecimal(String(item.value))} ${item.unit}`;
+function evidenceValue(item: Evidence | null | undefined): string {
+    return evidenceDisplay(item?.value, item?.unit);
 }
 
 function healthTone(status: string) {
@@ -265,6 +265,11 @@ export function Section01Cover({
                                 ? `${cover.optional_reporting_period.start} → ${cover.optional_reporting_period.end} (note)`
                                 : 'Not provided (undated)'
                             : `${cover.period_from ?? 'n/a'} → ${cover.period_to ?? 'n/a'}`}
+                        {!isUndated && cover.analysis_scope?.label && (
+                            <span className="mt-0.5 block font-sans text-[11px] font-normal text-muted-foreground">
+                                {cover.analysis_scope.label}
+                            </span>
+                        )}
                     </dd>
                 </div>
                 <div className="rounded-md border bg-muted/25 p-2.5">
@@ -316,10 +321,12 @@ export function Section02ExecutiveSummary({
     consultancy,
     plan,
     items,
+    compact = false,
 }: {
     consultancy: ConsultancyReport;
     plan: Plan;
     items: Record<string, Evidence>;
+    compact?: boolean;
 }) {
     const exec = consultancy.executive_summary;
 
@@ -343,7 +350,10 @@ export function Section02ExecutiveSummary({
 
             {exec.key_findings.length > 0 && (
                 <div className="grid gap-3 md:grid-cols-2">
-                    {exec.key_findings.map((finding) => (
+                    {(compact
+                        ? exec.key_findings.slice(0, 3)
+                        : exec.key_findings
+                    ).map((finding) => (
                         <div
                             key={finding.title}
                             data-print-avoid
@@ -371,7 +381,10 @@ export function Section02ExecutiveSummary({
                             Top Priority Decisions
                         </h3>
                         <ol className="space-y-2 text-sm">
-                            {exec.priority_decisions.map((item, idx) => (
+                            {(compact
+                                ? exec.priority_decisions.slice(0, 3)
+                                : exec.priority_decisions
+                            ).map((item, idx) => (
                                 <li
                                     key={item.recommendation_id}
                                     className="flex items-start justify-between gap-2 border-b pb-2 last:border-b-0 last:pb-0"
@@ -426,7 +439,10 @@ export function Section02ExecutiveSummary({
                                 {plan.readiness.title}
                             </p>
                             <ul className="space-y-1 text-muted-foreground">
-                                {plan.readiness.checks.map((check) => (
+                                {(compact
+                                    ? plan.readiness.checks.slice(0, 2)
+                                    : plan.readiness.checks
+                                ).map((check) => (
                                     <li
                                         key={check}
                                         className="flex items-start gap-1.5"
@@ -691,6 +707,48 @@ export function Section05FinancialAnalysis({
 }) {
     const fin = consultancy.financial_analysis;
     const m = fin.metrics;
+    const drivers = fin.revenue_drivers ?? null;
+    const momentum = drivers?.product_momentum ?? null;
+    const gainers = Array.isArray(momentum?.gainers)
+        ? momentum.gainers.filter((item) => typeof item?.name === 'string')
+        : [];
+    const decliners = Array.isArray(momentum?.decliners)
+        ? momentum.decliners.filter((item) => typeof item?.name === 'string')
+        : [];
+    const leakage = fin.profit_leakage ?? null;
+    const discountProducts = Array.isArray(leakage?.top_discount_products)
+        ? leakage.top_discount_products.filter(
+              (item) => typeof item?.name === 'string',
+          )
+        : [];
+    const marginGapProducts = Array.isArray(leakage?.margin_gap_products)
+        ? leakage.margin_gap_products.filter(
+              (item) => typeof item?.name === 'string',
+          )
+        : [];
+    const productKey = (product: ProfitLeakageProduct) =>
+        JSON.stringify([product.name, product.category, product.revenue]);
+    const discountKeys = discountProducts.map(productKey);
+    const marginKeys = marginGapProducts.map(productKey);
+    const mergedMargins = new Set<number>();
+    const leakageProducts = discountProducts.map((product, index) => {
+        const key = discountKeys[index];
+        const match = marginKeys.indexOf(key);
+        if (
+            match < 0 ||
+            marginKeys.lastIndexOf(key) !== match ||
+            discountKeys.indexOf(key) !== discountKeys.lastIndexOf(key)
+        ) {
+            return product;
+        }
+        mergedMargins.add(match);
+        return { ...product, ...marginGapProducts[match] };
+    });
+    leakageProducts.push(
+        ...marginGapProducts.filter((_, index) => !mergedMargins.has(index)),
+    );
+    const recovery = leakage?.recovery ?? null;
+    const discountRate = percentage(leakage?.discount_rate_pct, '');
 
     const tiles: [string, string, string][] = [
         [
@@ -775,9 +833,13 @@ export function Section05FinancialAnalysis({
                 ))}
             </dl>
 
-            {fin.interpretations.length > 0 && (
+            {fin.trading && (
+                <TradingFindings trading={fin.trading} currency={currency} />
+            )}
+
+            {(fin.interpretations ?? []).length > 0 && (
                 <div className="grid gap-3 md:grid-cols-2">
-                    {fin.interpretations.map((item) => (
+                    {(fin.interpretations ?? []).map((item) => (
                         <div
                             key={item.name}
                             data-print-avoid
@@ -814,13 +876,281 @@ export function Section05FinancialAnalysis({
                 </div>
             )}
 
+            {drivers?.supported && drivers.window && (
+                <div className="space-y-2.5 rounded-md border bg-background p-3.5 text-xs">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
+                        <h3 className="text-sm font-semibold">
+                            Revenue Driver Decomposition
+                        </h3>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                            {money(drivers.window.current_revenue, currency)}{' '}
+                            vs.{' '}
+                            {money(drivers.window.previous_revenue, currency)}
+                        </span>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Volume effect
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {money(drivers.window.volume_effect, currency)}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Price / mix effect
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {money(
+                                    drivers.window.price_mix_effect,
+                                    currency,
+                                )}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Total change
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {money(drivers.window.total_change, currency)}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Rounding residual
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {money(
+                                    drivers.window.rounding_residual,
+                                    currency,
+                                )}
+                            </dd>
+                        </div>
+                    </dl>
+                    <p className="text-muted-foreground">
+                        {drivers.window.interpretation}
+                    </p>
+                    {momentum?.supported &&
+                        (gainers.length > 0 || decliners.length > 0) && (
+                            <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                                {(
+                                    [
+                                        ['Second-half gainers', gainers],
+                                        ['Second-half decliners', decliners],
+                                    ] as const
+                                ).map(([label, items]) =>
+                                    items.length > 0 ? (
+                                        <div key={label}>
+                                            <p className="mb-1 font-semibold text-foreground">
+                                                {label}
+                                            </p>
+                                            <ul className="space-y-0.5 text-muted-foreground">
+                                                {items.map((item) => (
+                                                    <li
+                                                        key={item.name}
+                                                        className="flex justify-between gap-2"
+                                                    >
+                                                        <span className="truncate">
+                                                            {item.name}
+                                                        </span>
+                                                        <span className="font-mono whitespace-nowrap">
+                                                            {money(
+                                                                item.change,
+                                                                currency,
+                                                            )}
+                                                        </span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    ) : null,
+                                )}
+                            </div>
+                        )}
+                    <p className="text-[11px] text-muted-foreground">
+                        {drivers.note}
+                    </p>
+                </div>
+            )}
+
+            {leakage?.supported && (
+                <div className="space-y-2.5 rounded-md border bg-background p-3.5 text-xs">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
+                        <h3 className="text-sm font-semibold">
+                            Historical Discount &amp; Profit Leakage
+                        </h3>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                            {discountRate
+                                ? `${discountRate} of gross sales discounted`
+                                : 'Discount rate unavailable'}
+                        </span>
+                    </div>
+                    {leakage.discount_cost != null && (
+                        <p className="text-muted-foreground">
+                            Recorded discounts total{' '}
+                            <span className="font-mono font-semibold text-foreground">
+                                {money(leakage.discount_cost, currency)}
+                            </span>
+                            . Recovery figures below are hypothetical ceilings
+                            that hold volume constant; they are not forecasts or
+                            guaranteed savings.
+                        </p>
+                    )}
+                    {leakageProducts.length > 0 && (
+                        <div
+                            data-print-scroll
+                            className="overflow-x-auto rounded-md border"
+                        >
+                            <table
+                                data-print-financial
+                                className="w-full text-left [&_td]:p-2 [&_th]:p-2"
+                            >
+                                <thead className="bg-muted/60 text-[11px]">
+                                    <tr>
+                                        <th scope="col">Item</th>
+                                        <th scope="col" className="text-right">
+                                            Revenue
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Discounts
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Discount rate
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Margin gap
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {leakageProducts.map((item, index) => (
+                                        <tr
+                                            key={`${productKey(item)}-${index}`}
+                                            className="border-t"
+                                        >
+                                            <th
+                                                scope="row"
+                                                className="font-medium"
+                                            >
+                                                {item.name}
+                                            </th>
+                                            <td
+                                                data-print-number
+                                                className="text-right font-mono whitespace-nowrap"
+                                            >
+                                                {item.revenue
+                                                    ? money(
+                                                          item.revenue,
+                                                          currency,
+                                                      )
+                                                    : '—'}
+                                            </td>
+                                            <td
+                                                data-print-number
+                                                className="text-right font-mono whitespace-nowrap"
+                                            >
+                                                {item.discounts
+                                                    ? money(
+                                                          item.discounts,
+                                                          currency,
+                                                      )
+                                                    : '—'}
+                                            </td>
+                                            <td
+                                                data-print-number
+                                                className="text-right font-mono whitespace-nowrap"
+                                            >
+                                                {percentage(
+                                                    item.discount_rate_pct,
+                                                    '—',
+                                                )}
+                                            </td>
+                                            <td className="text-right font-mono">
+                                                {item.margin_gap_pp != null ? (
+                                                    <>
+                                                        <div data-print-number>
+                                                            {evidenceDisplay(
+                                                                item.margin_gap_pp,
+                                                                'pp',
+                                                            )}
+                                                        </div>
+                                                        <div className="text-muted-foreground">
+                                                            {evidenceDisplay(
+                                                                item.gross_margin_pct,
+                                                                '%',
+                                                            )}{' '}
+                                                            vs company{' '}
+                                                            {evidenceDisplay(
+                                                                item.company_margin_pct,
+                                                                '%',
+                                                            )}
+                                                        </div>
+                                                    </>
+                                                ) : item.gap_vs_company_margin !=
+                                                  null ? (
+                                                    <div title="Historical estimate of the gross profit difference at the company margin">
+                                                        <span data-print-number>
+                                                            {money(
+                                                                item.gap_vs_company_margin,
+                                                                currency,
+                                                            )}
+                                                        </span>{' '}
+                                                        (estimate)
+                                                    </div>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    {recovery &&
+                        (recovery.one_point_of_gross_sales != null ||
+                            recovery.ten_percent_of_discounts != null) && (
+                            <dl className="grid gap-2 sm:grid-cols-2">
+                                <div className="rounded-md border bg-muted/25 p-2">
+                                    <dt className="text-muted-foreground">
+                                        Hypothetical recovery ceiling: +1 point
+                                        of gross sales
+                                    </dt>
+                                    <dd className="mt-0.5 font-mono font-semibold">
+                                        {money(
+                                            recovery.one_point_of_gross_sales,
+                                            currency,
+                                        )}
+                                    </dd>
+                                </div>
+                                <div className="rounded-md border bg-muted/25 p-2">
+                                    <dt className="text-muted-foreground">
+                                        Hypothetical recovery ceiling: 10% of
+                                        discounts
+                                    </dt>
+                                    <dd className="mt-0.5 font-mono font-semibold">
+                                        {money(
+                                            recovery.ten_percent_of_discounts,
+                                            currency,
+                                        )}
+                                    </dd>
+                                </div>
+                            </dl>
+                        )}
+                    <p className="text-[11px] text-muted-foreground">
+                        {leakage.note}
+                    </p>
+                </div>
+            )}
+
             <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-1.5 rounded-md border bg-muted/25 p-3.5 text-xs">
                     <h3 className="font-semibold text-foreground">
                         Financial Terminology Safeguards
                     </h3>
                     <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
-                        {fin.terminology_safeguards.map((rule) => (
+                        {(fin.terminology_safeguards ?? []).map((rule) => (
                             <li key={rule}>{rule}</li>
                         ))}
                     </ul>
@@ -840,6 +1170,148 @@ export function Section05FinancialAnalysis({
     );
 }
 
+function TradingFindings({
+    trading,
+    currency,
+}: {
+    trading: NonNullable<ConsultancyReport['financial_analysis']['trading']>;
+    currency: string;
+}) {
+    const receipts = trading.receipts;
+    const costs = Array.isArray(trading.cost_changes)
+        ? trading.cost_changes
+        : [];
+    const losses = Array.isArray(trading.loss_making_sales)
+        ? trading.loss_making_sales
+        : [];
+    return (
+        <div className="space-y-3 rounded-md border p-3 text-sm">
+            <h3 className="font-semibold">
+                Receipt drivers, dated costs and below-cost sales
+            </h3>
+            {receipts && (
+                <div className="space-y-2">
+                    <p>
+                        {receipts.current_period} compared with{' '}
+                        {receipts.previous_period} ({receipts.status}).
+                    </p>
+                    <p>
+                        Revenue {percentage(receipts.revenue_change_pct)} and
+                        gross profit{' '}
+                        {percentage(receipts.gross_profit_change_pct)}. Receipts
+                        moved from {receipts.prior.receipts} to{' '}
+                        {receipts.recent.receipts}.
+                    </p>
+                    <p>
+                        Average receipt value moved from{' '}
+                        {money(receipts.prior.average_receipt, currency)} to{' '}
+                        {money(receipts.recent.average_receipt, currency)}.
+                        Average items per receipt moved from{' '}
+                        {receipts.prior.average_units_per_receipt} to{' '}
+                        {receipts.recent.average_units_per_receipt}, using the
+                        units as recorded.
+                    </p>
+                    <p>
+                        Receipt count effect{' '}
+                        {money(receipts.receipt_count_effect, currency)} ·
+                        average receipt effect{' '}
+                        {money(receipts.average_receipt_effect, currency)} ·
+                        rounding residual{' '}
+                        {money(receipts.rounding_residual, currency)}.
+                    </p>
+                    <p>
+                        Average distinct products per receipt{' '}
+                        {receipts.prior.average_products_per_receipt} →{' '}
+                        {receipts.recent.average_products_per_receipt}.
+                        Multi-product receipts{' '}
+                        {receipts.prior.multi_product_receipts} →{' '}
+                        {receipts.recent.multi_product_receipts}. Gross profit
+                        per receipt{' '}
+                        {money(
+                            receipts.prior.average_gross_profit_per_receipt,
+                            currency,
+                        )}{' '}
+                        →{' '}
+                        {money(
+                            receipts.recent.average_gross_profit_per_receipt,
+                            currency,
+                        )}
+                        .
+                    </p>
+                    {receipts.recent.observed_pairs[0] && (
+                        <p>
+                            Observed together in{' '}
+                            {receipts.recent.observed_pairs[0].receipts} recent
+                            receipts:{' '}
+                            {receipts.recent.observed_pairs[0].products.join(
+                                ' and ',
+                            )}
+                            .
+                        </p>
+                    )}
+                </div>
+            )}
+            {costs.map((item) => (
+                <div key={item.sku} className="space-y-1 border-t pt-2">
+                    <h4 className="font-semibold">
+                        {item.name} ({item.sku})
+                    </h4>
+                    <p>
+                        Unit cost {money(item.earliest_unit_cost, currency)} →{' '}
+                        {money(item.latest_unit_cost, currency)} (
+                        {percentage(item.unit_cost_change_pct)}). The later cost
+                        was first observed on {item.after.from}. Weighted unit
+                        cost for the full period was{' '}
+                        {money(item.weighted_unit_cost, currency)}.
+                    </p>
+                    <p>
+                        At the two observed costs, list price{' '}
+                        {money(item.before.list_price_weighted, currency)} →{' '}
+                        {money(item.after.list_price_weighted, currency)},
+                        realized price{' '}
+                        {money(item.before.realized_price_weighted, currency)} →{' '}
+                        {money(item.after.realized_price_weighted, currency)},
+                        and gross margin{' '}
+                        {percentage(item.before.gross_margin_pct)} →{' '}
+                        {percentage(item.after.gross_margin_pct)}.
+                    </p>
+                    <p>
+                        Cost difference at the later observed volume was{' '}
+                        {money(item.higher_cost_at_observed_units, currency)}.
+                        Verify purchase costs and pack size before approving
+                        volume promotions.
+                    </p>
+                </div>
+            ))}
+            {losses.map((item) => (
+                <div key={item.sku} className="space-y-1 border-t pt-2">
+                    <h4 className="font-semibold">
+                        {item.name} ({item.sku})
+                    </h4>
+                    <p>
+                        {item.loss.lines} below-cost lines ·{' '}
+                        {evidenceDisplay(item.affected_receipts)} distinct
+                        receipts · {item.zero_profit_lines} break-even lines.
+                        Affected net sales{' '}
+                        {money(item.loss.net_revenue, currency)}, costs{' '}
+                        {money(item.loss.product_cost, currency)}, and gross
+                        profit {money(item.loss.gross_profit, currency)}.
+                    </p>
+                    <p>
+                        Gross margin {percentage(item.historical_margin_pct)}{' '}
+                        before {trading.recent_from} and{' '}
+                        {percentage(item.recent_margin_pct)} through{' '}
+                        {trading.recent_to}. Review the affected discounts (
+                        {money(item.loss.discounts, currency)}) against verified
+                        costs.
+                    </p>
+                </div>
+            ))}
+            <p className="text-xs text-muted-foreground">{trading.note}</p>
+        </div>
+    );
+}
+
 /* ============================================================================
  * SECTION 06 — SALES INTELLIGENCE & MULTI-HORIZON COMPARISONS
  * ========================================================================== */
@@ -852,6 +1324,24 @@ export function Section06SalesIntelligence({
 }) {
     const sales = consultancy.sales_intelligence;
     const wd = sales.weekday_analysis;
+    const horizonItems = Array.isArray(sales.horizons?.items)
+        ? sales.horizons.items.filter(
+              (item) =>
+                  typeof item?.key === 'string' &&
+                  typeof item.label === 'string',
+          )
+        : [];
+    const legacyComparisons = Array.isArray(sales.comparisons)
+        ? sales.comparisons
+        : [];
+    const comparisons =
+        horizonItems.length > 0 ? horizonItems : legacyComparisons;
+    const partial = sales.partial_period;
+    const partialActive =
+        partial !== null &&
+        partial !== undefined &&
+        (partial.starts_mid_month || partial.ends_mid_month);
+    const hasCoverage = comparisons.some((comp) => comp.coverage);
 
     return (
         <section
@@ -873,80 +1363,158 @@ export function Section06SalesIntelligence({
                 currency={currency}
             />
 
-            {sales.comparisons.length > 0 && (
+            {partialActive && (
+                <p className="flex items-start gap-2 rounded-md border border-amber-300/60 bg-amber-50/60 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                    <span>
+                        <strong className="font-semibold">
+                            Partial-period safeguard:{' '}
+                        </strong>
+                        {partial?.label} Growth comparisons against full
+                        calendar periods are withheld or labeled provisional
+                        rather than annualized.
+                    </span>
+                </p>
+            )}
+
+            {comparisons.length > 0 && (
                 <div
                     data-print-scroll
                     className="overflow-x-auto rounded-md border"
                 >
-                    <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
+                    <table
+                        data-print-horizons
+                        className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5"
+                    >
                         <thead className="bg-muted/60 text-xs">
                             <tr>
                                 <th scope="col">Comparison horizon</th>
-                                <th scope="col">Current vs. Prior</th>
+                                <th scope="col">Current and prior dates</th>
                                 <th scope="col" className="text-right">
-                                    Current
-                                </th>
-                                <th scope="col" className="text-right">
-                                    Prior
+                                    Current and prior revenue
                                 </th>
                                 <th scope="col" className="text-right">
                                     Change
                                 </th>
+                                {hasCoverage && <th scope="col">Coverage</th>}
                                 <th scope="col">Status</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {sales.comparisons.map((comp) => (
-                                <tr
-                                    key={comp.key}
-                                    className="border-t align-top"
-                                >
-                                    <th scope="row" className="font-medium">
-                                        <div>{comp.label}</div>
-                                        {comp.note && (
-                                            <p className="mt-0.5 text-xs font-normal text-muted-foreground">
-                                                {comp.note}
-                                            </p>
-                                        )}
-                                    </th>
-                                    <td className="font-mono text-xs text-muted-foreground">
-                                        <div>{comp.current_period}</div>
-                                        <div>vs. {comp.previous_period}</div>
-                                    </td>
-                                    <td className="text-right whitespace-nowrap tabular-nums">
-                                        {money(comp.current_revenue, currency)}
-                                    </td>
-                                    <td className="text-right whitespace-nowrap tabular-nums">
-                                        {money(comp.previous_revenue, currency)}
-                                    </td>
-                                    <td className="text-right font-mono font-semibold whitespace-nowrap tabular-nums">
-                                        {comp.growth_pct !== null
-                                            ? `${Number(comp.growth_pct) > 0 ? '+' : ''}${comp.growth_pct}%`
-                                            : comp.status === 'new_revenue'
-                                              ? 'New revenue'
-                                              : 'Unavailable'}
-                                    </td>
-                                    <td className="whitespace-nowrap">
-                                        <StatusBadge
-                                            label={comp.status.replaceAll(
-                                                '_',
-                                                ' ',
+                            {comparisons.map((comp) => {
+                                const growth = percentage(comp.growth_pct, '');
+                                const coverage = comp.coverage;
+                                const current =
+                                    coverage?.current_recorded_days === 0 &&
+                                    coverage.current_confirmed_days === 0
+                                        ? null
+                                        : comp.current_revenue;
+                                const previous =
+                                    coverage?.previous_recorded_days === 0 &&
+                                    coverage.previous_confirmed_days === 0
+                                        ? null
+                                        : comp.previous_revenue;
+                                return (
+                                    <tr
+                                        key={comp.key}
+                                        className="border-t align-top"
+                                    >
+                                        <th scope="row" className="font-medium">
+                                            <div>{comp.label}</div>
+                                            {comp.note && (
+                                                <p className="mt-0.5 text-xs font-normal text-muted-foreground">
+                                                    {comp.note}
+                                                </p>
                                             )}
-                                            tone={
-                                                comp.status === 'confirmed'
-                                                    ? 'success'
-                                                    : comp.status ===
-                                                        'provisional'
-                                                      ? 'warning'
-                                                      : 'neutral'
+                                        </th>
+                                        <td className="font-mono text-xs text-muted-foreground">
+                                            <div>{comp.current_period}</div>
+                                            <div>
+                                                vs. {comp.previous_period}
+                                            </div>
+                                        </td>
+                                        <td
+                                            data-print-number
+                                            className="text-right whitespace-nowrap tabular-nums"
+                                        >
+                                            <div>
+                                                {money(current, currency)}
+                                            </div>
+                                            <div className="text-muted-foreground">
+                                                {money(previous, currency)}
+                                            </div>
+                                        </td>
+                                        <td
+                                            data-print-number={
+                                                growth ? '' : undefined
                                             }
-                                        />
-                                    </td>
-                                </tr>
-                            ))}
+                                            className="text-right font-mono font-semibold whitespace-nowrap tabular-nums"
+                                        >
+                                            {growth
+                                                ? `${Number(comp.growth_pct) > 0 ? '+' : ''}${growth}`
+                                                : comp.status === 'new_revenue'
+                                                  ? 'New revenue'
+                                                  : 'Withheld'}
+                                        </td>
+                                        {hasCoverage && (
+                                            <td className="text-xs whitespace-nowrap text-muted-foreground">
+                                                {comp.coverage ? (
+                                                    <>
+                                                        <div>
+                                                            Current:{' '}
+                                                            {percentage(
+                                                                comp.coverage
+                                                                    .current_recorded_pct,
+                                                                'n/a',
+                                                            )}
+                                                        </div>
+                                                        <div>
+                                                            Prior:{' '}
+                                                            {percentage(
+                                                                comp.coverage
+                                                                    .previous_recorded_pct,
+                                                                'n/a',
+                                                            )}
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    'n/a'
+                                                )}
+                                            </td>
+                                        )}
+                                        <td className="whitespace-nowrap">
+                                            <StatusBadge
+                                                label={
+                                                    typeof comp.status ===
+                                                    'string'
+                                                        ? comp.status.replaceAll(
+                                                              '_',
+                                                              ' ',
+                                                          )
+                                                        : 'Unavailable'
+                                                }
+                                                tone={
+                                                    comp.status === 'confirmed'
+                                                        ? 'success'
+                                                        : comp.status ===
+                                                            'provisional'
+                                                          ? 'warning'
+                                                          : 'neutral'
+                                                }
+                                            />
+                                        </td>
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
+            )}
+
+            {sales.horizons?.note && (
+                <p className="text-xs text-muted-foreground">
+                    {sales.horizons.note}
+                </p>
             )}
 
             {wd.supported && wd.days && (
@@ -1483,11 +2051,21 @@ export function Section09Swot({
 export function Section10ForecastOutlook({
     consultancy,
     context,
+    compact = false,
 }: {
     consultancy: ConsultancyReport;
     context: ReportContext;
+    compact?: boolean;
 }) {
     const fc = consultancy.forecast_outlook;
+    const freshness = fc.freshness;
+    const periodByStart = new Map(
+        (freshness?.periods ?? []).map((period) => [period.from, period]),
+    );
+    const freshnessStatus =
+        typeof freshness?.status === 'string' && freshness.status.trim()
+            ? freshness.status
+            : 'unavailable';
     const { forecast, currency } = context;
     const hasRange = forecast.projection.some(
         (p) => p.lower !== null && p.upper !== null,
@@ -1540,12 +2118,108 @@ export function Section10ForecastOutlook({
                 </p>
             )}
 
-            {fc.ready && forecast.projection.length > 0 && (
+            {freshness?.as_of && (
+                <p className="rounded-md border p-3 text-xs">
+                    As of {freshness.as_of}, fully upcoming projected revenue is{' '}
+                    {money(freshness.upcoming_total, currency)}. Next review{' '}
+                    {freshness.next_review_on ??
+                        'when confirmed actuals are available'}
+                    . The cutoff is{' '}
+                    {evidenceDisplay(freshness.cutoff_age_days, 'days')} old.
+                </p>
+            )}
+
+            {!compact && freshness && typeof freshness === 'object' && (
+                <div className="space-y-2 rounded-md border bg-muted/25 p-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-semibold text-foreground">
+                            Forecast Freshness &amp; Cutoff Discipline
+                        </h3>
+                        <StatusBadge
+                            label={`Overall freshness · ${freshnessStatus}`}
+                            tone={
+                                freshnessStatus === 'fresh'
+                                    ? 'success'
+                                    : freshnessStatus === 'aging'
+                                      ? 'warning'
+                                      : freshnessStatus === 'stale'
+                                        ? 'danger'
+                                        : 'neutral'
+                            }
+                        />
+                    </div>
+                    <dl className="grid gap-2 sm:grid-cols-3">
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Forecast generated
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {evidenceDisplay(freshness.generated_at)}
+                                {Number.isFinite(freshness.age_days)
+                                    ? ` (${freshness.age_days} days old)`
+                                    : ''}
+                            </dd>
+                        </div>
+                        {freshness.latest_sales_date && (
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Latest sales in this dataset
+                                </dt>
+                                <dd className="font-mono font-semibold">
+                                    {freshness.latest_sales_date}
+                                    {Number.isFinite(freshness.dataset_age_days)
+                                        ? ` (${freshness.dataset_age_days} calendar days old)`
+                                        : ''}
+                                </dd>
+                            </div>
+                        )}
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Cutoff date
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {evidenceDisplay(freshness.cutoff)}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">
+                                Cutoff lag within the dataset
+                            </dt>
+                            <dd className="font-mono font-semibold">
+                                {Number.isFinite(freshness.cutoff_lag_days)
+                                    ? `${freshness.cutoff_lag_days} days${Number.isFinite(freshness.expected_lag_days) ? ` (expected ≤ ${freshness.expected_lag_days})` : ''}`
+                                    : 'Unavailable'}
+                            </dd>
+                        </div>
+                    </dl>
+                    {typeof freshness.note === 'string' && freshness.note && (
+                        <p className="text-muted-foreground">
+                            {freshness.note}
+                        </p>
+                    )}
+                    {typeof freshness.refresh_recommendation === 'string' &&
+                        freshness.refresh_recommendation && (
+                            <p className="text-muted-foreground">
+                                <strong className="text-foreground">
+                                    Refresh guidance:{' '}
+                                </strong>
+                                {freshness.refresh_recommendation}
+                            </p>
+                        )}
+                    <p className="text-[11px] text-muted-foreground">
+                        Holdout errors describe past model performance. Read
+                        them alongside the age of the underlying sales before
+                        using the projections.
+                    </p>
+                </div>
+            )}
+
+            {!compact && fc.ready && forecast.projection.length > 0 && (
                 <>
                     <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
                         <div className="rounded-md border bg-muted/25 p-3">
                             <dt className="text-xs text-muted-foreground">
-                                Horizon total ({fc.horizon_count}{' '}
+                                Saved horizon total ({fc.horizon_count}{' '}
                                 {fc.horizon_unit})
                             </dt>
                             <dd className="mt-1 font-mono text-base font-semibold">
@@ -1606,6 +2280,11 @@ export function Section10ForecastOutlook({
                             <thead className="bg-muted/60 text-xs">
                                 <tr>
                                     <th scope="col">Projected period</th>
+                                    {periodByStart.size > 0 && (
+                                        <th scope="col">
+                                            Calendar status and review
+                                        </th>
+                                    )}
                                     <th scope="col" className="text-right">
                                         Projected net revenue
                                     </th>
@@ -1622,6 +2301,41 @@ export function Section10ForecastOutlook({
                                         <th scope="row" className="font-medium">
                                             {row.from} to {row.to}
                                         </th>
+                                        {periodByStart.size > 0 && (
+                                            <td>
+                                                {periodByStart
+                                                    .get(row.from)
+                                                    ?.status.replaceAll(
+                                                        '_',
+                                                        ' ',
+                                                    ) ?? 'Unavailable'}
+                                                {periodByStart.get(row.from)
+                                                    ?.review_on && (
+                                                    <>
+                                                        {' '}
+                                                        ·{' '}
+                                                        {
+                                                            periodByStart.get(
+                                                                row.from,
+                                                            )?.review_on
+                                                        }
+                                                    </>
+                                                )}
+                                                {periodByStart.get(row.from)
+                                                    ?.actual != null && (
+                                                    <>
+                                                        {' '}
+                                                        · Actual{' '}
+                                                        {money(
+                                                            periodByStart.get(
+                                                                row.from,
+                                                            )?.actual,
+                                                            currency,
+                                                        )}
+                                                    </>
+                                                )}
+                                            </td>
+                                        )}
                                         <td className="text-right whitespace-nowrap tabular-nums">
                                             {money(row.value, currency)}
                                         </td>
@@ -1647,7 +2361,7 @@ export function Section10ForecastOutlook({
                     {fc.implications}
                 </p>
             )}
-            {fc.limitations && fc.limitations.length > 0 && (
+            {!compact && fc.limitations && fc.limitations.length > 0 && (
                 <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                     {fc.limitations.map((lim) => (
                         <li key={lim}>{lim}</li>
@@ -1787,11 +2501,13 @@ function RecommendationCard({
     index,
     items,
     defaultExpanded,
+    screenVisible,
 }: {
     rec: DetailedRecommendation;
     index: number;
     items: Record<string, Evidence>;
     defaultExpanded: boolean;
+    screenVisible: boolean;
 }) {
     const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -1799,7 +2515,10 @@ function RecommendationCard({
         <li
             id={`rec-${rec.id}`}
             data-print-action
-            className="scroll-mt-20 space-y-3 rounded-md border bg-background p-4 md:p-5"
+            className={cn(
+                'scroll-mt-20 space-y-3 rounded-md border bg-background p-4 md:p-5',
+                !screenVisible && 'hidden print:list-item',
+            )}
         >
             <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-3">
                 <div className="flex items-start gap-2.5">
@@ -1989,16 +2708,6 @@ export function Section13Recommendations({
         return ['All', ...Array.from(set)];
     }, [consultancy.recommendations]);
 
-    const visible = useMemo(
-        () =>
-            categoryFilter === 'All'
-                ? consultancy.recommendations
-                : consultancy.recommendations.filter(
-                      (r) => r.category === categoryFilter,
-                  ),
-        [consultancy.recommendations, categoryFilter],
-    );
-
     return (
         <section
             id="sec-13-recommendations"
@@ -2044,19 +2753,23 @@ export function Section13Recommendations({
                 </div>
             )}
 
-            {visible.length === 0 ? (
+            {consultancy.recommendations.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                     No recommendations passed review.
                 </p>
             ) : (
                 <ol className="space-y-4">
-                    {visible.map((rec, idx) => (
+                    {consultancy.recommendations.map((rec, idx) => (
                         <RecommendationCard
                             key={rec.id}
                             rec={rec}
                             index={idx}
                             items={items}
                             defaultExpanded={expandAllDefault || idx < 2}
+                            screenVisible={
+                                categoryFilter === 'All' ||
+                                rec.category === categoryFilter
+                            }
                         />
                     ))}
                 </ol>
@@ -2093,7 +2806,7 @@ export function Section14Roadmap({
                 {consultancy.roadmap_30_60_90.map((phase) => (
                     <div
                         key={phase.phase}
-                        data-print-avoid
+                        data-print-roadmap-phase
                         className="space-y-2.5 rounded-md border bg-muted/15 p-4"
                     >
                         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-2">
@@ -2107,10 +2820,14 @@ export function Section14Roadmap({
                                     : 'initiatives'}
                             </span>
                         </div>
-                        <div className="grid gap-3 md:grid-cols-2">
+                        <div
+                            data-print-roadmap-actions
+                            className="grid gap-3 md:grid-cols-2"
+                        >
                             {phase.actions.map((act) => (
                                 <div
                                     key={`${phase.phase}-${act.title}`}
+                                    data-print-avoid
                                     className="space-y-1.5 rounded-md border bg-card p-3 text-xs"
                                 >
                                     <div className="flex items-start justify-between gap-2">
@@ -2160,7 +2877,11 @@ export function Section15KpiFramework({
 }: {
     consultancy: ConsultancyReport;
 }) {
-    if (!consultancy.kpi_framework.length) return null;
+    const kpis = Array.isArray(consultancy.kpi_framework)
+        ? consultancy.kpi_framework
+        : [];
+
+    if (!kpis.length) return null;
 
     return (
         <section
@@ -2180,18 +2901,19 @@ export function Section15KpiFramework({
                 data-print-scroll
                 className="overflow-x-auto rounded-md border"
             >
-                <table className="w-full text-left text-xs [&_td]:p-2.5 [&_th]:p-2.5">
+                <table
+                    data-kpi-table
+                    className="w-full text-left text-xs [&_td]:p-2.5 [&_th]:p-2.5"
+                >
                     <thead className="bg-muted/60">
                         <tr>
                             <th scope="col">KPI &amp; formula</th>
-                            <th scope="col">Measured baseline</th>
-                            <th scope="col">Proposed / Owner target</th>
-                            <th scope="col">Cadence &amp; owner</th>
-                            <th scope="col">Data &amp; limitations</th>
+                            <th scope="col">Baseline &amp; target</th>
+                            <th scope="col">Review &amp; evidence</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {consultancy.kpi_framework.map((kpi) => (
+                        {kpis.map((kpi) => (
                             <tr key={kpi.name} className="border-t align-top">
                                 <th
                                     scope="row"
@@ -2207,29 +2929,27 @@ export function Section15KpiFramework({
                                         {kpi.formula}
                                     </p>
                                 </th>
-                                <td className="min-w-36 font-mono text-foreground">
-                                    <div>{kpi.baseline}</div>
-                                    <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                        {kpi.baseline_period}
+                                <td className="min-w-36 space-y-1 text-muted-foreground">
+                                    <div>
+                                        <span className="font-medium text-foreground">
+                                            Measured baseline
+                                        </span>{' '}
+                                        {kpi.baseline} ({kpi.baseline_period})
+                                    </div>
+                                    <div>
+                                        <span className="font-medium text-foreground">
+                                            Proposed target
+                                        </span>{' '}
+                                        {kpi.proposed_target}
                                     </div>
                                 </td>
-                                <td className="max-w-xs text-muted-foreground">
-                                    {kpi.proposed_target}
-                                </td>
-                                <td className="whitespace-nowrap text-muted-foreground">
+                                <td className="min-w-48 space-y-1 text-muted-foreground">
                                     <div className="font-medium text-foreground">
-                                        {kpi.owner}
-                                    </div>
-                                    <div>{kpi.frequency}</div>
-                                    <div className="text-[11px]">
+                                        {kpi.owner} · {kpi.frequency} ·{' '}
                                         {kpi.review_date}
                                     </div>
-                                </td>
-                                <td className="max-w-xs text-muted-foreground">
                                     <div>{kpi.required_data}</div>
-                                    <div className="mt-0.5 text-[11px]">
-                                        Limit: {kpi.limitations}
-                                    </div>
+                                    <div>{kpi.limitations}</div>
                                 </td>
                             </tr>
                         ))}
@@ -2538,7 +3258,8 @@ export function Section20Appendices({
     workflow: WorkflowSummary;
     context: ReportContext;
 }) {
-    const { items } = plan.evidence;
+    const items = plan.evidence?.items ?? {};
+    const review = plan.review ?? { accepted: [], rejected: [] };
     const validation = consultancy.validation;
 
     return (
@@ -2571,15 +3292,16 @@ export function Section20Appendices({
                         className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-xs"
                     >
                         <dt className="font-medium text-foreground">
-                            {item.label}
+                            {typeof item?.label === 'string' ? item.label : id}
                             <span className="ml-2 font-mono text-[10px] font-normal text-muted-foreground">
                                 [{id}]
                             </span>
-                            {item.period && (
-                                <span className="ml-2 font-normal text-muted-foreground">
-                                    · {item.period}
-                                </span>
-                            )}
+                            {typeof item?.period === 'string' &&
+                                item.period && (
+                                    <span className="ml-2 font-normal text-muted-foreground">
+                                        · {item.period}
+                                    </span>
+                                )}
                         </dt>
                         <dd className="font-mono font-semibold tabular-nums">
                             {evidenceValue(item)}
@@ -2588,14 +3310,17 @@ export function Section20Appendices({
                 ))}
             </dl>
 
-            <div className="grid gap-4 md:grid-cols-2">
-                {context.sources.length > 0 && (
+            <div
+                data-print-evidence-audit
+                className="grid gap-4 md:grid-cols-2"
+            >
+                {(context.sources ?? []).length > 0 && (
                     <div className="space-y-1.5 rounded-md border bg-background p-3.5 text-xs">
                         <h3 className="font-semibold text-foreground">
                             Source Imports in Analytics Snapshot
                         </h3>
                         <ul className="space-y-1">
-                            {context.sources.map((source) => (
+                            {(context.sources ?? []).map((source) => (
                                 <li key={source.url} className="break-words">
                                     <Link
                                         className="underline underline-offset-4"
@@ -2619,26 +3344,74 @@ export function Section20Appendices({
                         Cross-Agent Review &amp; Deterministic Audit
                     </h3>
                     <p className="text-muted-foreground">
-                        {plan.review.accepted.length} findings accepted after{' '}
+                        {review.accepted.length} findings accepted after{' '}
                         {workflow.review_round} review round(s).
-                        {plan.review.rejected.length > 0 &&
-                            ` ${plan.review.rejected.length} excluded or refined.`}
+                        {review.rejected.length > 0 &&
+                            ` ${review.rejected.length} excluded or refined.`}
                     </p>
                     {validation && (
                         <>
                             <p className="text-muted-foreground">
                                 Deterministic auditor verified:{' '}
-                                {validation.checks
+                                {(validation.checks ?? [])
                                     .map((c) => c.replaceAll('_', ' '))
                                     .join(', ')}
                                 .
                             </p>
-                            {validation.adjustments.length > 0 && (
+                            {validation.recommendation_coverage && (
+                                <p className="text-muted-foreground">
+                                    Recommendation coverage:{' '}
+                                    {
+                                        validation.recommendation_coverage
+                                            .roadmap_covered
+                                    }
+                                    /
+                                    {
+                                        validation.recommendation_coverage
+                                            .recommendations
+                                    }{' '}
+                                    linked to roadmap actions and{' '}
+                                    {
+                                        validation.recommendation_coverage
+                                            .kpi_covered
+                                    }
+                                    /
+                                    {
+                                        validation.recommendation_coverage
+                                            .recommendations
+                                    }{' '}
+                                    to KPIs
+                                    {validation.recommendation_coverage
+                                        .roadmap_gaps_closed +
+                                        validation.recommendation_coverage
+                                            .kpi_gaps_closed >
+                                        0 &&
+                                        ` (${validation.recommendation_coverage.roadmap_gaps_closed} roadmap and ${validation.recommendation_coverage.kpi_gaps_closed} KPI gaps closed during validation)`}
+                                    .
+                                </p>
+                            )}
+                            {(validation.adjustments ?? []).length > 0 && (
                                 <ul className="list-disc pl-4 text-[11px] text-muted-foreground">
-                                    {validation.adjustments.map((adj) => (
-                                        <li key={adj}>{adj}</li>
-                                    ))}
+                                    {(validation.adjustments ?? []).map(
+                                        (adj) => (
+                                            <li key={adj}>{adj}</li>
+                                        ),
+                                    )}
                                 </ul>
+                            )}
+                            {(validation.review_warnings ?? []).length > 0 && (
+                                <div>
+                                    <p className="text-xs font-medium">
+                                        Items for management review
+                                    </p>
+                                    <ul className="list-disc pl-4 text-[11px] text-muted-foreground">
+                                        {validation.review_warnings?.map(
+                                            (warning) => (
+                                                <li key={warning}>{warning}</li>
+                                            ),
+                                        )}
+                                    </ul>
+                                </div>
                             )}
                         </>
                     )}

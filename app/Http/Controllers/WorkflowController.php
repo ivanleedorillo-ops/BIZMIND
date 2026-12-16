@@ -9,6 +9,7 @@ use App\Models\AiWorkflow;
 use App\Models\AiWorkflowEvent;
 use App\Models\Business;
 use App\Models\StrategicPlan;
+use App\Services\Analytics\AnalysisScope;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\CsvFile;
 use App\Services\DataImport\DatasetClassifier;
@@ -29,12 +30,12 @@ use Inertia\Response;
 
 class WorkflowController extends Controller
 {
-    public function index(Business $business, ProviderConfiguration $providers): Response
+    public function index(Business $business, ProviderConfiguration $providers, SalesAnalytics $sales): Response
     {
-        return Inertia::render('businesses/workflows/index', $this->runsData($business, $providers));
+        return Inertia::render('businesses/workflows/index', $this->runsData($business, $providers, $sales));
     }
 
-    private function runsData(Business $business, ProviderConfiguration $providers, ?array $office = null): array
+    private function runsData(Business $business, ProviderConfiguration $providers, SalesAnalytics $sales, ?array $office = null): array
     {
         Gate::authorize('view', $business);
         $query = $office === null ? $business->workflows()->latest('id') : $this->officeWorkflows($business);
@@ -49,6 +50,8 @@ class WorkflowController extends Controller
                 ? route('businesses.workflows.store', ['business' => $business, 'office' => $office === null ? null : 1]) : null,
             'sources' => $office['sources'] ?? [],
             'selectedSource' => $office['source'] ?? null,
+            'periods' => AnalysisScope::options(),
+            'periodRange' => $sales->availableDateRange($business, $office['source'] ?? null),
             'importUrl' => $office === null ? null : OfficeLinks::panel($business, 'data'),
             'modes' => $providers->modes($business),
             'providerStatus' => $providers->status($business),
@@ -62,9 +65,21 @@ class WorkflowController extends Controller
             'mode' => ['nullable', 'in:mock,openai,gemini'],
             'source' => ['nullable', 'regex:'.ImportOptions::IDENTIFIER],
             'input_import' => ['nullable', 'integer', 'min:1'],
+            'period' => ['nullable', 'in:'.implode(',', AnalysisScope::PRESETS)],
+            'from' => ['nullable', 'date_format:Y-m-d', 'required_if:period,custom'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'required_if:period,custom', 'after_or_equal:from'],
         ]);
         $office = $request->boolean('office');
-        $workflow = $workflows->start($business, $request->user(), $validated['mode'] ?? null, source: $validated['source'] ?? null, inputImportId: isset($validated['input_import']) ? (int) $validated['input_import'] : null);
+        $workflow = $workflows->start(
+            $business,
+            $request->user(),
+            $validated['mode'] ?? null,
+            source: $validated['source'] ?? null,
+            inputImportId: isset($validated['input_import']) ? (int) $validated['input_import'] : null,
+            period: $validated['period'] ?? null,
+            from: $validated['from'] ?? null,
+            to: $validated['to'] ?? null,
+        );
         if ($office && $workflow->status === 'completed') {
             Inertia::flash('toast', ['type' => 'success', 'message' => 'Reused cached completed run for this dataset revision. Use Replay activity to review each recorded stage.']);
         }
@@ -158,7 +173,7 @@ class WorkflowController extends Controller
             'sales' => isset($filters['sale'])
                 ? $records->showData($business, $business->sales()->findOrFail($filters['sale']), true)
                 : $records->indexData($request, $business, $sales, true),
-            'runs' => $this->runsData($business, $providers, ['sources' => $sources, 'source' => $selectedSource]),
+            'runs' => $this->runsData($business, $providers, $sales, ['sources' => $sources, 'source' => $selectedSource]),
             'analytics' => isset($filters['snapshot'])
                 ? $analytics->showData($business, $business->analyticsResults()->findOrFail($filters['snapshot']), true)
                 : $analytics->indexData($request, $business, true, $defaultSource),
@@ -311,6 +326,7 @@ class WorkflowController extends Controller
             'report' => $report->content,
             'publishedAt' => $report->created_at?->toISOString(),
             'latestRevision' => $business->data_revision,
+            'historicalCalculation' => $analytics->calculation_version < SalesAnalytics::VERSION,
             'refreshUrl' => Gate::allows('runAnalysis', $business)
                 ? ($office ? OfficeLinks::panel($business, 'runs', ['source' => $workflow->source_system]).'#hq-workspace'
                     : route('businesses.workflows.index', $business))
@@ -321,6 +337,13 @@ class WorkflowController extends Controller
             'context' => [
                 'currency' => $analytics->currency_code, 'timezone' => $analytics->business_timezone,
                 'from' => $analytics->date_from, 'to' => $analytics->date_to,
+                'analysisScope' => [
+                    'preset' => $workflow->analysis_preset,
+                    'label' => $workflow->analysis_label,
+                    'from' => $workflow->analysis_from,
+                    'to' => $workflow->analysis_to,
+                    'days' => $workflow->analysis_days,
+                ],
                 'industry' => $business->industry, 'businessType' => $business->business_type,
                 'sales' => [
                     'revenue' => $summary['revenue'], 'transactions' => $summary['transactions'],
@@ -328,6 +351,8 @@ class WorkflowController extends Controller
                     'grossMargin' => $summary['gross_margin'], 'growth' => $metrics['growth'],
                     'provisionalGrowth' => $metrics['provisional_growth'] ?? null,
                     'growthStatus' => $metrics['growth_status'] ?? 'unavailable',
+                    'growthDetail' => $metrics['growth_detail'] ?? null,
+                    'growthCoverage' => $metrics['growth_coverage'] ?? null,
                     'coverage' => $metrics['coverage'] ?? null,
                 ],
                 'products' => array_slice($metrics['products']['entries'], 0, 5),
@@ -386,6 +411,14 @@ class WorkflowController extends Controller
             'started_at_ms' => $workflow->started_at_ms ?? $workflow->created_at?->getTimestampMs(),
             'finished_at_ms' => $workflow->finished_at_ms ?? $workflow->finished_at?->getTimestampMs(),
             'source' => $workflow->source_system,
+            'input_import_id' => $workflow->input_import_id,
+            'period' => $workflow->analysis_preset === null ? null : [
+                'preset' => $workflow->analysis_preset,
+                'label' => $workflow->analysis_label,
+                'from' => $workflow->analysis_from,
+                'to' => $workflow->analysis_to,
+                'days' => $workflow->analysis_days,
+            ],
             'url' => $office ? OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]) : route('businesses.workflows.show', [$business, $workflow]),
         ];
     }

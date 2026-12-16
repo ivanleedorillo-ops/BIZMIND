@@ -2,16 +2,22 @@
 
 namespace App\Services\Workflows;
 
+use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
+use DomainException;
+
 final class StrategicReportValidator
 {
-    /** @var list<string> */
-    private const FORBIDDEN_CLAIMS = [
-        'guaranteed return',
-        'guaranteed profit',
-        'guaranteed sales',
-        'guaranteed growth',
-        'verified competitor',
-        'confirmed competitor',
+    public function __construct(private WorkflowOutput $output) {}
+
+    /** @var array<string, string> */
+    private const FORBIDDEN_REPLACEMENTS = [
+        'guaranteed return' => 'potential return (not assured)',
+        'guaranteed profit' => 'targeted profit (not assured)',
+        'guaranteed sales' => 'targeted sales (not assured)',
+        'guaranteed growth' => 'targeted growth (not assured)',
+        'verified competitor' => 'publicly referenced competitor (not independently verified)',
+        'confirmed competitor' => 'publicly referenced competitor (not independently verified)',
     ];
 
     /**
@@ -40,6 +46,15 @@ final class StrategicReportValidator
             'capability_alignment',
             'roadmap_kpi_integrity',
             'prohibition_of_guaranteed_returns',
+            'multi_horizon_comparability',
+            'forecast_freshness_disclosure',
+            'recommendation_roadmap_coverage',
+            'recommendation_kpi_coverage',
+            'profit_leakage_terminology',
+            'financial_reconciliation',
+            'historical_cost_and_loss_integrity',
+            'forecast_review_timing',
+            'material_action_and_duplicate_review',
         ];
 
         $filterEvidenceIds = static function (array $ids, string $context) use ($validIds, &$adjustments): array {
@@ -71,6 +86,8 @@ final class StrategicReportValidator
         }
 
         $c = $plan['consultancy'];
+        $this->reconcileFinancials($c['financial_analysis'] ?? []);
+        $this->verifyForecastTiming($c['forecast_outlook']['freshness'] ?? [], $c['roadmap_30_60_90'] ?? [], array_column($c['recommendations'] ?? [], 'id'));
 
         // 2. Validate evidence references in recommendations, health, marketing, SWOT, risks
         foreach ($c['recommendations'] ?? [] as $idx => $rec) {
@@ -117,17 +134,89 @@ final class StrategicReportValidator
             $adjustments[] = 'Disabled product intelligence section because dataset lacks product breakdown.';
         }
 
-        // 4. Scan serialized narrative text for forbidden guarantees or mislabeled net profit
-        $narrativeJson = strtolower(json_encode([
-            'executive_summary' => $c['executive_summary'] ?? null,
-            'recommendations' => $c['recommendations'] ?? null,
-            'marketing_strategies' => $c['marketing_strategies'] ?? null,
-            'executive_conclusion' => $c['executive_conclusion'] ?? null,
-        ], JSON_THROW_ON_ERROR));
+        // 4. Deterministically qualify restricted phrasing instead of only reporting it
+        $sanitize = function (mixed $value) use (&$sanitize, &$adjustments): mixed {
+            if (is_string($value)) {
+                foreach (self::FORBIDDEN_REPLACEMENTS as $phrase => $replacement) {
+                    if (stripos($value, $phrase) !== false) {
+                        $value = (string) preg_replace('/'.preg_quote($phrase, '/').'/i', $replacement, $value);
+                        $adjustments[] = "Replaced restricted phrasing '{$phrase}' with qualified advisory language.";
+                    }
+                }
 
-        foreach (self::FORBIDDEN_CLAIMS as $phrase) {
-            if (str_contains($narrativeJson, $phrase)) {
-                $adjustments[] = "Detected restricted phrasing '{$phrase}'; report remains qualified under advisory guardrails.";
+                return $value;
+            }
+            if (is_array($value)) {
+                foreach ($value as $key => $entry) {
+                    $value[$key] = $sanitize($entry);
+                }
+            }
+
+            return $value;
+        };
+
+        foreach (['executive_summary', 'recommendations', 'marketing_strategies', 'executive_conclusion'] as $section) {
+            if (array_key_exists($section, $c)) {
+                $c[$section] = $sanitize($c[$section]);
+            }
+        }
+
+        // 5. Enforce multi-horizon comparability, driver consistency, freshness, and leakage labeling
+        if (isset($c['sales_intelligence']) && is_array($c['sales_intelligence'])) {
+            $horizonItems = $c['sales_intelligence']['horizons']['items'] ?? null;
+            if (is_array($horizonItems)) {
+                foreach ($horizonItems as $idx => $horizon) {
+                    if (! is_array($horizon)) {
+                        continue;
+                    }
+                    $status = (string) ($horizon['status'] ?? 'unavailable');
+                    $growth = $horizon['growth_pct'] ?? null;
+                    $withheld = in_array($status, ['incomparable', 'insufficient', 'unavailable', 'no_change', 'new_revenue'], true);
+                    if ($withheld && $growth !== null) {
+                        $c['sales_intelligence']['horizons']['items'][$idx]['growth_pct'] = null;
+                        $adjustments[] = "Removed growth value from withheld '{$status}' horizon '".(string) ($horizon['key'] ?? $idx)."'.";
+                    } elseif ($growth !== null && ! is_numeric($growth)) {
+                        $c['sales_intelligence']['horizons']['items'][$idx]['growth_pct'] = null;
+                        $c['sales_intelligence']['horizons']['items'][$idx]['status'] = 'unavailable';
+                        $adjustments[] = "Cleared non-numeric growth value from horizon '".(string) ($horizon['key'] ?? $idx)."'.";
+                    }
+                    if (($horizon['coverage']['comparable'] ?? null) === false && ($c['sales_intelligence']['horizons']['items'][$idx]['growth_pct'] ?? null) !== null) {
+                        $c['sales_intelligence']['horizons']['items'][$idx]['growth_pct'] = null;
+                        $adjustments[] = 'Removed growth value from a horizon whose coverage is marked non-comparable.';
+                    }
+                }
+            }
+        }
+
+        if (is_array($c['financial_analysis']['revenue_drivers'] ?? null)) {
+            if (empty($c['financial_analysis']['revenue_drivers']['supported']) && ! empty($c['financial_analysis']['revenue_drivers']['window'])) {
+                $c['financial_analysis']['revenue_drivers']['window'] = null;
+                $adjustments[] = 'Removed revenue-driver decomposition because the underlying comparison is not supported.';
+            }
+        }
+
+        if (is_array($c['financial_analysis']['profit_leakage'] ?? null)) {
+            $leakage = $c['financial_analysis']['profit_leakage'];
+            if (is_array($leakage['recovery'] ?? null) && $leakage['recovery'] !== []) {
+                $note = (string) ($leakage['note'] ?? '');
+                if (! str_contains(strtolower($note), 'hypothetical')) {
+                    $c['financial_analysis']['profit_leakage']['note'] = trim($note.' Recovery figures are hypothetical, hold volume constant, and are not forecasts.');
+                    $adjustments[] = 'Added hypothetical-recovery disclosure to the profit-leakage analysis.';
+                }
+            }
+        }
+
+        if (is_array($c['forecast_outlook'] ?? null) && ! empty($c['forecast_outlook']['ready'])) {
+            $freshness = $c['forecast_outlook']['freshness'] ?? null;
+            if (! is_array($freshness) || empty($freshness['status'])) {
+                $c['forecast_outlook']['freshness'] = [
+                    'ready' => true,
+                    'status' => 'undisclosed',
+                    'note' => 'Forecast freshness metadata was not available; confirm the cutoff before committing spend.',
+                ];
+                $adjustments[] = 'Added missing forecast-freshness disclosure.';
+            } elseif (in_array((string) $freshness['status'], ['stale', 'aging'], true)) {
+                $adjustments[] = 'Forecast is '.$freshness['status'].'; the report discloses that it must be refreshed before commitments.';
             }
         }
 
@@ -153,16 +242,252 @@ final class StrategicReportValidator
             }
         }
 
+        // 6. Guarantee that every published recommendation appears in both the roadmap and KPI framework
+        $recById = [];
+        foreach ($c['recommendations'] ?? [] as $rec) {
+            if (is_array($rec) && isset($rec['id'])) {
+                $recById[(string) $rec['id']] = $rec;
+            }
+        }
+
+        $roadmapCovered = [];
+        foreach ($c['roadmap_30_60_90'] ?? [] as $phase) {
+            foreach ($phase['actions'] ?? [] as $act) {
+                $rid = (string) ($act['recommendation_id'] ?? '');
+                if (isset($recById[$rid])) {
+                    $roadmapCovered[$rid] = true;
+                }
+            }
+        }
+
+        $kpiCovered = [];
+        foreach ($c['kpi_framework'] ?? [] as $kpi) {
+            $rid = (string) ($kpi['recommendation_id'] ?? '');
+            if (isset($recById[$rid])) {
+                $kpiCovered[$rid] = true;
+            }
+        }
+
+        $missingRoadmap = array_values(array_diff(array_keys($recById), array_keys($roadmapCovered)));
+        $missingKpi = array_values(array_diff(array_keys($recById), array_keys($kpiCovered)));
+
+        if ($missingRoadmap !== []) {
+            $phaseIndex = null;
+            foreach ($c['roadmap_30_60_90'] ?? [] as $idx => $phase) {
+                if (str_contains((string) ($phase['phase'] ?? ''), '61')) {
+                    $phaseIndex = $idx;
+                    break;
+                }
+            }
+            if ($phaseIndex === null) {
+                $c['roadmap_30_60_90'] ??= [];
+                $c['roadmap_30_60_90'][] = [
+                    'phase' => 'Days 61–90',
+                    'theme' => 'Evaluate, Recalibrate & Selectively Scale',
+                    'actions' => [],
+                ];
+                $phaseIndex = array_key_last($c['roadmap_30_60_90']);
+            }
+
+            foreach ($missingRoadmap as $id) {
+                $rec = $recById[$id];
+                $steps = array_values(array_filter((array) ($rec['steps'] ?? []), static fn ($step): bool => is_string($step) && trim($step) !== ''));
+                $c['roadmap_30_60_90'][$phaseIndex]['actions'][] = [
+                    'title' => (string) ($rec['title'] ?? $id),
+                    'recommendation_id' => $id,
+                    'objective' => (string) ($rec['objective'] ?? 'Deliver the recommendation against the recorded baseline.'),
+                    'tasks' => $steps !== [] ? array_slice($steps, 0, 3) : ['Confirm the owner, baseline, and first measurable checkpoint.'],
+                    'owner' => (string) ($rec['owner'] ?? 'Business owner'),
+                    'start' => 'Day 61',
+                    'target' => 'Day 90',
+                    'dependencies' => (string) ($rec['dependencies'] ?? 'Completed baseline and data checks.'),
+                    'resources' => (string) ($rec['resources'] ?? 'Owner time and the recorded baseline.'),
+                    'kpi_ref' => (string) (($rec['measurable_objectives'][0] ?? null) ?: ($rec['title'] ?? $id)),
+                    'success_criteria' => 'Measured outcome documented against the recorded baseline.',
+                    'review_method' => (string) ($rec['review_schedule'] ?? 'Day 90 executive review.'),
+                ];
+                $adjustments[] = "Added missing roadmap coverage for recommendation '{$id}'.";
+            }
+        }
+
+        if ($missingKpi !== []) {
+            $c['kpi_framework'] ??= [];
+            foreach ($missingKpi as $id) {
+                $rec = $recById[$id];
+                $objectives = array_values(array_filter((array) ($rec['measurable_objectives'] ?? []), static fn ($entry): bool => is_string($entry) && trim($entry) !== ''));
+                $c['kpi_framework'][] = [
+                    'name' => (string) ($rec['title'] ?? $id),
+                    'definition' => $objectives[0] ?? (string) ($rec['objective'] ?? 'Owner-defined measure for this recommendation.'),
+                    'baseline' => 'Establish the recorded baseline before setting a target',
+                    'baseline_period' => 'Current analysis period',
+                    'proposed_target' => $objectives[0] ?? 'Owner-defined target, reviewed each cycle',
+                    'formula' => 'Owner-defined; review the measurable objective each cycle',
+                    'unit' => 'Owner-defined',
+                    'frequency' => 'Monthly',
+                    'owner' => (string) ($rec['owner'] ?? 'Business owner'),
+                    'review_date' => (string) ($rec['review_schedule'] ?? 'Monthly review'),
+                    'recommendation_id' => $id,
+                    'required_data' => 'Recorded baseline for this recommendation',
+                    'limitations' => 'Target is proposed and not guaranteed; re-baseline when the data scope changes.',
+                ];
+                $adjustments[] = "Added missing KPI coverage for recommendation '{$id}'.";
+            }
+        }
+
         $c['validation'] = [
             'passed' => true,
             'checks_run' => count($checks),
             'checks' => $checks,
-            'adjustments' => $adjustments,
+            'adjustments' => array_values(array_unique($adjustments)),
+            'review_warnings' => $this->reviewRecommendations($c['recommendations'] ?? [], $items),
+            'recommendation_coverage' => [
+                'recommendations' => count($recById),
+                'roadmap_covered' => count($recById),
+                'kpi_covered' => count($recById),
+                'roadmap_gaps_closed' => count($missingRoadmap),
+                'kpi_gaps_closed' => count($missingKpi),
+            ],
             'validated_at' => now()->toISOString(),
         ];
 
         $plan['consultancy'] = $c;
 
         return $plan;
+    }
+
+    private function reconcileFinancials(array $analysis): void
+    {
+        $metrics = $analysis['metrics'] ?? [];
+        $gross = $this->decimal($metrics['gross_sales'] ?? null);
+        $discount = $this->decimal($metrics['discounts'] ?? null);
+        $net = $this->decimal($metrics['net_revenue'] ?? null);
+        $cost = $this->decimal($metrics['cogs'] ?? null);
+        $profit = $this->decimal($metrics['gross_profit'] ?? null);
+        if ($gross !== null && $discount !== null && $net !== null && ! $gross->minus($discount)->isEqualTo($net)) {
+            throw new DomainException('Gross sales less recorded discounts must reconcile to net revenue.');
+        }
+        if ($net !== null && $cost !== null && $profit !== null && ! $net->minus($cost)->isEqualTo($profit)) {
+            throw new DomainException('Net revenue less cost of goods sold must reconcile to gross profit.');
+        }
+
+        foreach ($analysis['profit_leakage']['margin_gap_products'] ?? [] as $row) {
+            $productMargin = $this->decimal($row['gross_margin_pct'] ?? null);
+            $companyMargin = $this->decimal($row['company_margin_pct'] ?? null);
+            $gap = $this->decimal($row['margin_gap_pp'] ?? null);
+            if ($productMargin === null || $companyMargin === null || $gap === null || ! $productMargin->minus($companyMargin)->isEqualTo($gap)) {
+                throw new DomainException('A product margin gap must equal its percentage margin less the company benchmark percentage.');
+            }
+        }
+
+        $trading = $analysis['trading'] ?? [];
+        foreach ($trading['cost_changes'] ?? [] as $row) {
+            $before = $this->decimal($row['earliest_unit_cost'] ?? null);
+            $after = $this->decimal($row['latest_unit_cost'] ?? null);
+            $change = $this->decimal($row['unit_cost_change'] ?? null);
+            if ($before === null || $after === null || $change === null || ! $after->minus($before)->isEqualTo($change)
+                || ! isset($row['before']['to'], $row['after']['from']) || $row['before']['to'] >= $row['after']['from']) {
+                throw new DomainException('A historical cost change must use nonoverlapping dated observations and reconcile to the recorded unit costs.');
+            }
+        }
+
+        foreach ($trading['loss_making_sales'] ?? [] as $row) {
+            $loss = $row['loss'] ?? [];
+            if (($loss['lines'] ?? 0) === 0) {
+                continue;
+            }
+            $sales = $this->decimal($loss['net_revenue'] ?? null);
+            $cost = $this->decimal($loss['product_cost'] ?? null);
+            $profit = $this->decimal($loss['gross_profit'] ?? null);
+            if ($sales === null || $cost === null || $profit === null || ! $profit->isNegative() || ! $sales->minus($cost)->isEqualTo($profit)) {
+                throw new DomainException('A loss-making sales total must be negative and reconcile to the recorded revenue and product cost.');
+            }
+        }
+
+        $drivers = $trading['receipts'] ?? null;
+        if ($drivers !== null) {
+            $change = $this->decimal($drivers['revenue_change'] ?? null);
+            $count = $this->decimal($drivers['receipt_count_effect'] ?? null);
+            $average = $this->decimal($drivers['average_receipt_effect'] ?? null);
+            $residual = $this->decimal($drivers['rounding_residual'] ?? null);
+            if ($change === null || $count === null || $average === null || $residual === null || ! $count->plus($average)->plus($residual)->isEqualTo($change)) {
+                throw new DomainException('Receipt count and average receipt effects must reconcile to the recorded revenue change.');
+            }
+        }
+    }
+
+    private function verifyForecastTiming(array $freshness, array $roadmap, array $recommendationIds): void
+    {
+        if (empty($freshness['periods'])) {
+            return;
+        }
+        $asOf = $freshness['as_of'];
+        $next = null;
+        foreach ($freshness['periods'] as $period) {
+            $status = match (true) {
+                $period['from'] > $asOf => 'upcoming',
+                $period['to'] >= $asOf => 'ongoing',
+                ($period['actual'] ?? null) !== null => 'elapsed_actuals_available',
+                default => 'elapsed_actuals_unavailable',
+            };
+            $expectedReview = match ($status) {
+                'elapsed_actuals_available' => $asOf,
+                'elapsed_actuals_unavailable' => null,
+                default => CarbonImmutable::parse($period['to'], 'UTC')->addDay()->toDateString(),
+            };
+            if ($period['from'] > $period['to'] || $period['status'] !== $status || ($period['review_on'] ?? null) !== $expectedReview
+                || ($period['to'] >= $asOf && ($period['actual'] ?? null) !== null)) {
+                throw new DomainException('Forecast period status and review dates must match the publication date and availability of actuals.');
+            }
+            if ($expectedReview !== null) {
+                $next = min($next ?? $expectedReview, $expectedReview);
+            }
+        }
+        if (($freshness['next_review_on'] ?? null) !== $next) {
+            throw new DomainException('The next forecast review must be the earliest review supported by the calendar.');
+        }
+        $scheduled = false;
+        foreach ($roadmap as $phase) {
+            foreach ($phase['actions'] ?? [] as $action) {
+                if (($action['recommendation_id'] ?? null) === 'track_forecast'
+                    && ($phase['phase'] ?? null) === 'Forecast Review'
+                    && ($action['start'] ?? null) === ($next ?? 'When confirmed actuals are uploaded')) {
+                    $scheduled = true;
+                }
+            }
+        }
+        if (in_array('track_forecast', $recommendationIds, true) && ! $scheduled) {
+            throw new DomainException('The forecast review action must follow the verified review calendar.');
+        }
+    }
+
+    private function reviewRecommendations(array $recommendations, array $items): array
+    {
+        $seen = [];
+        $warnings = [];
+        foreach ($recommendations as $recommendation) {
+            $title = trim((string) ($recommendation['title'] ?? ''));
+            $key = mb_strtolower($title);
+            if ($key !== '' && isset($seen[$key])) {
+                $warnings[] = 'Review repeated recommendation title “'.$title.'” for overlap.';
+            }
+            $seen[$key] = true;
+        }
+
+        $recommendationIds = array_column($recommendations, 'id');
+        foreach ($this->output->materialSalesOptions($items) as $recommendation => $evidenceId) {
+            if (! in_array($recommendation, $recommendationIds, true)) {
+                $evidenceLabel = $items[$evidenceId]['label'] ?? $evidenceId;
+                $warnings[] = 'Review whether “'.$evidenceLabel.'” needs a management action.';
+            }
+        }
+
+        return array_values(array_unique($warnings));
+    }
+
+    private function decimal(mixed $value): ?BigDecimal
+    {
+        return (is_string($value) || is_int($value)) && preg_match('/^-?\d+(?:\.\d+)?$/D', (string) $value)
+            ? BigDecimal::of($value)
+            : null;
     }
 }

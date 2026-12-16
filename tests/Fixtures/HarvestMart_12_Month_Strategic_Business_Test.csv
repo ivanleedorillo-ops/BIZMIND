@@ -1,0 +1,961 @@
+sale_id,line_id,sale_date,sku,product_name,category,quantity,unit_price,unit_cost,discount,source_system
+H20251201-01,1,2025-12-01,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20251201-02,1,2025-12-01,HM008,Cola 1.5L,Beverages,4,79.00,59.00,31.60,harvestmart_pos
+H20251201-03,1,2025-12-01,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20251202-01,1,2025-12-02,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,46.00,harvestmart_pos
+H20251202-02,1,2025-12-02,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,87.00,harvestmart_pos
+H20251203-01,1,2025-12-03,HM001,Rice 5kg,Staples,9,295.00,255.00,0.00,harvestmart_pos
+H20251203-02,1,2025-12-03,HM001,Rice 5kg,Staples,9,295.00,255.00,0.00,harvestmart_pos
+H20251203-03,1,2025-12-03,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,17.80,harvestmart_pos
+H20251204-01,1,2025-12-04,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,0.00,harvestmart_pos
+H20251204-01,2,2025-12-04,HM005,Eggs 12pcs,Fresh Food,12,120.00,94.00,72.00,harvestmart_pos
+H20251204-03,1,2025-12-04,HM007,Coffee 100g,Beverages,12,105.00,65.00,0.00,harvestmart_pos
+H20251205-01,1,2025-12-05,HM011,Bath Soap 90g,Personal Care,2,48.00,29.00,0.00,harvestmart_pos
+H20251205-02,1,2025-12-05,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,0.00,harvestmart_pos
+H20251206-01,1,2025-12-06,HM001,Rice 5kg,Staples,10,295.00,255.00,147.50,harvestmart_pos
+H20251206-02,1,2025-12-06,HM009,Laundry Detergent 1kg,Household,16,145.00,112.00,116.00,harvestmart_pos
+H20251207-01,1,2025-12-07,HM010,Dishwashing Liquid 500mL,Household,7,89.00,45.00,0.00,harvestmart_pos
+H20251207-02,1,2025-12-07,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20251207-03,1,2025-12-07,HM008,Cola 1.5L,Beverages,16,79.00,59.00,126.40,harvestmart_pos
+H20251208-01,1,2025-12-08,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20251208-01,2,2025-12-08,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20251209-01,1,2025-12-09,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,23.00,harvestmart_pos
+H20251209-02,1,2025-12-09,HM005,Eggs 12pcs,Fresh Food,9,120.00,94.00,54.00,harvestmart_pos
+H20251210-01,1,2025-12-10,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,116.00,harvestmart_pos
+H20251210-02,1,2025-12-10,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,0.00,harvestmart_pos
+H20251210-03,1,2025-12-10,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20251211-01,1,2025-12-11,HM003,White Sugar 1kg,Staples,9,85.00,69.00,38.25,harvestmart_pos
+H20251211-02,1,2025-12-11,HM007,Coffee 100g,Beverages,2,105.00,65.00,0.00,harvestmart_pos
+H20251211-03,1,2025-12-11,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,14.50,harvestmart_pos
+H20251212-01,1,2025-12-12,HM004,Fresh Milk 1L,Dairy,12,105.00,84.00,0.00,harvestmart_pos
+H20251212-01,2,2025-12-12,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,0.00,harvestmart_pos
+H20251213-01,1,2025-12-13,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20251213-02,1,2025-12-13,HM004,Fresh Milk 1L,Dairy,3,105.00,84.00,15.75,harvestmart_pos
+H20251213-03,1,2025-12-13,HM008,Cola 1.5L,Beverages,16,79.00,59.00,126.40,harvestmart_pos
+H20251214-01,1,2025-12-14,HM005,Eggs 12pcs,Fresh Food,10,120.00,94.00,60.00,harvestmart_pos
+H20251214-02,1,2025-12-14,HM001,Rice 5kg,Staples,7,295.00,255.00,0.00,harvestmart_pos
+H20251215-01,1,2025-12-15,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,0.00,harvestmart_pos
+H20251215-02,1,2025-12-15,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,0.00,harvestmart_pos
+H20251216-01,1,2025-12-16,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20251216-01,2,2025-12-16,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,103.50,harvestmart_pos
+H20251217-01,1,2025-12-17,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20251217-02,1,2025-12-17,HM007,Coffee 100g,Beverages,14,105.00,65.00,73.50,harvestmart_pos
+H20251217-03,1,2025-12-17,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20251218-01,1,2025-12-18,HM009,Laundry Detergent 1kg,Household,12,145.00,112.00,0.00,harvestmart_pos
+H20251218-02,1,2025-12-18,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,0.00,harvestmart_pos
+H20251218-03,1,2025-12-18,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,0.00,harvestmart_pos
+H20251219-01,1,2025-12-19,HM001,Rice 5kg,Staples,5,295.00,255.00,0.00,harvestmart_pos
+H20251219-02,1,2025-12-19,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20251219-03,1,2025-12-19,HM011,Bath Soap 90g,Personal Care,10,48.00,29.00,24.00,harvestmart_pos
+H20251220-01,1,2025-12-20,HM001,Rice 5kg,Staples,9,295.00,255.00,0.00,harvestmart_pos
+H20251220-01,2,2025-12-20,HM007,Coffee 100g,Beverages,9,105.00,65.00,0.00,harvestmart_pos
+H20251220-03,1,2025-12-20,HM006,Instant Noodles 5-pack,Packaged Food,7,72.00,49.00,0.00,harvestmart_pos
+H20251221-01,1,2025-12-21,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,0.00,harvestmart_pos
+H20251221-02,1,2025-12-21,HM001,Rice 5kg,Staples,8,295.00,255.00,118.00,harvestmart_pos
+H20251221-03,1,2025-12-21,HM002,Cooking Oil 1L,Staples,17,115.00,88.00,0.00,harvestmart_pos
+H20251222-01,1,2025-12-22,HM005,Eggs 12pcs,Fresh Food,2,120.00,94.00,24.00,harvestmart_pos
+H20251222-02,1,2025-12-22,HM004,Fresh Milk 1L,Dairy,12,105.00,84.00,0.00,harvestmart_pos
+H20251222-03,1,2025-12-22,HM011,Bath Soap 90g,Personal Care,9,48.00,29.00,0.00,harvestmart_pos
+H20251223-01,1,2025-12-23,HM007,Coffee 100g,Beverages,9,105.00,65.00,47.25,harvestmart_pos
+H20251223-02,1,2025-12-23,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,58.00,harvestmart_pos
+H20251224-01,1,2025-12-24,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20251224-01,2,2025-12-24,HM002,Cooking Oil 1L,Staples,12,115.00,88.00,0.00,harvestmart_pos
+H20251224-03,1,2025-12-24,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20251225-01,1,2025-12-25,HM003,White Sugar 1kg,Staples,11,85.00,69.00,46.75,harvestmart_pos
+H20251225-02,1,2025-12-25,HM011,Bath Soap 90g,Personal Care,9,48.00,29.00,0.00,harvestmart_pos
+H20251225-03,1,2025-12-25,HM005,Eggs 12pcs,Fresh Food,10,120.00,94.00,60.00,harvestmart_pos
+H20251226-01,1,2025-12-26,HM004,Fresh Milk 1L,Dairy,5,105.00,84.00,26.25,harvestmart_pos
+H20251226-02,1,2025-12-26,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,0.00,harvestmart_pos
+H20251226-03,1,2025-12-26,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20251227-01,1,2025-12-27,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20251227-02,1,2025-12-27,HM009,Laundry Detergent 1kg,Household,19,145.00,112.00,275.50,harvestmart_pos
+H20251227-03,1,2025-12-27,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,42.00,harvestmart_pos
+H20251228-01,1,2025-12-28,HM009,Laundry Detergent 1kg,Household,19,145.00,112.00,0.00,harvestmart_pos
+H20251228-01,2,2025-12-28,HM007,Coffee 100g,Beverages,3,105.00,65.00,0.00,harvestmart_pos
+H20251229-01,1,2025-12-29,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20251229-02,1,2025-12-29,HM008,Cola 1.5L,Beverages,12,79.00,59.00,94.80,harvestmart_pos
+H20251230-01,1,2025-12-30,HM011,Bath Soap 90g,Personal Care,6,48.00,29.00,0.00,harvestmart_pos
+H20251230-02,1,2025-12-30,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,28.75,harvestmart_pos
+H20251230-03,1,2025-12-30,HM004,Fresh Milk 1L,Dairy,5,105.00,84.00,0.00,harvestmart_pos
+H20251231-01,1,2025-12-31,HM001,Rice 5kg,Staples,9,295.00,255.00,0.00,harvestmart_pos
+H20251231-02,1,2025-12-31,HM007,Coffee 100g,Beverages,10,105.00,65.00,52.50,harvestmart_pos
+H20251231-03,1,2025-12-31,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260101-01,1,2026-01-01,HM004,Fresh Milk 1L,Dairy,7,105.00,84.00,0.00,harvestmart_pos
+H20260101-02,1,2026-01-01,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,24.00,harvestmart_pos
+H20260102-01,1,2026-01-02,HM001,Rice 5kg,Staples,3,295.00,255.00,44.25,harvestmart_pos
+H20260102-02,1,2026-01-02,HM008,Cola 1.5L,Beverages,7,79.00,59.00,0.00,harvestmart_pos
+H20260102-03,1,2026-01-02,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260103-01,1,2026-01-03,HM012,Chocolate Biscuits 100g,Snacks,3,38.00,23.00,0.00,harvestmart_pos
+H20260103-02,1,2026-01-03,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20260103-03,1,2026-01-03,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20260104-01,1,2026-01-04,HM011,Bath Soap 90g,Personal Care,7,48.00,29.00,0.00,harvestmart_pos
+H20260104-01,2,2026-01-04,HM010,Dishwashing Liquid 500mL,Household,15,89.00,45.00,0.00,harvestmart_pos
+H20260105-01,1,2026-01-05,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,0.00,harvestmart_pos
+H20260105-02,1,2026-01-05,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,0.00,harvestmart_pos
+H20260106-01,1,2026-01-06,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,11.50,harvestmart_pos
+H20260106-02,1,2026-01-06,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260107-01,1,2026-01-07,HM010,Dishwashing Liquid 500mL,Household,3,89.00,45.00,0.00,harvestmart_pos
+H20260107-02,1,2026-01-07,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260107-03,1,2026-01-07,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20260108-01,1,2026-01-08,HM001,Rice 5kg,Staples,3,295.00,255.00,44.25,harvestmart_pos
+H20260108-01,2,2026-01-08,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,23.00,harvestmart_pos
+H20260108-03,1,2026-01-08,HM008,Cola 1.5L,Beverages,8,79.00,59.00,0.00,harvestmart_pos
+H20260109-01,1,2026-01-09,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260109-02,1,2026-01-09,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260109-03,1,2026-01-09,HM008,Cola 1.5L,Beverages,6,79.00,59.00,0.00,harvestmart_pos
+H20260110-01,1,2026-01-10,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260110-02,1,2026-01-10,HM010,Dishwashing Liquid 500mL,Household,11,89.00,45.00,48.95,harvestmart_pos
+H20260110-03,1,2026-01-10,HM008,Cola 1.5L,Beverages,4,79.00,59.00,31.60,harvestmart_pos
+H20260111-01,1,2026-01-11,HM004,Fresh Milk 1L,Dairy,10,105.00,84.00,0.00,harvestmart_pos
+H20260111-02,1,2026-01-11,HM006,Instant Noodles 5-pack,Packaged Food,14,72.00,49.00,0.00,harvestmart_pos
+H20260112-01,1,2026-01-12,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,0.00,harvestmart_pos
+H20260112-01,2,2026-01-12,HM003,White Sugar 1kg,Staples,11,85.00,69.00,0.00,harvestmart_pos
+H20260112-03,1,2026-01-12,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20260113-01,1,2026-01-13,HM011,Bath Soap 90g,Personal Care,3,48.00,29.00,0.00,harvestmart_pos
+H20260113-02,1,2026-01-13,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,31.50,harvestmart_pos
+H20260113-03,1,2026-01-13,HM012,Chocolate Biscuits 100g,Snacks,4,38.00,23.00,0.00,harvestmart_pos
+H20260114-01,1,2026-01-14,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260114-02,1,2026-01-14,HM004,Fresh Milk 1L,Dairy,2,105.00,84.00,10.50,harvestmart_pos
+H20260114-03,1,2026-01-14,HM004,Fresh Milk 1L,Dairy,2,105.00,84.00,0.00,harvestmart_pos
+H20260115-01,1,2026-01-15,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,58.00,harvestmart_pos
+H20260115-02,1,2026-01-15,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260115-03,1,2026-01-15,HM008,Cola 1.5L,Beverages,9,79.00,59.00,0.00,harvestmart_pos
+H20260116-01,1,2026-01-16,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260116-01,2,2026-01-16,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260117-01,1,2026-01-17,HM004,Fresh Milk 1L,Dairy,4,105.00,84.00,0.00,harvestmart_pos
+H20260117-02,1,2026-01-17,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260117-03,1,2026-01-17,HM012,Chocolate Biscuits 100g,Snacks,3,38.00,23.00,11.40,harvestmart_pos
+H20260118-01,1,2026-01-18,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,0.00,harvestmart_pos
+H20260118-02,1,2026-01-18,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260118-03,1,2026-01-18,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20260119-01,1,2026-01-19,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260119-02,1,2026-01-19,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260119-03,1,2026-01-19,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260120-01,1,2026-01-20,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260120-01,2,2026-01-20,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260120-03,1,2026-01-20,HM003,White Sugar 1kg,Staples,5,85.00,69.00,21.25,harvestmart_pos
+H20260121-01,1,2026-01-21,HM011,Bath Soap 90g,Personal Care,4,48.00,29.00,0.00,harvestmart_pos
+H20260121-02,1,2026-01-21,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,10.80,harvestmart_pos
+H20260121-03,1,2026-01-21,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260122-01,1,2026-01-22,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,0.00,harvestmart_pos
+H20260122-02,1,2026-01-22,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260122-03,1,2026-01-22,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260123-01,1,2026-01-23,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260123-02,1,2026-01-23,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20260124-01,1,2026-01-24,HM001,Rice 5kg,Staples,8,295.00,255.00,0.00,harvestmart_pos
+H20260124-01,2,2026-01-24,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260125-01,1,2026-01-25,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260125-02,1,2026-01-25,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260125-03,1,2026-01-25,HM007,Coffee 100g,Beverages,10,105.00,65.00,0.00,harvestmart_pos
+H20260126-01,1,2026-01-26,HM012,Chocolate Biscuits 100g,Snacks,8,38.00,23.00,15.20,harvestmart_pos
+H20260126-02,1,2026-01-26,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260126-03,1,2026-01-26,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260127-01,1,2026-01-27,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260127-02,1,2026-01-27,HM004,Fresh Milk 1L,Dairy,5,105.00,84.00,0.00,harvestmart_pos
+H20260127-03,1,2026-01-27,HM008,Cola 1.5L,Beverages,3,79.00,59.00,0.00,harvestmart_pos
+H20260128-01,1,2026-01-28,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,18.00,harvestmart_pos
+H20260128-01,2,2026-01-28,HM012,Chocolate Biscuits 100g,Snacks,2,38.00,23.00,3.80,harvestmart_pos
+H20260129-01,1,2026-01-29,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,10.80,harvestmart_pos
+H20260129-02,1,2026-01-29,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20260130-01,1,2026-01-30,HM004,Fresh Milk 1L,Dairy,11,105.00,84.00,0.00,harvestmart_pos
+H20260130-02,1,2026-01-30,HM003,White Sugar 1kg,Staples,3,85.00,69.00,0.00,harvestmart_pos
+H20260130-03,1,2026-01-30,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260131-01,1,2026-01-31,HM010,Dishwashing Liquid 500mL,Household,3,89.00,45.00,0.00,harvestmart_pos
+H20260131-02,1,2026-01-31,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20260131-03,1,2026-01-31,HM003,White Sugar 1kg,Staples,6,85.00,69.00,25.50,harvestmart_pos
+H20260201-01,1,2026-02-01,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,24.00,harvestmart_pos
+H20260201-02,1,2026-02-01,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260202-01,1,2026-02-02,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,0.00,harvestmart_pos
+H20260202-02,1,2026-02-02,HM008,Cola 1.5L,Beverages,6,79.00,59.00,0.00,harvestmart_pos
+H20260203-01,1,2026-02-03,HM004,Fresh Milk 1L,Dairy,5,105.00,84.00,0.00,harvestmart_pos
+H20260203-02,1,2026-02-03,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,36.00,harvestmart_pos
+H20260203-03,1,2026-02-03,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,21.60,harvestmart_pos
+H20260204-01,1,2026-02-04,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260204-01,2,2026-02-04,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,0.00,harvestmart_pos
+H20260204-03,1,2026-02-04,HM011,Bath Soap 90g,Personal Care,5,48.00,29.00,0.00,harvestmart_pos
+H20260205-01,1,2026-02-05,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20260205-02,1,2026-02-05,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,29.00,harvestmart_pos
+H20260205-03,1,2026-02-05,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260206-01,1,2026-02-06,HM003,White Sugar 1kg,Staples,11,85.00,69.00,0.00,harvestmart_pos
+H20260206-02,1,2026-02-06,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,65.25,harvestmart_pos
+H20260206-03,1,2026-02-06,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260207-01,1,2026-02-07,HM001,Rice 5kg,Staples,6,295.00,255.00,88.50,harvestmart_pos
+H20260207-02,1,2026-02-07,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,28.80,harvestmart_pos
+H20260207-03,1,2026-02-07,HM010,Dishwashing Liquid 500mL,Household,8,89.00,45.00,0.00,harvestmart_pos
+H20260208-01,1,2026-02-08,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260208-01,2,2026-02-08,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,34.50,harvestmart_pos
+H20260209-01,1,2026-02-09,HM010,Dishwashing Liquid 500mL,Household,10,89.00,45.00,0.00,harvestmart_pos
+H20260209-02,1,2026-02-09,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260210-01,1,2026-02-10,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260210-02,1,2026-02-10,HM011,Bath Soap 90g,Personal Care,1,48.00,29.00,0.00,harvestmart_pos
+H20260210-03,1,2026-02-10,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260211-01,1,2026-02-11,HM001,Rice 5kg,Staples,7,295.00,255.00,103.25,harvestmart_pos
+H20260211-02,1,2026-02-11,HM003,White Sugar 1kg,Staples,5,85.00,69.00,0.00,harvestmart_pos
+H20260212-01,1,2026-02-12,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,31.50,harvestmart_pos
+H20260212-01,2,2026-02-12,HM011,Bath Soap 90g,Personal Care,3,48.00,29.00,0.00,harvestmart_pos
+H20260213-01,1,2026-02-13,HM010,Dishwashing Liquid 500mL,Household,7,89.00,45.00,0.00,harvestmart_pos
+H20260213-02,1,2026-02-13,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260213-03,1,2026-02-13,HM004,Fresh Milk 1L,Dairy,4,105.00,84.00,0.00,harvestmart_pos
+H20260214-01,1,2026-02-14,HM009,Laundry Detergent 1kg,Household,15,145.00,112.00,0.00,harvestmart_pos
+H20260214-02,1,2026-02-14,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,72.50,harvestmart_pos
+H20260214-03,1,2026-02-14,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20260215-01,1,2026-02-15,HM005,Eggs 12pcs,Fresh Food,10,120.00,94.00,0.00,harvestmart_pos
+H20260215-02,1,2026-02-15,HM011,Bath Soap 90g,Personal Care,12,48.00,29.00,0.00,harvestmart_pos
+H20260215-03,1,2026-02-15,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260216-01,1,2026-02-16,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260216-01,2,2026-02-16,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20260216-03,1,2026-02-16,HM008,Cola 1.5L,Beverages,2,79.00,59.00,0.00,harvestmart_pos
+H20260217-01,1,2026-02-17,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260217-02,1,2026-02-17,HM003,White Sugar 1kg,Staples,3,85.00,69.00,0.00,harvestmart_pos
+H20260217-03,1,2026-02-17,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20260218-01,1,2026-02-18,HM001,Rice 5kg,Staples,5,295.00,255.00,0.00,harvestmart_pos
+H20260218-02,1,2026-02-18,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20260219-01,1,2026-02-19,HM010,Dishwashing Liquid 500mL,Household,9,89.00,45.00,0.00,harvestmart_pos
+H20260219-02,1,2026-02-19,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260220-01,1,2026-02-20,HM004,Fresh Milk 1L,Dairy,10,105.00,84.00,0.00,harvestmart_pos
+H20260220-01,2,2026-02-20,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260220-03,1,2026-02-20,HM003,White Sugar 1kg,Staples,11,85.00,69.00,0.00,harvestmart_pos
+H20260221-01,1,2026-02-21,HM007,Coffee 100g,Beverages,14,105.00,65.00,0.00,harvestmart_pos
+H20260221-02,1,2026-02-21,HM008,Cola 1.5L,Beverages,10,79.00,59.00,0.00,harvestmart_pos
+H20260221-03,1,2026-02-21,HM002,Cooking Oil 1L,Staples,10,115.00,88.00,0.00,harvestmart_pos
+H20260222-01,1,2026-02-22,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20260222-02,1,2026-02-22,HM007,Coffee 100g,Beverages,12,105.00,65.00,0.00,harvestmart_pos
+H20260222-03,1,2026-02-22,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260223-01,1,2026-02-23,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,26.70,harvestmart_pos
+H20260223-02,1,2026-02-23,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,0.00,harvestmart_pos
+H20260223-03,1,2026-02-23,HM001,Rice 5kg,Staples,7,295.00,255.00,103.25,harvestmart_pos
+H20260224-01,1,2026-02-24,HM001,Rice 5kg,Staples,1,295.00,255.00,0.00,harvestmart_pos
+H20260224-01,2,2026-02-24,HM002,Cooking Oil 1L,Staples,1,115.00,88.00,0.00,harvestmart_pos
+H20260224-03,1,2026-02-24,HM003,White Sugar 1kg,Staples,5,85.00,69.00,21.25,harvestmart_pos
+H20260225-01,1,2026-02-25,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260225-02,1,2026-02-25,HM007,Coffee 100g,Beverages,3,105.00,65.00,31.50,harvestmart_pos
+H20260226-01,1,2026-02-26,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,7.20,harvestmart_pos
+H20260226-02,1,2026-02-26,HM002,Cooking Oil 1L,Staples,10,115.00,88.00,57.50,harvestmart_pos
+H20260227-01,1,2026-02-27,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260227-02,1,2026-02-27,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260227-03,1,2026-02-27,HM004,Fresh Milk 1L,Dairy,7,105.00,84.00,0.00,harvestmart_pos
+H20260228-01,1,2026-02-28,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20260228-01,2,2026-02-28,HM004,Fresh Milk 1L,Dairy,10,105.00,84.00,0.00,harvestmart_pos
+H20260228-03,1,2026-02-28,HM004,Fresh Milk 1L,Dairy,8,105.00,84.00,42.00,harvestmart_pos
+H20260301-01,1,2026-03-01,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260301-02,1,2026-03-01,HM008,Cola 1.5L,Beverages,8,79.00,59.00,0.00,harvestmart_pos
+H20260301-03,1,2026-03-01,HM007,Coffee 100g,Beverages,11,105.00,65.00,0.00,harvestmart_pos
+H20260302-01,1,2026-03-02,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260302-02,1,2026-03-02,HM011,Bath Soap 90g,Personal Care,8,48.00,29.00,0.00,harvestmart_pos
+H20260302-03,1,2026-03-02,HM004,Fresh Milk 1L,Dairy,10,105.00,84.00,52.50,harvestmart_pos
+H20260303-01,1,2026-03-03,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,36.00,harvestmart_pos
+H20260303-02,1,2026-03-03,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260304-01,1,2026-03-04,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260304-01,2,2026-03-04,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,18.00,harvestmart_pos
+H20260305-01,1,2026-03-05,HM003,White Sugar 1kg,Staples,5,85.00,69.00,0.00,harvestmart_pos
+H20260305-02,1,2026-03-05,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260305-03,1,2026-03-05,HM003,White Sugar 1kg,Staples,7,85.00,69.00,0.00,harvestmart_pos
+H20260306-01,1,2026-03-06,HM005,Eggs 12pcs,Fresh Food,2,120.00,94.00,12.00,harvestmart_pos
+H20260306-02,1,2026-03-06,HM003,White Sugar 1kg,Staples,11,85.00,69.00,46.75,harvestmart_pos
+H20260306-03,1,2026-03-06,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260307-01,1,2026-03-07,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260307-02,1,2026-03-07,HM002,Cooking Oil 1L,Staples,12,115.00,88.00,0.00,harvestmart_pos
+H20260307-03,1,2026-03-07,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260308-01,1,2026-03-08,HM001,Rice 5kg,Staples,5,295.00,255.00,73.75,harvestmart_pos
+H20260308-01,2,2026-03-08,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20260308-03,1,2026-03-08,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260309-01,1,2026-03-09,HM011,Bath Soap 90g,Personal Care,10,48.00,29.00,0.00,harvestmart_pos
+H20260309-02,1,2026-03-09,HM001,Rice 5kg,Staples,5,295.00,255.00,0.00,harvestmart_pos
+H20260309-03,1,2026-03-09,HM008,Cola 1.5L,Beverages,10,79.00,59.00,0.00,harvestmart_pos
+H20260310-01,1,2026-03-10,HM008,Cola 1.5L,Beverages,1,79.00,59.00,0.00,harvestmart_pos
+H20260310-02,1,2026-03-10,HM001,Rice 5kg,Staples,3,295.00,255.00,44.25,harvestmart_pos
+H20260311-01,1,2026-03-11,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20260311-02,1,2026-03-11,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20260311-03,1,2026-03-11,HM010,Dishwashing Liquid 500mL,Household,9,89.00,45.00,40.05,harvestmart_pos
+H20260312-01,1,2026-03-12,HM012,Chocolate Biscuits 100g,Snacks,2,38.00,23.00,0.00,harvestmart_pos
+H20260312-01,2,2026-03-12,HM003,White Sugar 1kg,Staples,5,85.00,69.00,21.25,harvestmart_pos
+H20260312-03,1,2026-03-12,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,0.00,harvestmart_pos
+H20260313-01,1,2026-03-13,HM003,White Sugar 1kg,Staples,2,85.00,69.00,0.00,harvestmart_pos
+H20260313-02,1,2026-03-13,HM005,Eggs 12pcs,Fresh Food,10,120.00,94.00,0.00,harvestmart_pos
+H20260314-01,1,2026-03-14,HM005,Eggs 12pcs,Fresh Food,14,120.00,94.00,84.00,harvestmart_pos
+H20260314-02,1,2026-03-14,HM002,Cooking Oil 1L,Staples,14,115.00,88.00,0.00,harvestmart_pos
+H20260315-01,1,2026-03-15,HM001,Rice 5kg,Staples,9,295.00,255.00,0.00,harvestmart_pos
+H20260315-02,1,2026-03-15,HM001,Rice 5kg,Staples,4,295.00,255.00,59.00,harvestmart_pos
+H20260316-01,1,2026-03-16,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260316-01,2,2026-03-16,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20260316-03,1,2026-03-16,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260317-01,1,2026-03-17,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,43.50,harvestmart_pos
+H20260317-02,1,2026-03-17,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260317-03,1,2026-03-17,HM004,Fresh Milk 1L,Dairy,3,105.00,84.00,0.00,harvestmart_pos
+H20260318-01,1,2026-03-18,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260318-02,1,2026-03-18,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260319-01,1,2026-03-19,HM003,White Sugar 1kg,Staples,2,85.00,69.00,0.00,harvestmart_pos
+H20260319-02,1,2026-03-19,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20260320-01,1,2026-03-20,HM005,Eggs 12pcs,Fresh Food,10,120.00,94.00,0.00,harvestmart_pos
+H20260320-01,2,2026-03-20,HM007,Coffee 100g,Beverages,2,105.00,65.00,21.00,harvestmart_pos
+H20260320-03,1,2026-03-20,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260321-01,1,2026-03-21,HM006,Instant Noodles 5-pack,Packaged Food,14,72.00,49.00,0.00,harvestmart_pos
+H20260321-02,1,2026-03-21,HM008,Cola 1.5L,Beverages,6,79.00,59.00,0.00,harvestmart_pos
+H20260321-03,1,2026-03-21,HM010,Dishwashing Liquid 500mL,Household,12,89.00,45.00,0.00,harvestmart_pos
+H20260322-01,1,2026-03-22,HM002,Cooking Oil 1L,Staples,12,115.00,88.00,69.00,harvestmart_pos
+H20260322-02,1,2026-03-22,HM008,Cola 1.5L,Beverages,7,79.00,59.00,0.00,harvestmart_pos
+H20260323-01,1,2026-03-23,HM004,Fresh Milk 1L,Dairy,8,105.00,84.00,0.00,harvestmart_pos
+H20260323-02,1,2026-03-23,HM007,Coffee 100g,Beverages,3,105.00,65.00,0.00,harvestmart_pos
+H20260324-01,1,2026-03-24,HM001,Rice 5kg,Staples,1,295.00,255.00,0.00,harvestmart_pos
+H20260324-01,2,2026-03-24,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,17.25,harvestmart_pos
+H20260324-03,1,2026-03-24,HM003,White Sugar 1kg,Staples,5,85.00,69.00,42.50,harvestmart_pos
+H20260325-01,1,2026-03-25,HM011,Bath Soap 90g,Personal Care,3,48.00,29.00,0.00,harvestmart_pos
+H20260325-02,1,2026-03-25,HM005,Eggs 12pcs,Fresh Food,11,120.00,94.00,66.00,harvestmart_pos
+H20260326-01,1,2026-03-26,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20260326-02,1,2026-03-26,HM007,Coffee 100g,Beverages,2,105.00,65.00,0.00,harvestmart_pos
+H20260326-03,1,2026-03-26,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260327-01,1,2026-03-27,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,0.00,harvestmart_pos
+H20260327-02,1,2026-03-27,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20260327-03,1,2026-03-27,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,0.00,harvestmart_pos
+H20260328-01,1,2026-03-28,HM009,Laundry Detergent 1kg,Household,12,145.00,112.00,87.00,harvestmart_pos
+H20260328-01,2,2026-03-28,HM001,Rice 5kg,Staples,2,295.00,255.00,29.50,harvestmart_pos
+H20260328-03,1,2026-03-28,HM001,Rice 5kg,Staples,8,295.00,255.00,0.00,harvestmart_pos
+H20260329-01,1,2026-03-29,HM007,Coffee 100g,Beverages,4,105.00,65.00,0.00,harvestmart_pos
+H20260329-02,1,2026-03-29,HM003,White Sugar 1kg,Staples,15,85.00,69.00,0.00,harvestmart_pos
+H20260329-03,1,2026-03-29,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,21.60,harvestmart_pos
+H20260330-01,1,2026-03-30,HM007,Coffee 100g,Beverages,9,105.00,65.00,0.00,harvestmart_pos
+H20260330-02,1,2026-03-30,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20260331-01,1,2026-03-31,HM003,White Sugar 1kg,Staples,2,85.00,69.00,17.00,harvestmart_pos
+H20260331-02,1,2026-03-31,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260331-03,1,2026-03-31,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,0.00,harvestmart_pos
+H20260401-01,1,2026-04-01,HM012,Chocolate Biscuits 100g,Snacks,11,38.00,23.00,0.00,harvestmart_pos
+H20260401-02,1,2026-04-01,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,0.00,harvestmart_pos
+H20260401-03,1,2026-04-01,HM011,Bath Soap 90g,Personal Care,9,48.00,29.00,21.60,harvestmart_pos
+H20260402-01,1,2026-04-02,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,0.00,harvestmart_pos
+H20260402-02,1,2026-04-02,HM005,Eggs 12pcs,Fresh Food,11,120.00,94.00,0.00,harvestmart_pos
+H20260402-03,1,2026-04-02,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20260403-01,1,2026-04-03,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,0.00,harvestmart_pos
+H20260403-02,1,2026-04-03,HM001,Rice 5kg,Staples,8,295.00,255.00,0.00,harvestmart_pos
+H20260404-01,1,2026-04-04,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,17.25,harvestmart_pos
+H20260404-01,2,2026-04-04,HM012,Chocolate Biscuits 100g,Snacks,15,38.00,23.00,0.00,harvestmart_pos
+H20260405-01,1,2026-04-05,HM010,Dishwashing Liquid 500mL,Household,12,89.00,45.00,0.00,harvestmart_pos
+H20260405-02,1,2026-04-05,HM003,White Sugar 1kg,Staples,17,85.00,69.00,0.00,harvestmart_pos
+H20260405-03,1,2026-04-05,HM008,Cola 1.5L,Beverages,17,79.00,59.00,0.00,harvestmart_pos
+H20260406-01,1,2026-04-06,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260406-02,1,2026-04-06,HM001,Rice 5kg,Staples,6,295.00,255.00,88.50,harvestmart_pos
+H20260406-03,1,2026-04-06,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,0.00,harvestmart_pos
+H20260407-01,1,2026-04-07,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260407-02,1,2026-04-07,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260407-03,1,2026-04-07,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,24.00,harvestmart_pos
+H20260408-01,1,2026-04-08,HM001,Rice 5kg,Staples,1,295.00,255.00,14.75,harvestmart_pos
+H20260408-01,2,2026-04-08,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260408-03,1,2026-04-08,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260409-01,1,2026-04-09,HM008,Cola 1.5L,Beverages,11,79.00,59.00,0.00,harvestmart_pos
+H20260409-02,1,2026-04-09,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20260409-03,1,2026-04-09,HM006,Instant Noodles 5-pack,Packaged Food,7,72.00,49.00,25.20,harvestmart_pos
+H20260410-01,1,2026-04-10,HM011,Bath Soap 90g,Personal Care,3,48.00,29.00,0.00,harvestmart_pos
+H20260410-02,1,2026-04-10,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260410-03,1,2026-04-10,HM004,Fresh Milk 1L,Dairy,8,105.00,84.00,0.00,harvestmart_pos
+H20260411-01,1,2026-04-11,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,39.60,harvestmart_pos
+H20260411-02,1,2026-04-11,HM004,Fresh Milk 1L,Dairy,3,105.00,84.00,0.00,harvestmart_pos
+H20260411-03,1,2026-04-11,HM007,Coffee 100g,Beverages,15,105.00,65.00,0.00,harvestmart_pos
+H20260412-01,1,2026-04-12,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,0.00,harvestmart_pos
+H20260412-01,2,2026-04-12,HM006,Instant Noodles 5-pack,Packaged Food,15,72.00,49.00,0.00,harvestmart_pos
+H20260412-03,1,2026-04-12,HM003,White Sugar 1kg,Staples,11,85.00,69.00,0.00,harvestmart_pos
+H20260413-01,1,2026-04-13,HM004,Fresh Milk 1L,Dairy,2,105.00,84.00,0.00,harvestmart_pos
+H20260413-02,1,2026-04-13,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260413-03,1,2026-04-13,HM001,Rice 5kg,Staples,8,295.00,255.00,118.00,harvestmart_pos
+H20260414-01,1,2026-04-14,HM001,Rice 5kg,Staples,1,295.00,255.00,0.00,harvestmart_pos
+H20260414-02,1,2026-04-14,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,0.00,harvestmart_pos
+H20260414-03,1,2026-04-14,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260415-01,1,2026-04-15,HM001,Rice 5kg,Staples,4,295.00,255.00,59.00,harvestmart_pos
+H20260415-02,1,2026-04-15,HM003,White Sugar 1kg,Staples,3,85.00,69.00,0.00,harvestmart_pos
+H20260415-03,1,2026-04-15,HM008,Cola 1.5L,Beverages,9,79.00,59.00,35.55,harvestmart_pos
+H20260416-01,1,2026-04-16,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260416-01,2,2026-04-16,HM002,Cooking Oil 1L,Staples,12,115.00,88.00,0.00,harvestmart_pos
+H20260416-03,1,2026-04-16,HM010,Dishwashing Liquid 500mL,Household,3,89.00,45.00,0.00,harvestmart_pos
+H20260417-01,1,2026-04-17,HM010,Dishwashing Liquid 500mL,Household,7,89.00,45.00,0.00,harvestmart_pos
+H20260417-02,1,2026-04-17,HM004,Fresh Milk 1L,Dairy,2,105.00,84.00,0.00,harvestmart_pos
+H20260417-03,1,2026-04-17,HM003,White Sugar 1kg,Staples,2,85.00,69.00,0.00,harvestmart_pos
+H20260418-01,1,2026-04-18,HM004,Fresh Milk 1L,Dairy,12,105.00,84.00,63.00,harvestmart_pos
+H20260418-02,1,2026-04-18,HM004,Fresh Milk 1L,Dairy,17,105.00,84.00,89.25,harvestmart_pos
+H20260418-03,1,2026-04-18,HM010,Dishwashing Liquid 500mL,Household,5,89.00,45.00,22.25,harvestmart_pos
+H20260419-01,1,2026-04-19,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,103.50,harvestmart_pos
+H20260419-02,1,2026-04-19,HM006,Instant Noodles 5-pack,Packaged Food,17,72.00,49.00,0.00,harvestmart_pos
+H20260420-01,1,2026-04-20,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260420-01,2,2026-04-20,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20260420-03,1,2026-04-20,HM001,Rice 5kg,Staples,5,295.00,255.00,0.00,harvestmart_pos
+H20260421-01,1,2026-04-21,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260421-02,1,2026-04-21,HM012,Chocolate Biscuits 100g,Snacks,2,38.00,23.00,0.00,harvestmart_pos
+H20260421-03,1,2026-04-21,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20260422-01,1,2026-04-22,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,0.00,harvestmart_pos
+H20260422-02,1,2026-04-22,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,36.00,harvestmart_pos
+H20260422-03,1,2026-04-22,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20260423-01,1,2026-04-23,HM006,Instant Noodles 5-pack,Packaged Food,9,72.00,49.00,0.00,harvestmart_pos
+H20260423-02,1,2026-04-23,HM008,Cola 1.5L,Beverages,9,79.00,59.00,35.55,harvestmart_pos
+H20260424-01,1,2026-04-24,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260424-01,2,2026-04-24,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260424-03,1,2026-04-24,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20260425-01,1,2026-04-25,HM012,Chocolate Biscuits 100g,Snacks,17,38.00,23.00,0.00,harvestmart_pos
+H20260425-02,1,2026-04-25,HM010,Dishwashing Liquid 500mL,Household,9,89.00,45.00,0.00,harvestmart_pos
+H20260425-03,1,2026-04-25,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260426-01,1,2026-04-26,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,0.00,harvestmart_pos
+H20260426-02,1,2026-04-26,HM008,Cola 1.5L,Beverages,17,79.00,59.00,0.00,harvestmart_pos
+H20260427-01,1,2026-04-27,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,0.00,harvestmart_pos
+H20260427-02,1,2026-04-27,HM003,White Sugar 1kg,Staples,10,85.00,69.00,0.00,harvestmart_pos
+H20260427-03,1,2026-04-27,HM007,Coffee 100g,Beverages,2,105.00,65.00,0.00,harvestmart_pos
+H20260428-01,1,2026-04-28,HM004,Fresh Milk 1L,Dairy,2,105.00,84.00,10.50,harvestmart_pos
+H20260428-01,2,2026-04-28,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20260429-01,1,2026-04-29,HM005,Eggs 12pcs,Fresh Food,10,120.00,94.00,0.00,harvestmart_pos
+H20260429-02,1,2026-04-29,HM007,Coffee 100g,Beverages,11,105.00,65.00,57.75,harvestmart_pos
+H20260429-03,1,2026-04-29,HM011,Bath Soap 90g,Personal Care,11,48.00,29.00,0.00,harvestmart_pos
+H20260430-01,1,2026-04-30,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260430-02,1,2026-04-30,HM005,Eggs 12pcs,Fresh Food,2,120.00,94.00,0.00,harvestmart_pos
+H20260501-01,1,2026-05-01,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260501-02,1,2026-05-01,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,11.50,harvestmart_pos
+H20260501-03,1,2026-05-01,HM010,Dishwashing Liquid 500mL,Household,3,89.00,45.00,13.35,harvestmart_pos
+H20260502-01,1,2026-05-02,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,0.00,harvestmart_pos
+H20260502-02,1,2026-05-02,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260502-03,1,2026-05-02,HM006,Instant Noodles 5-pack,Packaged Food,17,72.00,49.00,61.20,harvestmart_pos
+H20260503-01,1,2026-05-03,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20260503-02,1,2026-05-03,HM003,White Sugar 1kg,Staples,15,85.00,69.00,0.00,harvestmart_pos
+H20260504-01,1,2026-05-04,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,17.80,harvestmart_pos
+H20260504-01,2,2026-05-04,HM011,Bath Soap 90g,Personal Care,12,48.00,29.00,0.00,harvestmart_pos
+H20260504-03,1,2026-05-04,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,11.40,harvestmart_pos
+H20260505-01,1,2026-05-05,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,26.70,harvestmart_pos
+H20260505-02,1,2026-05-05,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,0.00,harvestmart_pos
+H20260505-03,1,2026-05-05,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260506-01,1,2026-05-06,HM001,Rice 5kg,Staples,1,295.00,255.00,14.75,harvestmart_pos
+H20260506-02,1,2026-05-06,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,101.50,harvestmart_pos
+H20260507-01,1,2026-05-07,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260507-02,1,2026-05-07,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260507-03,1,2026-05-07,HM011,Bath Soap 90g,Personal Care,11,48.00,29.00,0.00,harvestmart_pos
+H20260508-01,1,2026-05-08,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260508-01,2,2026-05-08,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,34.50,harvestmart_pos
+H20260508-03,1,2026-05-08,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,46.00,harvestmart_pos
+H20260509-01,1,2026-05-09,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260509-02,1,2026-05-09,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20260510-01,1,2026-05-10,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260510-02,1,2026-05-10,HM005,Eggs 12pcs,Fresh Food,11,120.00,94.00,0.00,harvestmart_pos
+H20260510-03,1,2026-05-10,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260511-01,1,2026-05-11,HM008,Cola 1.5L,Beverages,10,79.00,59.00,0.00,harvestmart_pos
+H20260511-02,1,2026-05-11,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,0.00,harvestmart_pos
+H20260511-03,1,2026-05-11,HM007,Coffee 100g,Beverages,7,105.00,65.00,36.75,harvestmart_pos
+H20260512-01,1,2026-05-12,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,0.00,harvestmart_pos
+H20260512-01,2,2026-05-12,HM007,Coffee 100g,Beverages,3,105.00,65.00,0.00,harvestmart_pos
+H20260513-01,1,2026-05-13,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20260513-02,1,2026-05-13,HM001,Rice 5kg,Staples,5,295.00,255.00,0.00,harvestmart_pos
+H20260514-01,1,2026-05-14,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260514-02,1,2026-05-14,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260514-03,1,2026-05-14,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,0.00,harvestmart_pos
+H20260515-01,1,2026-05-15,HM007,Coffee 100g,Beverages,10,105.00,65.00,52.50,harvestmart_pos
+H20260515-02,1,2026-05-15,HM005,Eggs 12pcs,Fresh Food,8,120.00,94.00,0.00,harvestmart_pos
+H20260515-03,1,2026-05-15,HM012,Chocolate Biscuits 100g,Snacks,7,38.00,23.00,0.00,harvestmart_pos
+H20260516-01,1,2026-05-16,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260516-01,2,2026-05-16,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,0.00,harvestmart_pos
+H20260516-03,1,2026-05-16,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260517-01,1,2026-05-17,HM005,Eggs 12pcs,Fresh Food,17,120.00,94.00,102.00,harvestmart_pos
+H20260517-02,1,2026-05-17,HM002,Cooking Oil 1L,Staples,15,115.00,88.00,0.00,harvestmart_pos
+H20260518-01,1,2026-05-18,HM004,Fresh Milk 1L,Dairy,11,105.00,84.00,0.00,harvestmart_pos
+H20260518-02,1,2026-05-18,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,72.50,harvestmart_pos
+H20260518-03,1,2026-05-18,HM001,Rice 5kg,Staples,7,295.00,255.00,0.00,harvestmart_pos
+H20260519-01,1,2026-05-19,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,0.00,harvestmart_pos
+H20260519-02,1,2026-05-19,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,0.00,harvestmart_pos
+H20260519-03,1,2026-05-19,HM012,Chocolate Biscuits 100g,Snacks,2,38.00,23.00,3.80,harvestmart_pos
+H20260520-01,1,2026-05-20,HM008,Cola 1.5L,Beverages,9,79.00,59.00,0.00,harvestmart_pos
+H20260520-01,2,2026-05-20,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260520-03,1,2026-05-20,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,8.90,harvestmart_pos
+H20260521-01,1,2026-05-21,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,0.00,harvestmart_pos
+H20260521-02,1,2026-05-21,HM007,Coffee 100g,Beverages,3,105.00,65.00,31.50,harvestmart_pos
+H20260522-01,1,2026-05-22,HM003,White Sugar 1kg,Staples,6,85.00,69.00,25.50,harvestmart_pos
+H20260522-02,1,2026-05-22,HM007,Coffee 100g,Beverages,2,105.00,65.00,0.00,harvestmart_pos
+H20260522-03,1,2026-05-22,HM003,White Sugar 1kg,Staples,7,85.00,69.00,29.75,harvestmart_pos
+H20260523-01,1,2026-05-23,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,0.00,harvestmart_pos
+H20260523-02,1,2026-05-23,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,0.00,harvestmart_pos
+H20260524-01,1,2026-05-24,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20260524-01,2,2026-05-24,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,0.00,harvestmart_pos
+H20260525-01,1,2026-05-25,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,0.00,harvestmart_pos
+H20260525-02,1,2026-05-25,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260525-03,1,2026-05-25,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,0.00,harvestmart_pos
+H20260526-01,1,2026-05-26,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260526-02,1,2026-05-26,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,14.50,harvestmart_pos
+H20260527-01,1,2026-05-27,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260527-02,1,2026-05-27,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260528-01,1,2026-05-28,HM007,Coffee 100g,Beverages,9,105.00,65.00,0.00,harvestmart_pos
+H20260528-01,2,2026-05-28,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,0.00,harvestmart_pos
+H20260528-03,1,2026-05-28,HM001,Rice 5kg,Staples,4,295.00,255.00,0.00,harvestmart_pos
+H20260529-01,1,2026-05-29,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,0.00,harvestmart_pos
+H20260529-02,1,2026-05-29,HM003,White Sugar 1kg,Staples,8,85.00,69.00,0.00,harvestmart_pos
+H20260529-03,1,2026-05-29,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260530-01,1,2026-05-30,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260530-02,1,2026-05-30,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,0.00,harvestmart_pos
+H20260531-01,1,2026-05-31,HM005,Eggs 12pcs,Fresh Food,17,120.00,94.00,0.00,harvestmart_pos
+H20260531-02,1,2026-05-31,HM011,Bath Soap 90g,Personal Care,6,48.00,29.00,0.00,harvestmart_pos
+H20260601-01,1,2026-06-01,HM012,Chocolate Biscuits 100g,Snacks,11,38.00,23.00,0.00,harvestmart_pos
+H20260601-02,1,2026-06-01,HM008,Cola 1.5L,Beverages,4,79.00,59.00,0.00,harvestmart_pos
+H20260601-03,1,2026-06-01,HM004,Fresh Milk 1L,Dairy,9,105.00,84.00,0.00,harvestmart_pos
+H20260602-01,1,2026-06-02,HM005,Eggs 12pcs,Fresh Food,2,120.00,94.00,0.00,harvestmart_pos
+H20260602-02,1,2026-06-02,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,0.00,harvestmart_pos
+H20260602-03,1,2026-06-02,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,0.00,harvestmart_pos
+H20260603-01,1,2026-06-03,HM010,Dishwashing Liquid 500mL,Household,3,89.00,45.00,0.00,harvestmart_pos
+H20260603-02,1,2026-06-03,HM003,White Sugar 1kg,Staples,10,85.00,69.00,0.00,harvestmart_pos
+H20260603-03,1,2026-06-03,HM007,Coffee 100g,Beverages,11,105.00,65.00,57.75,harvestmart_pos
+H20260604-01,1,2026-06-04,HM005,Eggs 12pcs,Fresh Food,9,120.00,94.00,54.00,harvestmart_pos
+H20260604-01,2,2026-06-04,HM010,Dishwashing Liquid 500mL,Household,7,89.00,45.00,0.00,harvestmart_pos
+H20260604-03,1,2026-06-04,HM004,Fresh Milk 1L,Dairy,12,105.00,84.00,0.00,harvestmart_pos
+H20260605-01,1,2026-06-05,HM006,Instant Noodles 5-pack,Packaged Food,10,72.00,49.00,0.00,harvestmart_pos
+H20260605-02,1,2026-06-05,HM003,White Sugar 1kg,Staples,8,85.00,69.00,0.00,harvestmart_pos
+H20260605-03,1,2026-06-05,HM001,Rice 5kg,Staples,3,295.00,255.00,0.00,harvestmart_pos
+H20260606-01,1,2026-06-06,HM009,Laundry Detergent 1kg,Household,17,145.00,112.00,123.25,harvestmart_pos
+H20260606-02,1,2026-06-06,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260606-03,1,2026-06-06,HM011,Bath Soap 90g,Personal Care,17,48.00,29.00,0.00,harvestmart_pos
+H20260607-01,1,2026-06-07,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260607-02,1,2026-06-07,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20260608-01,1,2026-06-08,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260608-01,2,2026-06-08,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20260609-01,1,2026-06-09,HM001,Rice 5kg,Staples,2,295.00,255.00,0.00,harvestmart_pos
+H20260609-02,1,2026-06-09,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20260610-01,1,2026-06-10,HM003,White Sugar 1kg,Staples,8,85.00,69.00,34.00,harvestmart_pos
+H20260610-02,1,2026-06-10,HM010,Dishwashing Liquid 500mL,Household,3,89.00,45.00,0.00,harvestmart_pos
+H20260611-01,1,2026-06-11,HM011,Bath Soap 90g,Personal Care,3,48.00,29.00,0.00,harvestmart_pos
+H20260611-02,1,2026-06-11,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260612-01,1,2026-06-12,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,65.25,harvestmart_pos
+H20260612-01,2,2026-06-12,HM004,Fresh Milk 1L,Dairy,8,105.00,84.00,0.00,harvestmart_pos
+H20260613-01,1,2026-06-13,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,0.00,harvestmart_pos
+H20260613-02,1,2026-06-13,HM008,Cola 1.5L,Beverages,5,79.00,59.00,0.00,harvestmart_pos
+H20260613-03,1,2026-06-13,HM008,Cola 1.5L,Beverages,5,79.00,59.00,19.75,harvestmart_pos
+H20260614-01,1,2026-06-14,HM010,Dishwashing Liquid 500mL,Household,17,89.00,45.00,0.00,harvestmart_pos
+H20260614-02,1,2026-06-14,HM005,Eggs 12pcs,Fresh Food,9,120.00,94.00,0.00,harvestmart_pos
+H20260614-03,1,2026-06-14,HM005,Eggs 12pcs,Fresh Food,9,120.00,94.00,108.00,harvestmart_pos
+H20260615-01,1,2026-06-15,HM006,Instant Noodles 5-pack,Packaged Food,7,72.00,49.00,0.00,harvestmart_pos
+H20260615-02,1,2026-06-15,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,0.00,harvestmart_pos
+H20260615-03,1,2026-06-15,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260616-01,1,2026-06-16,HM001,Rice 5kg,Staples,6,295.00,255.00,0.00,harvestmart_pos
+H20260616-01,2,2026-06-16,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20260617-01,1,2026-06-17,HM003,White Sugar 1kg,Staples,10,85.00,69.00,0.00,harvestmart_pos
+H20260617-02,1,2026-06-17,HM007,Coffee 100g,Beverages,11,105.00,65.00,0.00,harvestmart_pos
+H20260617-03,1,2026-06-17,HM010,Dishwashing Liquid 500mL,Household,12,89.00,45.00,0.00,harvestmart_pos
+H20260618-01,1,2026-06-18,HM003,White Sugar 1kg,Staples,2,85.00,69.00,0.00,harvestmart_pos
+H20260618-02,1,2026-06-18,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,0.00,harvestmart_pos
+H20260618-03,1,2026-06-18,HM003,White Sugar 1kg,Staples,12,85.00,69.00,0.00,harvestmart_pos
+H20260619-01,1,2026-06-19,HM012,Chocolate Biscuits 100g,Snacks,4,38.00,23.00,0.00,harvestmart_pos
+H20260619-02,1,2026-06-19,HM004,Fresh Milk 1L,Dairy,12,105.00,84.00,0.00,harvestmart_pos
+H20260619-03,1,2026-06-19,HM011,Bath Soap 90g,Personal Care,7,48.00,29.00,0.00,harvestmart_pos
+H20260620-01,1,2026-06-20,HM006,Instant Noodles 5-pack,Packaged Food,15,72.00,49.00,0.00,harvestmart_pos
+H20260620-01,2,2026-06-20,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,0.00,harvestmart_pos
+H20260621-01,1,2026-06-21,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,0.00,harvestmart_pos
+H20260621-02,1,2026-06-21,HM001,Rice 5kg,Staples,9,295.00,255.00,0.00,harvestmart_pos
+H20260621-03,1,2026-06-21,HM007,Coffee 100g,Beverages,11,105.00,65.00,0.00,harvestmart_pos
+H20260622-01,1,2026-06-22,HM005,Eggs 12pcs,Fresh Food,11,120.00,94.00,0.00,harvestmart_pos
+H20260622-02,1,2026-06-22,HM010,Dishwashing Liquid 500mL,Household,9,89.00,45.00,0.00,harvestmart_pos
+H20260622-03,1,2026-06-22,HM007,Coffee 100g,Beverages,2,105.00,65.00,0.00,harvestmart_pos
+H20260623-01,1,2026-06-23,HM012,Chocolate Biscuits 100g,Snacks,4,38.00,23.00,7.60,harvestmart_pos
+H20260623-02,1,2026-06-23,HM010,Dishwashing Liquid 500mL,Household,9,89.00,45.00,0.00,harvestmart_pos
+H20260624-01,1,2026-06-24,HM001,Rice 5kg,Staples,5,295.00,255.00,0.00,harvestmart_pos
+H20260624-01,2,2026-06-24,HM002,Cooking Oil 1L,Staples,12,115.00,88.00,0.00,harvestmart_pos
+H20260625-01,1,2026-06-25,HM010,Dishwashing Liquid 500mL,Household,7,89.00,45.00,0.00,harvestmart_pos
+H20260625-02,1,2026-06-25,HM001,Rice 5kg,Staples,1,295.00,255.00,0.00,harvestmart_pos
+H20260625-03,1,2026-06-25,HM010,Dishwashing Liquid 500mL,Household,9,89.00,45.00,0.00,harvestmart_pos
+H20260626-01,1,2026-06-26,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,63.00,harvestmart_pos
+H20260626-02,1,2026-06-26,HM010,Dishwashing Liquid 500mL,Household,11,89.00,45.00,0.00,harvestmart_pos
+H20260627-01,1,2026-06-27,HM007,Coffee 100g,Beverages,17,105.00,65.00,0.00,harvestmart_pos
+H20260627-02,1,2026-06-27,HM010,Dishwashing Liquid 500mL,Household,17,89.00,45.00,0.00,harvestmart_pos
+H20260627-03,1,2026-06-27,HM008,Cola 1.5L,Beverages,8,79.00,59.00,0.00,harvestmart_pos
+H20260628-01,1,2026-06-28,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260628-01,2,2026-06-28,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,0.00,harvestmart_pos
+H20260629-01,1,2026-06-29,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,39.60,harvestmart_pos
+H20260629-02,1,2026-06-29,HM010,Dishwashing Liquid 500mL,Household,11,89.00,45.00,48.95,harvestmart_pos
+H20260629-03,1,2026-06-29,HM003,White Sugar 1kg,Staples,12,85.00,69.00,0.00,harvestmart_pos
+H20260630-01,1,2026-06-30,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260630-02,1,2026-06-30,HM007,Coffee 100g,Beverages,9,105.00,65.00,47.25,harvestmart_pos
+H20260630-03,1,2026-06-30,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20260701-01,1,2026-07-01,HM008,Cola 1.5L,Beverages,10,79.00,59.00,0.00,harvestmart_pos
+H20260701-02,1,2026-07-01,HM004,Fresh Milk 1L,Dairy,4,105.00,84.00,21.00,harvestmart_pos
+H20260701-03,1,2026-07-01,HM001,Rice 5kg,Staples,5,295.00,277.00,73.75,harvestmart_pos
+H20260702-01,1,2026-07-02,HM003,White Sugar 1kg,Staples,3,85.00,69.00,12.75,harvestmart_pos
+H20260702-02,1,2026-07-02,HM003,White Sugar 1kg,Staples,11,85.00,69.00,93.50,harvestmart_pos
+H20260703-01,1,2026-07-03,HM007,Coffee 100g,Beverages,9,105.00,65.00,47.25,harvestmart_pos
+H20260703-02,1,2026-07-03,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20260704-01,1,2026-07-04,HM001,Rice 5kg,Staples,4,295.00,277.00,0.00,harvestmart_pos
+H20260704-01,2,2026-07-04,HM012,Chocolate Biscuits 100g,Snacks,8,38.00,23.00,0.00,harvestmart_pos
+H20260704-03,1,2026-07-04,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260705-01,1,2026-07-05,HM001,Rice 5kg,Staples,10,295.00,277.00,0.00,harvestmart_pos
+H20260705-02,1,2026-07-05,HM001,Rice 5kg,Staples,10,295.00,277.00,0.00,harvestmart_pos
+H20260706-01,1,2026-07-06,HM009,Laundry Detergent 1kg,Household,5,145.00,112.00,0.00,harvestmart_pos
+H20260706-02,1,2026-07-06,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20260706-03,1,2026-07-06,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260707-01,1,2026-07-07,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260707-02,1,2026-07-07,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,28.80,harvestmart_pos
+H20260707-03,1,2026-07-07,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260708-01,1,2026-07-08,HM001,Rice 5kg,Staples,4,295.00,277.00,0.00,harvestmart_pos
+H20260708-01,2,2026-07-08,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260709-01,1,2026-07-09,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20260709-02,1,2026-07-09,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20260709-03,1,2026-07-09,HM007,Coffee 100g,Beverages,3,105.00,65.00,0.00,harvestmart_pos
+H20260710-01,1,2026-07-10,HM004,Fresh Milk 1L,Dairy,4,105.00,84.00,21.00,harvestmart_pos
+H20260710-02,1,2026-07-10,HM011,Bath Soap 90g,Personal Care,8,48.00,29.00,0.00,harvestmart_pos
+H20260711-01,1,2026-07-11,HM007,Coffee 100g,Beverages,12,105.00,65.00,0.00,harvestmart_pos
+H20260711-02,1,2026-07-11,HM007,Coffee 100g,Beverages,11,105.00,65.00,0.00,harvestmart_pos
+H20260711-03,1,2026-07-11,HM001,Rice 5kg,Staples,6,295.00,277.00,88.50,harvestmart_pos
+H20260712-01,1,2026-07-12,HM011,Bath Soap 90g,Personal Care,11,48.00,29.00,0.00,harvestmart_pos
+H20260712-01,2,2026-07-12,HM011,Bath Soap 90g,Personal Care,12,48.00,29.00,0.00,harvestmart_pos
+H20260713-01,1,2026-07-13,HM011,Bath Soap 90g,Personal Care,5,48.00,29.00,0.00,harvestmart_pos
+H20260713-02,1,2026-07-13,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,0.00,harvestmart_pos
+H20260714-01,1,2026-07-14,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20260714-02,1,2026-07-14,HM007,Coffee 100g,Beverages,1,105.00,65.00,0.00,harvestmart_pos
+H20260714-03,1,2026-07-14,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,0.00,harvestmart_pos
+H20260715-01,1,2026-07-15,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260715-02,1,2026-07-15,HM001,Rice 5kg,Staples,4,295.00,277.00,0.00,harvestmart_pos
+H20260715-03,1,2026-07-15,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260716-01,1,2026-07-16,HM001,Rice 5kg,Staples,7,295.00,277.00,0.00,harvestmart_pos
+H20260716-01,2,2026-07-16,HM002,Cooking Oil 1L,Staples,9,115.00,88.00,51.75,harvestmart_pos
+H20260716-03,1,2026-07-16,HM011,Bath Soap 90g,Personal Care,6,48.00,29.00,0.00,harvestmart_pos
+H20260717-01,1,2026-07-17,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260717-02,1,2026-07-17,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,79.75,harvestmart_pos
+H20260717-03,1,2026-07-17,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260718-01,1,2026-07-18,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,0.00,harvestmart_pos
+H20260718-02,1,2026-07-18,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260718-03,1,2026-07-18,HM005,Eggs 12pcs,Fresh Food,12,120.00,94.00,0.00,harvestmart_pos
+H20260719-01,1,2026-07-19,HM006,Instant Noodles 5-pack,Packaged Food,10,72.00,49.00,0.00,harvestmart_pos
+H20260719-02,1,2026-07-19,HM003,White Sugar 1kg,Staples,14,85.00,69.00,0.00,harvestmart_pos
+H20260720-01,1,2026-07-20,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260720-01,2,2026-07-20,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,0.00,harvestmart_pos
+H20260720-03,1,2026-07-20,HM007,Coffee 100g,Beverages,7,105.00,65.00,36.75,harvestmart_pos
+H20260721-01,1,2026-07-21,HM009,Laundry Detergent 1kg,Household,6,145.00,112.00,0.00,harvestmart_pos
+H20260721-02,1,2026-07-21,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260722-01,1,2026-07-22,HM003,White Sugar 1kg,Staples,5,85.00,69.00,0.00,harvestmart_pos
+H20260722-02,1,2026-07-22,HM001,Rice 5kg,Staples,4,295.00,277.00,0.00,harvestmart_pos
+H20260722-03,1,2026-07-22,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20260723-01,1,2026-07-23,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20260723-02,1,2026-07-23,HM004,Fresh Milk 1L,Dairy,6,105.00,84.00,31.50,harvestmart_pos
+H20260723-03,1,2026-07-23,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260724-01,1,2026-07-24,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260724-01,2,2026-07-24,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260724-03,1,2026-07-24,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,159.50,harvestmart_pos
+H20260725-01,1,2026-07-25,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,0.00,harvestmart_pos
+H20260725-02,1,2026-07-25,HM001,Rice 5kg,Staples,6,295.00,277.00,0.00,harvestmart_pos
+H20260725-03,1,2026-07-25,HM004,Fresh Milk 1L,Dairy,4,105.00,84.00,0.00,harvestmart_pos
+H20260726-01,1,2026-07-26,HM007,Coffee 100g,Beverages,10,105.00,65.00,0.00,harvestmart_pos
+H20260726-02,1,2026-07-26,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260726-03,1,2026-07-26,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20260727-01,1,2026-07-27,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,21.75,harvestmart_pos
+H20260727-02,1,2026-07-27,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260728-01,1,2026-07-28,HM012,Chocolate Biscuits 100g,Snacks,8,38.00,23.00,15.20,harvestmart_pos
+H20260728-01,2,2026-07-28,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260729-01,1,2026-07-29,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20260729-02,1,2026-07-29,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,65.25,harvestmart_pos
+H20260729-03,1,2026-07-29,HM001,Rice 5kg,Staples,2,295.00,277.00,29.50,harvestmart_pos
+H20260730-01,1,2026-07-30,HM010,Dishwashing Liquid 500mL,Household,8,89.00,45.00,0.00,harvestmart_pos
+H20260730-02,1,2026-07-30,HM005,Eggs 12pcs,Fresh Food,8,120.00,94.00,48.00,harvestmart_pos
+H20260730-03,1,2026-07-30,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,0.00,harvestmart_pos
+H20260731-01,1,2026-07-31,HM005,Eggs 12pcs,Fresh Food,11,120.00,94.00,0.00,harvestmart_pos
+H20260731-02,1,2026-07-31,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20260731-03,1,2026-07-31,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,17.80,harvestmart_pos
+H20260801-01,1,2026-08-01,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,28.80,harvestmart_pos
+H20260801-02,1,2026-08-01,HM012,Chocolate Biscuits 100g,Snacks,7,38.00,23.00,0.00,harvestmart_pos
+H20260801-03,1,2026-08-01,HM011,Bath Soap 90g,Personal Care,6,48.00,29.00,0.00,harvestmart_pos
+H20260802-01,1,2026-08-02,HM008,Cola 1.5L,Beverages,7,79.00,59.00,27.65,harvestmart_pos
+H20260802-02,1,2026-08-02,HM001,Rice 5kg,Staples,10,295.00,277.00,0.00,harvestmart_pos
+H20260802-03,1,2026-08-02,HM001,Rice 5kg,Staples,10,295.00,277.00,147.50,harvestmart_pos
+H20260803-01,1,2026-08-03,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260803-02,1,2026-08-03,HM012,Chocolate Biscuits 100g,Snacks,8,38.00,23.00,0.00,harvestmart_pos
+H20260803-03,1,2026-08-03,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260804-01,1,2026-08-04,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260804-01,2,2026-08-04,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260804-03,1,2026-08-04,HM001,Rice 5kg,Staples,4,295.00,277.00,0.00,harvestmart_pos
+H20260805-01,1,2026-08-05,HM002,Cooking Oil 1L,Staples,10,115.00,88.00,0.00,harvestmart_pos
+H20260805-02,1,2026-08-05,HM003,White Sugar 1kg,Staples,5,85.00,69.00,42.50,harvestmart_pos
+H20260806-01,1,2026-08-06,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260806-02,1,2026-08-06,HM003,White Sugar 1kg,Staples,9,85.00,69.00,0.00,harvestmart_pos
+H20260806-03,1,2026-08-06,HM008,Cola 1.5L,Beverages,5,79.00,59.00,0.00,harvestmart_pos
+H20260807-01,1,2026-08-07,HM007,Coffee 100g,Beverages,3,105.00,65.00,0.00,harvestmart_pos
+H20260807-02,1,2026-08-07,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260807-03,1,2026-08-07,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,130.50,harvestmart_pos
+H20260808-01,1,2026-08-08,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260808-01,2,2026-08-08,HM002,Cooking Oil 1L,Staples,10,115.00,88.00,0.00,harvestmart_pos
+H20260808-03,1,2026-08-08,HM010,Dishwashing Liquid 500mL,Household,14,89.00,45.00,0.00,harvestmart_pos
+H20260809-01,1,2026-08-09,HM001,Rice 5kg,Staples,10,295.00,277.00,0.00,harvestmart_pos
+H20260809-02,1,2026-08-09,HM001,Rice 5kg,Staples,10,295.00,277.00,0.00,harvestmart_pos
+H20260809-03,1,2026-08-09,HM008,Cola 1.5L,Beverages,12,79.00,59.00,0.00,harvestmart_pos
+H20260810-01,1,2026-08-10,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20260810-02,1,2026-08-10,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,21.75,harvestmart_pos
+H20260810-03,1,2026-08-10,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,14.50,harvestmart_pos
+H20260811-01,1,2026-08-11,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260811-02,1,2026-08-11,HM009,Laundry Detergent 1kg,Household,1,145.00,112.00,0.00,harvestmart_pos
+H20260812-01,1,2026-08-12,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,0.00,harvestmart_pos
+H20260812-01,2,2026-08-12,HM008,Cola 1.5L,Beverages,3,79.00,59.00,11.85,harvestmart_pos
+H20260813-01,1,2026-08-13,HM003,White Sugar 1kg,Staples,5,85.00,69.00,0.00,harvestmart_pos
+H20260813-02,1,2026-08-13,HM003,White Sugar 1kg,Staples,11,85.00,69.00,0.00,harvestmart_pos
+H20260814-01,1,2026-08-14,HM010,Dishwashing Liquid 500mL,Household,8,89.00,45.00,0.00,harvestmart_pos
+H20260814-02,1,2026-08-14,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260815-01,1,2026-08-15,HM005,Eggs 12pcs,Fresh Food,12,120.00,94.00,0.00,harvestmart_pos
+H20260815-02,1,2026-08-15,HM001,Rice 5kg,Staples,8,295.00,277.00,118.00,harvestmart_pos
+H20260816-01,1,2026-08-16,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260816-01,2,2026-08-16,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,46.00,harvestmart_pos
+H20260817-01,1,2026-08-17,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20260817-02,1,2026-08-17,HM008,Cola 1.5L,Beverages,8,79.00,59.00,0.00,harvestmart_pos
+H20260818-01,1,2026-08-18,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20260818-02,1,2026-08-18,HM012,Chocolate Biscuits 100g,Snacks,1,38.00,23.00,0.00,harvestmart_pos
+H20260819-01,1,2026-08-19,HM001,Rice 5kg,Staples,5,295.00,277.00,73.75,harvestmart_pos
+H20260819-02,1,2026-08-19,HM005,Eggs 12pcs,Fresh Food,11,120.00,94.00,132.00,harvestmart_pos
+H20260819-03,1,2026-08-19,HM007,Coffee 100g,Beverages,10,105.00,65.00,105.00,harvestmart_pos
+H20260820-01,1,2026-08-20,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260820-01,2,2026-08-20,HM008,Cola 1.5L,Beverages,6,79.00,59.00,23.70,harvestmart_pos
+H20260820-03,1,2026-08-20,HM006,Instant Noodles 5-pack,Packaged Food,9,72.00,49.00,0.00,harvestmart_pos
+H20260821-01,1,2026-08-21,HM001,Rice 5kg,Staples,4,295.00,277.00,59.00,harvestmart_pos
+H20260821-02,1,2026-08-21,HM012,Chocolate Biscuits 100g,Snacks,9,38.00,23.00,34.20,harvestmart_pos
+H20260822-01,1,2026-08-22,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20260822-02,1,2026-08-22,HM011,Bath Soap 90g,Personal Care,6,48.00,29.00,0.00,harvestmart_pos
+H20260823-01,1,2026-08-23,HM001,Rice 5kg,Staples,6,295.00,277.00,88.50,harvestmart_pos
+H20260823-02,1,2026-08-23,HM008,Cola 1.5L,Beverages,4,79.00,59.00,0.00,harvestmart_pos
+H20260823-03,1,2026-08-23,HM001,Rice 5kg,Staples,8,295.00,277.00,0.00,harvestmart_pos
+H20260824-01,1,2026-08-24,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20260824-01,2,2026-08-24,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260824-03,1,2026-08-24,HM011,Bath Soap 90g,Personal Care,9,48.00,29.00,0.00,harvestmart_pos
+H20260825-01,1,2026-08-25,HM012,Chocolate Biscuits 100g,Snacks,3,38.00,23.00,0.00,harvestmart_pos
+H20260825-02,1,2026-08-25,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260825-03,1,2026-08-25,HM007,Coffee 100g,Beverages,4,105.00,65.00,42.00,harvestmart_pos
+H20260826-01,1,2026-08-26,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260826-02,1,2026-08-26,HM001,Rice 5kg,Staples,7,295.00,277.00,103.25,harvestmart_pos
+H20260826-03,1,2026-08-26,HM011,Bath Soap 90g,Personal Care,6,48.00,29.00,14.40,harvestmart_pos
+H20260827-01,1,2026-08-27,HM003,White Sugar 1kg,Staples,2,85.00,69.00,0.00,harvestmart_pos
+H20260827-02,1,2026-08-27,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,0.00,harvestmart_pos
+H20260827-03,1,2026-08-27,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,63.25,harvestmart_pos
+H20260828-01,1,2026-08-28,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,0.00,harvestmart_pos
+H20260828-01,2,2026-08-28,HM007,Coffee 100g,Beverages,5,105.00,65.00,52.50,harvestmart_pos
+H20260828-03,1,2026-08-28,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,0.00,harvestmart_pos
+H20260829-01,1,2026-08-29,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,0.00,harvestmart_pos
+H20260829-02,1,2026-08-29,HM004,Fresh Milk 1L,Dairy,15,105.00,94.00,0.00,harvestmart_pos
+H20260830-01,1,2026-08-30,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260830-02,1,2026-08-30,HM001,Rice 5kg,Staples,9,295.00,277.00,0.00,harvestmart_pos
+H20260830-03,1,2026-08-30,HM012,Chocolate Biscuits 100g,Snacks,7,38.00,23.00,0.00,harvestmart_pos
+H20260831-01,1,2026-08-31,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,72.50,harvestmart_pos
+H20260831-02,1,2026-08-31,HM011,Bath Soap 90g,Personal Care,7,48.00,29.00,0.00,harvestmart_pos
+H20260831-03,1,2026-08-31,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20260901-01,1,2026-09-01,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20260901-02,1,2026-09-01,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,145.00,harvestmart_pos
+H20260901-03,1,2026-09-01,HM002,Cooking Oil 1L,Staples,1,115.00,88.00,0.00,harvestmart_pos
+H20260902-01,1,2026-09-02,HM008,Cola 1.5L,Beverages,1,79.00,59.00,7.90,harvestmart_pos
+H20260902-02,1,2026-09-02,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260902-03,1,2026-09-02,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20260903-01,1,2026-09-03,HM008,Cola 1.5L,Beverages,7,79.00,59.00,0.00,harvestmart_pos
+H20260903-02,1,2026-09-03,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,116.00,harvestmart_pos
+H20260903-03,1,2026-09-03,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,14.40,harvestmart_pos
+H20260904-01,1,2026-09-04,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,58.00,harvestmart_pos
+H20260904-01,2,2026-09-04,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,0.00,harvestmart_pos
+H20260905-01,1,2026-09-05,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,0.00,harvestmart_pos
+H20260905-02,1,2026-09-05,HM006,Instant Noodles 5-pack,Packaged Food,8,72.00,49.00,28.80,harvestmart_pos
+H20260906-01,1,2026-09-06,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,58.00,harvestmart_pos
+H20260906-02,1,2026-09-06,HM003,White Sugar 1kg,Staples,5,85.00,69.00,21.25,harvestmart_pos
+H20260907-01,1,2026-09-07,HM012,Chocolate Biscuits 100g,Snacks,5,38.00,23.00,0.00,harvestmart_pos
+H20260907-02,1,2026-09-07,HM004,Fresh Milk 1L,Dairy,7,105.00,94.00,73.50,harvestmart_pos
+H20260908-01,1,2026-09-08,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260908-01,2,2026-09-08,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20260908-03,1,2026-09-08,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20260909-01,1,2026-09-09,HM008,Cola 1.5L,Beverages,1,79.00,59.00,7.90,harvestmart_pos
+H20260909-02,1,2026-09-09,HM008,Cola 1.5L,Beverages,7,79.00,59.00,0.00,harvestmart_pos
+H20260909-03,1,2026-09-09,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260910-01,1,2026-09-10,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,116.00,harvestmart_pos
+H20260910-02,1,2026-09-10,HM004,Fresh Milk 1L,Dairy,4,105.00,94.00,0.00,harvestmart_pos
+H20260910-03,1,2026-09-10,HM001,Rice 5kg,Staples,2,295.00,277.00,29.50,harvestmart_pos
+H20260911-01,1,2026-09-11,HM011,Bath Soap 90g,Personal Care,4,48.00,29.00,9.60,harvestmart_pos
+H20260911-02,1,2026-09-11,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,203.00,harvestmart_pos
+H20260911-03,1,2026-09-11,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260912-01,1,2026-09-12,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260912-01,2,2026-09-12,HM007,Coffee 100g,Beverages,7,105.00,65.00,36.75,harvestmart_pos
+H20260912-03,1,2026-09-12,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20260913-01,1,2026-09-13,HM009,Laundry Detergent 1kg,Household,5,145.00,112.00,145.00,harvestmart_pos
+H20260913-02,1,2026-09-13,HM003,White Sugar 1kg,Staples,11,85.00,69.00,0.00,harvestmart_pos
+H20260913-03,1,2026-09-13,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,0.00,harvestmart_pos
+H20260914-01,1,2026-09-14,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,0.00,harvestmart_pos
+H20260914-02,1,2026-09-14,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,17.80,harvestmart_pos
+H20260914-03,1,2026-09-14,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260915-01,1,2026-09-15,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,145.00,harvestmart_pos
+H20260915-02,1,2026-09-15,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,0.00,harvestmart_pos
+H20260916-01,1,2026-09-16,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260916-01,2,2026-09-16,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20260916-03,1,2026-09-16,HM003,White Sugar 1kg,Staples,8,85.00,69.00,0.00,harvestmart_pos
+H20260917-01,1,2026-09-17,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,0.00,harvestmart_pos
+H20260917-02,1,2026-09-17,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,18.00,harvestmart_pos
+H20260918-01,1,2026-09-18,HM010,Dishwashing Liquid 500mL,Household,5,89.00,45.00,0.00,harvestmart_pos
+H20260918-02,1,2026-09-18,HM008,Cola 1.5L,Beverages,2,79.00,59.00,7.90,harvestmart_pos
+H20260919-01,1,2026-09-19,HM003,White Sugar 1kg,Staples,3,85.00,69.00,0.00,harvestmart_pos
+H20260919-02,1,2026-09-19,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20260919-03,1,2026-09-19,HM009,Laundry Detergent 1kg,Household,10,145.00,112.00,362.50,harvestmart_pos
+H20260920-01,1,2026-09-20,HM001,Rice 5kg,Staples,7,295.00,277.00,0.00,harvestmart_pos
+H20260920-01,2,2026-09-20,HM004,Fresh Milk 1L,Dairy,9,105.00,94.00,0.00,harvestmart_pos
+H20260920-03,1,2026-09-20,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20260921-01,1,2026-09-21,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,0.00,harvestmart_pos
+H20260921-02,1,2026-09-21,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,21.60,harvestmart_pos
+H20260921-03,1,2026-09-21,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,36.00,harvestmart_pos
+H20260922-01,1,2026-09-22,HM003,White Sugar 1kg,Staples,2,85.00,69.00,0.00,harvestmart_pos
+H20260922-02,1,2026-09-22,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20260922-03,1,2026-09-22,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,0.00,harvestmart_pos
+H20260923-01,1,2026-09-23,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20260923-02,1,2026-09-23,HM007,Coffee 100g,Beverages,1,105.00,65.00,0.00,harvestmart_pos
+H20260923-03,1,2026-09-23,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260924-01,1,2026-09-24,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20260924-01,2,2026-09-24,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,0.00,harvestmart_pos
+H20260924-03,1,2026-09-24,HM004,Fresh Milk 1L,Dairy,2,105.00,94.00,0.00,harvestmart_pos
+H20260925-01,1,2026-09-25,HM004,Fresh Milk 1L,Dairy,1,105.00,94.00,5.25,harvestmart_pos
+H20260925-02,1,2026-09-25,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260925-03,1,2026-09-25,HM009,Laundry Detergent 1kg,Household,5,145.00,112.00,181.25,harvestmart_pos
+H20260926-01,1,2026-09-26,HM003,White Sugar 1kg,Staples,4,85.00,69.00,0.00,harvestmart_pos
+H20260926-02,1,2026-09-26,HM009,Laundry Detergent 1kg,Household,5,145.00,112.00,0.00,harvestmart_pos
+H20260926-03,1,2026-09-26,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20260927-01,1,2026-09-27,HM012,Chocolate Biscuits 100g,Snacks,10,38.00,23.00,0.00,harvestmart_pos
+H20260927-02,1,2026-09-27,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20260927-03,1,2026-09-27,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20260928-01,1,2026-09-28,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20260928-01,2,2026-09-28,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,29.00,harvestmart_pos
+H20260929-01,1,2026-09-29,HM011,Bath Soap 90g,Personal Care,4,48.00,29.00,0.00,harvestmart_pos
+H20260929-02,1,2026-09-29,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,23.00,harvestmart_pos
+H20260930-01,1,2026-09-30,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,145.00,harvestmart_pos
+H20260930-02,1,2026-09-30,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,0.00,harvestmart_pos
+H20261001-01,1,2026-10-01,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20261001-02,1,2026-10-01,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,14.40,harvestmart_pos
+H20261002-01,1,2026-10-02,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20261002-02,1,2026-10-02,HM008,Cola 1.5L,Beverages,2,79.00,59.00,0.00,harvestmart_pos
+H20261003-01,1,2026-10-03,HM012,Chocolate Biscuits 100g,Snacks,5,38.00,23.00,0.00,harvestmart_pos
+H20261003-02,1,2026-10-03,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20261004-01,1,2026-10-04,HM009,Laundry Detergent 1kg,Household,5,145.00,112.00,72.50,harvestmart_pos
+H20261004-01,2,2026-10-04,HM010,Dishwashing Liquid 500mL,Household,8,89.00,45.00,0.00,harvestmart_pos
+H20261004-03,1,2026-10-04,HM005,Eggs 12pcs,Fresh Food,7,120.00,94.00,0.00,harvestmart_pos
+H20261005-01,1,2026-10-05,HM001,Rice 5kg,Staples,4,295.00,277.00,0.00,harvestmart_pos
+H20261005-02,1,2026-10-05,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20261006-01,1,2026-10-06,HM005,Eggs 12pcs,Fresh Food,6,120.00,94.00,36.00,harvestmart_pos
+H20261006-02,1,2026-10-06,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,0.00,harvestmart_pos
+H20261006-03,1,2026-10-06,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,145.00,harvestmart_pos
+H20261007-01,1,2026-10-07,HM010,Dishwashing Liquid 500mL,Household,1,89.00,45.00,0.00,harvestmart_pos
+H20261007-02,1,2026-10-07,HM008,Cola 1.5L,Beverages,2,79.00,59.00,0.00,harvestmart_pos
+H20261007-03,1,2026-10-07,HM001,Rice 5kg,Staples,2,295.00,277.00,29.50,harvestmart_pos
+H20261008-01,1,2026-10-08,HM001,Rice 5kg,Staples,2,295.00,277.00,0.00,harvestmart_pos
+H20261008-01,2,2026-10-08,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20261009-01,1,2026-10-09,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,58.00,harvestmart_pos
+H20261009-02,1,2026-10-09,HM011,Bath Soap 90g,Personal Care,4,48.00,29.00,0.00,harvestmart_pos
+H20261010-01,1,2026-10-10,HM004,Fresh Milk 1L,Dairy,8,105.00,94.00,84.00,harvestmart_pos
+H20261010-02,1,2026-10-10,HM011,Bath Soap 90g,Personal Care,5,48.00,29.00,0.00,harvestmart_pos
+H20261011-01,1,2026-10-11,HM002,Cooking Oil 1L,Staples,11,115.00,88.00,0.00,harvestmart_pos
+H20261011-02,1,2026-10-11,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20261012-01,1,2026-10-12,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20261012-01,2,2026-10-12,HM002,Cooking Oil 1L,Staples,2,115.00,88.00,0.00,harvestmart_pos
+H20261012-03,1,2026-10-12,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,0.00,harvestmart_pos
+H20261013-01,1,2026-10-13,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,145.00,harvestmart_pos
+H20261013-02,1,2026-10-13,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,0.00,harvestmart_pos
+H20261013-03,1,2026-10-13,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20261014-01,1,2026-10-14,HM008,Cola 1.5L,Beverages,1,79.00,59.00,3.95,harvestmart_pos
+H20261014-02,1,2026-10-14,HM011,Bath Soap 90g,Personal Care,5,48.00,29.00,24.00,harvestmart_pos
+H20261015-01,1,2026-10-15,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20261015-02,1,2026-10-15,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20261015-03,1,2026-10-15,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,29.00,harvestmart_pos
+H20261016-01,1,2026-10-16,HM001,Rice 5kg,Staples,5,295.00,277.00,73.75,harvestmart_pos
+H20261016-01,2,2026-10-16,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20261016-03,1,2026-10-16,HM004,Fresh Milk 1L,Dairy,8,105.00,94.00,0.00,harvestmart_pos
+H20261017-01,1,2026-10-17,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,58.00,harvestmart_pos
+H20261017-02,1,2026-10-17,HM001,Rice 5kg,Staples,6,295.00,277.00,0.00,harvestmart_pos
+H20261017-03,1,2026-10-17,HM005,Eggs 12pcs,Fresh Food,2,120.00,94.00,0.00,harvestmart_pos
+H20261018-01,1,2026-10-18,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20261018-02,1,2026-10-18,HM011,Bath Soap 90g,Personal Care,11,48.00,29.00,0.00,harvestmart_pos
+H20261018-03,1,2026-10-18,HM008,Cola 1.5L,Beverages,5,79.00,59.00,19.75,harvestmart_pos
+H20261019-01,1,2026-10-19,HM001,Rice 5kg,Staples,1,295.00,277.00,14.75,harvestmart_pos
+H20261019-02,1,2026-10-19,HM004,Fresh Milk 1L,Dairy,7,105.00,94.00,0.00,harvestmart_pos
+H20261019-03,1,2026-10-19,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,0.00,harvestmart_pos
+H20261020-01,1,2026-10-20,HM011,Bath Soap 90g,Personal Care,4,48.00,29.00,0.00,harvestmart_pos
+H20261020-01,2,2026-10-20,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20261021-01,1,2026-10-21,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,28.75,harvestmart_pos
+H20261021-02,1,2026-10-21,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20261021-03,1,2026-10-21,HM008,Cola 1.5L,Beverages,6,79.00,59.00,0.00,harvestmart_pos
+H20261022-01,1,2026-10-22,HM012,Chocolate Biscuits 100g,Snacks,8,38.00,23.00,0.00,harvestmart_pos
+H20261022-02,1,2026-10-22,HM007,Coffee 100g,Beverages,5,105.00,65.00,0.00,harvestmart_pos
+H20261022-03,1,2026-10-22,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20261023-01,1,2026-10-23,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,72.50,harvestmart_pos
+H20261023-02,1,2026-10-23,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,7.20,harvestmart_pos
+H20261023-03,1,2026-10-23,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,0.00,harvestmart_pos
+H20261024-01,1,2026-10-24,HM001,Rice 5kg,Staples,6,295.00,277.00,0.00,harvestmart_pos
+H20261024-01,2,2026-10-24,HM002,Cooking Oil 1L,Staples,3,115.00,88.00,0.00,harvestmart_pos
+H20261025-01,1,2026-10-25,HM003,White Sugar 1kg,Staples,6,85.00,69.00,0.00,harvestmart_pos
+H20261025-02,1,2026-10-25,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20261025-03,1,2026-10-25,HM004,Fresh Milk 1L,Dairy,2,105.00,94.00,10.50,harvestmart_pos
+H20261026-01,1,2026-10-26,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,26.70,harvestmart_pos
+H20261026-02,1,2026-10-26,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,87.00,harvestmart_pos
+H20261026-03,1,2026-10-26,HM003,White Sugar 1kg,Staples,5,85.00,69.00,0.00,harvestmart_pos
+H20261027-01,1,2026-10-27,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,30.00,harvestmart_pos
+H20261027-02,1,2026-10-27,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,72.50,harvestmart_pos
+H20261027-03,1,2026-10-27,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,0.00,harvestmart_pos
+H20261028-01,1,2026-10-28,HM009,Laundry Detergent 1kg,Household,4,145.00,112.00,145.00,harvestmart_pos
+H20261028-01,2,2026-10-28,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,0.00,harvestmart_pos
+H20261028-03,1,2026-10-28,HM007,Coffee 100g,Beverages,4,105.00,65.00,0.00,harvestmart_pos
+H20261029-01,1,2026-10-29,HM001,Rice 5kg,Staples,3,295.00,277.00,44.25,harvestmart_pos
+H20261029-02,1,2026-10-29,HM010,Dishwashing Liquid 500mL,Household,6,89.00,45.00,0.00,harvestmart_pos
+H20261029-03,1,2026-10-29,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20261030-01,1,2026-10-30,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,14.40,harvestmart_pos
+H20261030-02,1,2026-10-30,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20261030-03,1,2026-10-30,HM006,Instant Noodles 5-pack,Packaged Food,6,72.00,49.00,0.00,harvestmart_pos
+H20261031-01,1,2026-10-31,HM001,Rice 5kg,Staples,7,295.00,277.00,0.00,harvestmart_pos
+H20261031-02,1,2026-10-31,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20261101-01,1,2026-11-01,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,261.00,harvestmart_pos
+H20261101-02,1,2026-11-01,HM004,Fresh Milk 1L,Dairy,2,105.00,94.00,0.00,harvestmart_pos
+H20261101-03,1,2026-11-01,HM006,Instant Noodles 5-pack,Packaged Food,11,72.00,49.00,0.00,harvestmart_pos
+H20261102-01,1,2026-11-02,HM007,Coffee 100g,Beverages,4,105.00,65.00,0.00,harvestmart_pos
+H20261102-02,1,2026-11-02,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20261103-01,1,2026-11-03,HM001,Rice 5kg,Staples,3,295.00,277.00,44.25,harvestmart_pos
+H20261103-02,1,2026-11-03,HM005,Eggs 12pcs,Fresh Food,2,120.00,94.00,0.00,harvestmart_pos
+H20261103-03,1,2026-11-03,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,36.00,harvestmart_pos
+H20261104-01,1,2026-11-04,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,0.00,harvestmart_pos
+H20261104-01,2,2026-11-04,HM007,Coffee 100g,Beverages,4,105.00,65.00,0.00,harvestmart_pos
+H20261104-03,1,2026-11-04,HM007,Coffee 100g,Beverages,1,105.00,65.00,0.00,harvestmart_pos
+H20261105-01,1,2026-11-05,HM003,White Sugar 1kg,Staples,7,85.00,69.00,0.00,harvestmart_pos
+H20261105-02,1,2026-11-05,HM007,Coffee 100g,Beverages,8,105.00,65.00,0.00,harvestmart_pos
+H20261105-03,1,2026-11-05,HM008,Cola 1.5L,Beverages,2,79.00,59.00,0.00,harvestmart_pos
+H20261106-01,1,2026-11-06,HM011,Bath Soap 90g,Personal Care,1,48.00,29.00,0.00,harvestmart_pos
+H20261106-02,1,2026-11-06,HM003,White Sugar 1kg,Staples,8,85.00,69.00,34.00,harvestmart_pos
+H20261107-01,1,2026-11-07,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20261107-02,1,2026-11-07,HM009,Laundry Detergent 1kg,Household,11,145.00,112.00,319.00,harvestmart_pos
+H20261108-01,1,2026-11-08,HM001,Rice 5kg,Staples,5,295.00,277.00,73.75,harvestmart_pos
+H20261108-01,2,2026-11-08,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20261108-03,1,2026-11-08,HM004,Fresh Milk 1L,Dairy,2,105.00,94.00,0.00,harvestmart_pos
+H20261109-01,1,2026-11-09,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20261109-02,1,2026-11-09,HM010,Dishwashing Liquid 500mL,Household,1,89.00,45.00,0.00,harvestmart_pos
+H20261110-01,1,2026-11-10,HM008,Cola 1.5L,Beverages,6,79.00,59.00,0.00,harvestmart_pos
+H20261110-02,1,2026-11-10,HM009,Laundry Detergent 1kg,Household,2,145.00,112.00,0.00,harvestmart_pos
+H20261111-01,1,2026-11-11,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,0.00,harvestmart_pos
+H20261111-02,1,2026-11-11,HM009,Laundry Detergent 1kg,Household,7,145.00,112.00,0.00,harvestmart_pos
+H20261111-03,1,2026-11-11,HM001,Rice 5kg,Staples,3,295.00,277.00,0.00,harvestmart_pos
+H20261112-01,1,2026-11-12,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,290.00,harvestmart_pos
+H20261112-01,2,2026-11-12,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20261113-01,1,2026-11-13,HM004,Fresh Milk 1L,Dairy,7,105.00,94.00,0.00,harvestmart_pos
+H20261113-02,1,2026-11-13,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20261113-03,1,2026-11-13,HM006,Instant Noodles 5-pack,Packaged Food,7,72.00,49.00,0.00,harvestmart_pos
+H20261114-01,1,2026-11-14,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,0.00,harvestmart_pos
+H20261114-02,1,2026-11-14,HM008,Cola 1.5L,Beverages,10,79.00,59.00,0.00,harvestmart_pos
+H20261114-03,1,2026-11-14,HM004,Fresh Milk 1L,Dairy,3,105.00,94.00,0.00,harvestmart_pos
+H20261115-01,1,2026-11-15,HM008,Cola 1.5L,Beverages,6,79.00,59.00,0.00,harvestmart_pos
+H20261115-02,1,2026-11-15,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20261115-03,1,2026-11-15,HM007,Coffee 100g,Beverages,6,105.00,65.00,0.00,harvestmart_pos
+H20261116-01,1,2026-11-16,HM001,Rice 5kg,Staples,5,295.00,277.00,0.00,harvestmart_pos
+H20261116-01,2,2026-11-16,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,0.00,harvestmart_pos
+H20261117-01,1,2026-11-17,HM005,Eggs 12pcs,Fresh Food,4,120.00,94.00,0.00,harvestmart_pos
+H20261117-02,1,2026-11-17,HM009,Laundry Detergent 1kg,Household,3,145.00,112.00,0.00,harvestmart_pos
+H20261118-01,1,2026-11-18,HM005,Eggs 12pcs,Fresh Food,3,120.00,94.00,0.00,harvestmart_pos
+H20261118-02,1,2026-11-18,HM007,Coffee 100g,Beverages,7,105.00,65.00,0.00,harvestmart_pos
+H20261118-03,1,2026-11-18,HM003,White Sugar 1kg,Staples,8,85.00,69.00,0.00,harvestmart_pos
+H20261119-01,1,2026-11-19,HM004,Fresh Milk 1L,Dairy,5,105.00,94.00,0.00,harvestmart_pos
+H20261119-02,1,2026-11-19,HM010,Dishwashing Liquid 500mL,Household,4,89.00,45.00,17.80,harvestmart_pos
+H20261120-01,1,2026-11-20,HM004,Fresh Milk 1L,Dairy,3,105.00,94.00,0.00,harvestmart_pos
+H20261120-01,2,2026-11-20,HM012,Chocolate Biscuits 100g,Snacks,6,38.00,23.00,0.00,harvestmart_pos
+H20261120-03,1,2026-11-20,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,7.20,harvestmart_pos
+H20261121-01,1,2026-11-21,HM006,Instant Noodles 5-pack,Packaged Food,5,72.00,49.00,18.00,harvestmart_pos
+H20261121-02,1,2026-11-21,HM006,Instant Noodles 5-pack,Packaged Food,4,72.00,49.00,0.00,harvestmart_pos
+H20261122-01,1,2026-11-22,HM005,Eggs 12pcs,Fresh Food,5,120.00,94.00,0.00,harvestmart_pos
+H20261122-02,1,2026-11-22,HM011,Bath Soap 90g,Personal Care,8,48.00,29.00,19.20,harvestmart_pos
+H20261122-03,1,2026-11-22,HM009,Laundry Detergent 1kg,Household,9,145.00,112.00,326.25,harvestmart_pos
+H20261123-01,1,2026-11-23,HM007,Coffee 100g,Beverages,7,105.00,65.00,36.75,harvestmart_pos
+H20261123-02,1,2026-11-23,HM002,Cooking Oil 1L,Staples,4,115.00,88.00,0.00,harvestmart_pos
+H20261123-03,1,2026-11-23,HM001,Rice 5kg,Staples,4,295.00,277.00,59.00,harvestmart_pos
+H20261124-01,1,2026-11-24,HM001,Rice 5kg,Staples,1,295.00,277.00,0.00,harvestmart_pos
+H20261124-01,2,2026-11-24,HM002,Cooking Oil 1L,Staples,5,115.00,88.00,57.50,harvestmart_pos
+H20261124-03,1,2026-11-24,HM009,Laundry Detergent 1kg,Household,5,145.00,112.00,72.50,harvestmart_pos
+H20261125-01,1,2026-11-25,HM002,Cooking Oil 1L,Staples,7,115.00,88.00,0.00,harvestmart_pos
+H20261125-02,1,2026-11-25,HM004,Fresh Milk 1L,Dairy,5,105.00,94.00,0.00,harvestmart_pos
+H20261125-03,1,2026-11-25,HM005,Eggs 12pcs,Fresh Food,1,120.00,94.00,0.00,harvestmart_pos
+H20261126-01,1,2026-11-26,HM010,Dishwashing Liquid 500mL,Household,2,89.00,45.00,0.00,harvestmart_pos
+H20261126-02,1,2026-11-26,HM004,Fresh Milk 1L,Dairy,5,105.00,94.00,26.25,harvestmart_pos
+H20261127-01,1,2026-11-27,HM007,Coffee 100g,Beverages,7,105.00,65.00,36.75,harvestmart_pos
+H20261127-02,1,2026-11-27,HM012,Chocolate Biscuits 100g,Snacks,1,38.00,23.00,0.00,harvestmart_pos
+H20261127-03,1,2026-11-27,HM006,Instant Noodles 5-pack,Packaged Food,3,72.00,49.00,0.00,harvestmart_pos
+H20261128-01,1,2026-11-28,HM009,Laundry Detergent 1kg,Household,8,145.00,112.00,290.00,harvestmart_pos
+H20261128-01,2,2026-11-28,HM006,Instant Noodles 5-pack,Packaged Food,2,72.00,49.00,0.00,harvestmart_pos
+H20261129-01,1,2026-11-29,HM007,Coffee 100g,Beverages,10,105.00,65.00,0.00,harvestmart_pos
+H20261129-02,1,2026-11-29,HM002,Cooking Oil 1L,Staples,6,115.00,88.00,0.00,harvestmart_pos
+H20261130-01,1,2026-11-30,HM007,Coffee 100g,Beverages,4,105.00,65.00,21.00,harvestmart_pos
+H20261130-02,1,2026-11-30,HM002,Cooking Oil 1L,Staples,8,115.00,88.00,0.00,harvestmart_pos

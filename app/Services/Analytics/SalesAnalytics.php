@@ -18,11 +18,12 @@ use Illuminate\Support\Facades\DB;
  */
 final class SalesAnalytics
 {
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     public function __construct(
         private SalesCoverage $coverage,
         private DataCoverageIntelligence $intelligence,
+        private GrowthComparison $growthComparison,
     ) {}
 
     /** @return Builder<DataImport> */
@@ -108,6 +109,14 @@ final class SalesAnalytics
         ];
     }
 
+    public function latestRecordedDate(Business $business, ?string $source = null): ?string
+    {
+        $sale = $this->committedSales($business, $source)->max('business_date');
+        $summary = $this->committedSummaries($business, $source)->max('period_end');
+
+        return max($sale, $summary);
+    }
+
     /** @return list<string> */
     public function sources(Business $business): array
     {
@@ -124,13 +133,14 @@ final class SalesAnalytics
     {
         $scale = in_array($business->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
         $previousDate = SalesWindow::date($window->previousFirstDay)->toDateString();
+        $previousEnd = SalesWindow::date($window->previousLastDay)->toDateString();
         $queryStart = max($previousDate, SalesWindow::FIRST_DATE);
         $sales = $this->committedSales($business, $window->source)->whereBetween('business_date', [$queryStart, $window->to]);
 
         $allImports = $this->committedImports($business, $window->source)->get([
             'id', 'original_name', 'source_system', 'file_hash', 'committed_revision',
             'coverage_start', 'coverage_end', 'recorded_start', 'recorded_end', 'recorded_periods',
-            'dataset_type', 'completeness_status', 'reporting_frequency', 'confirmed_zero_dates',
+            'dataset_type', 'completeness_status', 'reporting_frequency', 'confirmed_zero_dates', 'ingestion_metadata',
         ]);
         $coverageImports = $allImports->filter(static fn (DataImport $import): bool => (
             $import->coverage_start !== null
@@ -146,14 +156,14 @@ final class SalesAnalytics
         $recordedDates = [];
         $conflictingDates = [];
 
-        $saleCounts = (clone $sales)->toBase()->selectRaw('business_date, data_import_id, COUNT(*) AS sale_count')
-            ->groupBy('business_date', 'data_import_id')->cursor();
+        $saleCounts = (clone $sales)->toBase()->selectRaw('business_date, data_import_id, source_system, COUNT(*) AS sale_count')
+            ->groupBy('business_date', 'data_import_id', 'source_system')->cursor();
         foreach ($saleCounts as $saleCount) {
             $date = (string) $saleCount->business_date;
             $day = $daily[$date] ??= new SalesTotals;
             $day->transactions += (int) $saleCount->sale_count;
             $sourceIds[(int) $saleCount->data_import_id] = true;
-            $detailedDates[$date] = true;
+            $detailedDates[$date][(string) $saleCount->source_system] = true;
             $recordedDates[$date] = true;
         }
 
@@ -180,7 +190,6 @@ final class SalesAnalytics
             $cost = $line->unit_cost === null ? null : $quantity->multipliedBy($this->decimal($line->unit_cost, 4))
                 ->toScale($scale, RoundingMode::HalfUp);
             ($daily[$date] ??= new SalesTotals)->record($revenue, $cost, $quantity);
-            $detailedDates[$date] = true;
             $recordedDates[$date] = true;
 
             if ($date < $window->from) {
@@ -207,6 +216,7 @@ final class SalesAnalytics
         // without double-counting dates that already have detailed transactions and without fabricating transactions.
         $summaryProducts = [];
         $summaryCategories = [];
+        $partialSummary = false;
         $summaries = $this->committedSummaries($business, $window->source)
             ->whereNotNull('period_start')
             ->whereNotNull('period_end')
@@ -215,6 +225,7 @@ final class SalesAnalytics
             ->orderBy('id')
             ->cursor();
 
+        $declaredSources = $this->declaredSources($allImports);
         foreach ($summaries as $summary) {
             $pStart = (string) $summary->period_start;
             $pEnd = (string) $summary->period_end;
@@ -223,13 +234,24 @@ final class SalesAnalytics
             if ($clampedStart > $clampedEnd) {
                 continue;
             }
+            $fitsCurrent = $pStart >= $window->from && $pEnd <= $window->to;
+            $fitsPrior = $pStart >= $previousDate && $pEnd <= $previousEnd;
+            if (! $fitsCurrent && ! $fitsPrior) {
+                // An aggregate cannot establish the value or zero-sales status of a slice.
+                $partialSummary = true;
+                for ($day = SalesWindow::dayNumber($clampedStart); $day <= SalesWindow::dayNumber($clampedEnd); $day++) {
+                    unset($confirmed[$day]);
+                }
+
+                continue;
+            }
 
             $overlapsDetailed = false;
             $startNum = SalesWindow::dayNumber($clampedStart);
             $endNum = SalesWindow::dayNumber($clampedEnd);
             for ($d = $startNum; $d <= $endNum; $d++) {
                 $iso = SalesWindow::date($d)->toDateString();
-                if (isset($detailedDates[$iso])) {
+                if ($this->hasSummaryOverlap((string) $summary->source_system, $detailedDates[$iso] ?? [], $declaredSources)) {
                     $conflictingDates[$iso] = true;
                     $overlapsDetailed = true;
                 }
@@ -298,6 +320,7 @@ final class SalesAnalytics
         $groups = $weekdays = [];
         $currentCovered = $previousCovered = 0;
         $currentRecorded = $previousRecorded = 0;
+        $currentEligible = $previousEligible = 0;
 
         for ($number = $window->previousFirstDay; $number <= $window->lastDay; $number++) {
             $date = SalesWindow::date($number);
@@ -307,6 +330,10 @@ final class SalesAnalytics
             $recorded = isset($recordedDates[$iso]) || ($day !== null && $day->hasActivity());
 
             if ($number < $window->firstDay) {
+                if ($number > $window->previousLastDay) {
+                    continue;
+                }
+                $previousEligible += (int) ($recorded || $covered);
                 $previousCovered += (int) $covered;
                 $previousRecorded += (int) $recorded;
                 if ($day !== null) {
@@ -323,6 +350,7 @@ final class SalesAnalytics
             $groups[$key]['confirmed'] += (int) $covered;
             $groups[$key]['recorded'] += (int) $recorded;
             $currentRecorded += (int) $recorded;
+            $currentEligible += (int) ($recorded || $covered);
             if ($day !== null) {
                 $current->add($day);
                 $groups[$key]['totals']->add($day);
@@ -340,15 +368,30 @@ final class SalesAnalytics
         }
 
         $currentComplete = $currentCovered === $window->days;
-        $previousComplete = $previousCovered === $window->days;
-        [$growth, $growthReason, $provisionalGrowth, $growthStatus, $growthDetail] = $this->evaluateGrowth(
-            $current,
-            $previous,
-            $currentComplete && $previousComplete,
-            $currentRecorded,
-            $previousRecorded,
+        $previousComplete = $previousCovered === $window->previousDays;
+        $comparison = $this->growthComparison->evaluate(
+            $current->revenue(),
+            $previous->revenue(),
             $window->days,
+            $window->previousDays,
+            $currentEligible,
+            $previousEligible,
+            $currentComplete,
+            $previousComplete,
+            $window->comparisonBasis === 'prior_year_to_date',
         );
+        $provisional = $comparison['status'] === 'provisional';
+        $growthCoverage = [
+            'current_recorded_days' => $currentRecorded,
+            'previous_recorded_days' => $previousRecorded,
+            'window_days' => $window->days,
+            'previous_window_days' => $window->previousDays,
+            'current_covered_days' => $currentEligible,
+            'previous_covered_days' => $previousEligible,
+            'current_recorded_pct' => $window->days > 0 ? round(($currentRecorded / $window->days) * 100, 1) : 0.0,
+            'previous_recorded_pct' => $window->previousDays > 0 ? round(($previousRecorded / $window->previousDays) * 100, 1) : 0.0,
+            'comparable' => ! in_array($comparison['status'], ['incomparable', 'insufficient', 'unavailable'], true),
+        ];
 
         $coverageIntelligence = $this->intelligence->assessWindow(
             $business,
@@ -359,6 +402,11 @@ final class SalesAnalytics
             $allImports,
             $recordedDates,
         );
+        if ($partialSummary) {
+            $coverageIntelligence['warnings'][] = 'Some aggregate rows cross a comparison boundary. Choose complete reporting periods to include those totals.';
+        }
+
+        $previousMetrics = $previous->metrics($scale, $previousComplete);
 
         $provenance = [];
         foreach ($allImports as $import) {
@@ -388,17 +436,23 @@ final class SalesAnalytics
             'coverage' => $coverageIntelligence,
             'previous' => [
                 'from' => $previousDate,
-                'to' => SalesWindow::date($window->firstDay - 1)->toDateString(),
+                'to' => $previousEnd,
+                'days' => $window->previousDays,
+                'basis' => $window->comparisonBasis,
                 'confirmed_days' => $previousCovered,
                 'recorded_days' => $previousRecorded,
-                'revenue' => $previous->metrics($scale, $previousComplete)['revenue'],
+                'revenue' => $previousMetrics['revenue'],
+                'quantity' => $previousMetrics['quantity'],
+                'gross_profit' => $previousMetrics['gross_profit'],
+                'gross_margin' => $previousMetrics['gross_margin'],
             ],
             'days' => $window->days,
-            'growth' => $growth,
-            'growth_reason' => $growthReason,
-            'provisional_growth' => $provisionalGrowth,
-            'growth_status' => $growthStatus,
-            'growth_detail' => $growthDetail,
+            'growth' => $provisional ? null : $comparison['growth_pct'],
+            'growth_reason' => $comparison['reason'],
+            'provisional_growth' => $provisional ? $comparison['growth_pct'] : null,
+            'growth_status' => $comparison['status'],
+            'growth_detail' => $comparison['note'],
+            'growth_coverage' => $growthCoverage,
             'trend' => $this->trend($groups, $scale),
             'products' => $this->rank($products, $scale),
             'categories' => $this->rank($categories, $scale),
@@ -524,6 +578,7 @@ final class SalesAnalytics
             'provisional_growth' => null,
             'growth_status' => 'unavailable',
             'growth_detail' => 'Chronological reporting dates are not included in this product summary; revenue growth over time is unavailable.',
+            'growth_coverage' => null,
             'trend' => [],
             'products' => $this->rank($products, $scale),
             'categories' => $this->rank($categories, $scale),
@@ -535,100 +590,36 @@ final class SalesAnalytics
         ];
     }
 
+    /** @param iterable<DataImport> $imports @return array<string, bool> */
+    public function declaredSources(iterable $imports): array
+    {
+        $declared = [];
+        foreach ($imports as $import) {
+            $source = $import->source_system;
+            $suggested = $import->ingestion_metadata['semantic']['suggested_source'] ?? null;
+            if ($source !== null) {
+                $declared[$source] = ($declared[$source] ?? true) && is_string($suggested) && $source !== $suggested;
+            }
+        }
+
+        return $declared;
+    }
+
+    /** @param array<string, bool> $detailedSources @param array<string, bool> $declaredSources */
+    public function hasSummaryOverlap(string $source, array $detailedSources, array $declaredSources): bool
+    {
+        foreach ($detailedSources as $detailed => $_) {
+            if ($source === (string) $detailed || ! ($declaredSources[$source] ?? false) || ! ($declaredSources[$detailed] ?? false)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function decimal(mixed $value, int $scale): BigDecimal
     {
         return BigDecimal::of(is_float($value) ? number_format($value, $scale, '.', '') : (string) $value);
-    }
-
-    /**
-     * Evaluate official (confirmed) and provisional (recorded-sales) revenue growth deterministically.
-     *
-     * @return array{0: string|null, 1: string|null, 2: string|null, 3: string, 4: string}
-     */
-    private function evaluateGrowth(
-        SalesTotals $current,
-        SalesTotals $previous,
-        bool $bothConfirmed,
-        int $currentRecorded,
-        int $previousRecorded,
-        int $windowDays,
-    ): array {
-        if ($bothConfirmed) {
-            if ($previous->revenue()->isPositive()) {
-                $pct = (string) $current->revenue()->minus($previous->revenue())->multipliedBy(100)
-                    ->dividedBy($previous->revenue(), 2, RoundingMode::HalfUp);
-                $isZeroChange = $current->revenue()->isEqualTo($previous->revenue());
-
-                return [
-                    $pct,
-                    null,
-                    null,
-                    $isZeroChange ? 'no_change' : 'confirmed',
-                    $isZeroChange
-                        ? 'Revenue was unchanged between both confirmed periods.'
-                        : 'Confirmed from complete reporting coverage in both periods.',
-                ];
-            }
-
-            if ($current->revenue()->isPositive()) {
-                return [
-                    null,
-                    'baseline',
-                    null,
-                    'new_revenue',
-                    'Previous confirmed period had zero revenue; percentage growth is undefined (new revenue).',
-                ];
-            }
-
-            return [
-                null,
-                'baseline',
-                null,
-                'no_change',
-                'Both confirmed periods recorded zero revenue.',
-            ];
-        }
-
-        if ($currentRecorded > 0 && $previousRecorded > 0) {
-            if ($previous->revenue()->isPositive()) {
-                $pct = (string) $current->revenue()->minus($previous->revenue())->multipliedBy(100)
-                    ->dividedBy($previous->revenue(), 2, RoundingMode::HalfUp);
-
-                return [
-                    null,
-                    'coverage',
-                    $pct,
-                    'provisional',
-                    "Calculated from recorded sales ({$currentRecorded}/{$windowDays} days vs {$previousRecorded}/{$windowDays} prior days). Confirm reporting completeness to lock official growth.",
-                ];
-            }
-
-            if ($current->revenue()->isPositive()) {
-                return [
-                    null,
-                    'coverage',
-                    null,
-                    'new_revenue',
-                    'Previous period had zero recorded revenue; percentage growth is undefined (new revenue).',
-                ];
-            }
-
-            return [
-                null,
-                'coverage',
-                null,
-                'no_change',
-                'Recorded revenue was zero in both periods; confirm reporting completeness to verify.',
-            ];
-        }
-
-        $detail = match (true) {
-            $currentRecorded === 0 && $previousRecorded === 0 => 'No recorded sales exist in either comparison period.',
-            $previousRecorded === 0 => 'No recorded sales exist in the previous comparison period.',
-            default => 'No recorded sales exist in the selected reporting period.',
-        };
-
-        return [null, 'coverage', null, 'unavailable', $detail];
     }
 
     /**

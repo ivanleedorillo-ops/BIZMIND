@@ -1,6 +1,69 @@
 # BIZMIND tasks
 
-## Product summary intelligence & universal CSV compatibility bug fix — V1.2 (15 December 2026)
+## V1 final release validation (16 December 2026)
+
+- [x] Record the owner's external HarvestMart rating of 90/100 and preserve the V1 analytical benchmark.
+- [x] Validate the repository matrix and all 20 numbered downloaded fixtures using isolated business records. Reconcile the recorded totals independently.
+- [x] Correct CafeLuna encoding detection and BayanMart discount mapping. Protect identical files from adding new sales when reinterpreted under the same source.
+- [x] Verify HarvestMart totals, growth comparability, chart grouping, coverage confirmation, source isolation and the Analytics CSV export.
+- [x] Clarify forecast dates and period status. Harden provider failure logging and test with invalid mocked credentials.
+- [x] Verify the existing saved report schemas, all three report views, and the A4 print layout. Record the tested limitations in the [release validation](docs/V1_RELEASE_VALIDATION.md).
+- [ ] Owner approval for the release commit and deployment.
+
+## V1.3 release stabilization (16 December 2026)
+
+- [x] Reproduce HarvestMart's cached `+686.76%` YTD growth and the incorrectly labeled margin-gap currency amount in Chrome. See the project state for the saved IDs and reproduction steps.
+- [x] Share date and coverage policy across Analytics, Headquarters and new workflow runs. Version analytics snapshots and workflow reuse, preserve historical records, and verify the annual totals against the source fixture.
+- [x] Add deterministic dated cost movement, line losses, receipt and basket comparisons, multi-horizon health, and related business actions in the existing five-agent pipeline.
+- [x] Add forecast period status, a dated review calendar, separate historical and recent scenarios, and an owner-entered what-if baseline.
+- [x] Verify historical reports, current report rendering with the isolated Mock workflow, all three PDFs, and monthly and undated summary report routes. Exercise the CSV regression suite, including separate detailed and summarized sources.
+- [x] Block financial, historical cost, loss and forecast-timing contradictions before report publication. Show warnings for duplicate recommendation titles and missing actions on material evidence.
+- [x] Complete the final serial PHP and MariaDB suites, rebuild the frontend, and verify the restarted local workflow worker.
+- [ ] Review the comprehensive print edition with the owner. It remains longer than the suggested range. Retain traceability and financial disclosures during further compression.
+- [ ] Have the owner independently review the corrected report. A new report in the original HarvestMart workspace needs owner approval. Independent scoring, live-provider revalidation, commit and push remain pending.
+
+## V1.3 critical strategic report rendering regression (16 December 2026)
+
+- [x] Inspect HarvestMart Runs #72 and #71 and reproduce the blank view in Chrome with the original formatter on the saved Run #72 payload.
+- [x] Support textual diagnostics and unavailable numeric values in the saved report renderer, and isolate rendering failures without remounting a healthy Headquarters.
+- [x] Add automated coverage for the freshness evidence, missing and malformed metrics, recorded zero, and recovery during navigation.
+- [x] Verify both saved reports, all three view modes, six A4 PDFs, Inertia navigation, the office canvas, and preservation of the saved reports and sales. Run the production build, TypeScript, frontend lint, Vitest, office simulation and Laravel tests.
+- [ ] Owner approval for the fix before committing or pushing. Milestone development is paused.
+
+## Advanced strategic & multi-horizon business intelligence - V1.3 (16 December 2026)
+
+### Milestone 1 - Selectable analysis periods & growth comparability (complete)
+
+- [x] Confirm the 30-day strategic scope root cause: `AnalyticsSnapshots::defaultWindow()` returned a 30-day window whenever a run was not pinned to an import, and `WorkflowEvidence::prepare()` used it directly.
+- [x] Add `AnalysisScope` resolver with `auto`, `7d`, `30d`, `90d`, `6m`, `12m`, `ytd`, `all`, and `custom` presets, deterministic date anchoring to the latest committed date, monthly-summary handling, ten-year caps, grouping, range warnings, and empty-period validation.
+- [x] Add additive migration `2026_12_16_001600_add_analysis_scope_to_workflows` (`analysis_preset`, `analysis_label`, `analysis_from`, `analysis_to`, `analysis_group`, `analysis_days`) and persist the resolved scope immutably on each workflow.
+- [x] Include the persisted scope in the workflow fingerprint so different periods create distinct runs, while identical completed scopes are reused. Import-pinned runs and diagnostics remain unscoped.
+- [x] Make `WorkflowEvidence` rebuild the snapshot from the stored scope and expose `analysis_scope` plus `growth_detail`/`growth_coverage` in evidence, report cover, and report context.
+- [x] Add strict growth comparability states (`incomparable`, `insufficient`) and coverage metrics. Growth is withheld when recorded coverage differs by more than 20 percentage points or either window is less than 50% recorded.
+- [x] Add the analysis period selector and custom date fields to the workflows page, show the selected period in run history, and label withheld growth in analytics and reports.
+- [x] Add the `Growth comparability safeguard` executive finding and a report-level growth disclosure.
+- [x] Add `tests/Feature/AnalysisScopeTest.php` (4 tests) and the 960-row HarvestMart acceptance fixture under `tests/Fixtures/`; update the one affected `SalesAnalyticsTest` expectation.
+- [x] Verify with Pint, 184 Laravel tests (3,341 assertions), `tsc --noEmit`, `vp check`, 30 Vitest tests, and a successful local migration. Read-only resolver verification against the dev HarvestMart business (56) matched the test expectations; no live AI call was made.
+
+### Milestone 2 - Multi-horizon intelligence, driver decomposition & reporting hardening (implementation complete; independent acceptance pending)
+
+- [x] Add centralized deterministic `app/Services/Analytics/StrategicDiagnostics.php` (`strategic-diagnostics-v1`) for the selected window, 7D, 30D, 90D, 6M, 12M, latest-complete-month vs. preceding-month, and second-half vs. first-half horizons, with equal-length windows, recorded/confirmed coverage, partial-period flags, and withheld `incomparable`/`insufficient`/`unavailable`/`no_change`/`new_revenue` states.
+- [x] Extend `BusinessIntelligenceEngine::collectGranularData()` to load the prior equal window and track previous quantity, gross sales, discounts, product/category totals, and exact recorded/confirmed date sets; map diagnostics horizons into the stable legacy comparison keys (`recent_30d`, `recent_7d`, `recent_90d`, `six_month`, `twelve_month`, `half_comparison`).
+- [x] Add revenue-driver decomposition (volume effect at prior average net price, price/mix effect at current units, exact rounding residual) and within-window product momentum.
+- [x] Add historical discount and profit-leakage analysis (discount cost/rate, top discounted products and categories, margin-gap and negative-margin products, uncosted revenue share) with explicitly hypothetical, volume-held-constant recovery ceilings.
+- [x] Harden partial-period behavior: month-over-month uses only complete calendar months, partial first/final months are labeled, short horizons are never annualized, and monthly-summary datasets expose only selected-window/monthly/half-window comparisons.
+- [x] Add forecast freshness (generated date, cutoff, cutoff lag vs. expected 7/31-day lag, `fresh`/`aging`/`stale`, refresh guidance) without treating freshness as forecast accuracy.
+- [x] Embed diagnostics into `WorkflowPlan` (`sales_intelligence.horizons`/`partial_period`, `financial_analysis.revenue_drivers`/`profit_leakage`, `forecast_outlook.freshness`), add diagnostics-aware financial interpretations, and add 30-day growth, discount leakage, and forecast-freshness KPIs linked to recommendations.
+- [x] Extend `StrategicReportValidator` from five to ten deterministic checks: horizon comparability, forecast-freshness disclosure, recommendation roadmap coverage, recommendation KPI coverage, and profit-leakage terminology, plus deterministic guarantee-phrase rewriting, withheld-growth clearing, unsupported-driver removal, hypothetical-recovery disclosure, and automatic roadmap/KPI gap closure.
+- [x] Extend `report-types.ts` and `report-sections.tsx` to render horizons with recorded coverage and partial-period callouts, revenue drivers and product momentum, discount/margin leakage and recovery ceilings, forecast freshness, and recommendation-coverage audit details while keeping historical reports backward compatible.
+- [x] Add `tests/Feature/StrategicDiagnosticsTest.php` covering report embedding and exact 130.00% horizon growth, volume/price reconciliation (9,300.00 + 2,700.00 = 12,000.00), discount leakage, partial-period and unequal-coverage withholding, stale forecast disclosure, validator guarantee rewriting/coverage closure, and the real 960-row HarvestMart YTD fixture.
+- [x] Verify with Pint, 188 Laravel tests (3,459 assertions), `tsc --noEmit`, `vp check` (197 files correctly formatted, 0 warnings/errors across 146 files), and 30 Vitest tests.
+- [ ] Independent HarvestMart acceptance review (target ≥90/100). Report evidence is ready, but the score remains unassessed and must not be self-awarded.
+- [x] Update `docs/PROJECT_STATE.md` and `docs/STRATEGIC_REPORTS.md` with Milestone 2 results, limitations, and the continuation point.
+
+**Continuation point:** Milestone 2 is implemented and verified locally. Next is the owner's independent HarvestMart acceptance review using the 960-row fixture and a fresh report; no V2 work, commit, or push starts without explicit approval. Keep the mock provider in automated tests and do not rewrite historical reports.
+
+## Product summary intelligence & universal CSV compatibility bug fix - V1.2 (15 December 2026)
 
 - [x] Audit and confirm all 5 root causes of the UrbanWear `10_UrbanWear_Product_Summary.csv` failure (`DatasetClassifier`, `MiraSemanticMapper`, `SummaryDatasetImporter`, `sales_summaries` schema, `SalesImports`, `DataQualityAssessor`, `SalesAnalytics`, `RevenueForecasts`, `BusinessIntelligenceEngine`, `WorkflowPlan`, and `imports/show.tsx`).
 - [x] Apply non-destructive additive migration `2026_12_15_001500_support_undated_product_summaries` (nullable `period_start`/`period_end`, `reporting_period_status`, `currency_code`, `gross_profit`, `gross_margin_pct`, `avg_unit_revenue`, `avg_unit_cost`) and update `SalesSummary` model casts.

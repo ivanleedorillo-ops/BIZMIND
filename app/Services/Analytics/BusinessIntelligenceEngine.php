@@ -15,7 +15,12 @@ use Illuminate\Support\Facades\DB;
 
 final class BusinessIntelligenceEngine
 {
-    public function __construct(private SalesAnalytics $analytics) {}
+    public function __construct(
+        private SalesAnalytics $analytics,
+        private SalesCoverage $salesCoverage,
+        private StrategicDiagnostics $diagnostics,
+        private TradingIntelligence $trading,
+    ) {}
 
     /**
      * Build a complete, deterministic, BigDecimal-verified Business Intelligence dossier
@@ -55,33 +60,53 @@ final class BusinessIntelligenceEngine
         $source = $snapshot->source_system;
         $revision = $snapshot->data_revision;
         $isUndated = (bool) ($metrics['undated_summary'] ?? false);
+        $previousFrom = isset($metrics['previous']['from']) ? (string) $metrics['previous']['from'] : null;
 
         // 1. Collect exact granular daily/monthly financials & complete product/category performance
-        $raw = $this->collectGranularData($business, $from, $to, $source, $revision, $scale, $isUndated);
+        $raw = $this->collectGranularData($business, $from, $to, $source, $revision, $scale, $isUndated, $previousFrom);
 
         // 2. Financial Performance Breakdown
         $financials = $this->buildFinancials($summary, $coverage, $raw, $from, $to, $scale, $isUndated);
 
-        // 3. Multi-Horizon Comparable Comparisons (or explicit undated disclosure)
-        $comparisons = $this->buildComparisons($metrics, $raw, $coverage, $from, $to, $scale, $isUndated);
+        // 3. Centralized multi-horizon diagnostics, revenue drivers, profit leakage, and forecast freshness
+        $diagnostics = $this->diagnostics->analyze(
+            $business,
+            $snapshot,
+            $forecast,
+            $raw,
+            $financials,
+            $scale,
+            $isUndated,
+        );
 
-        // 4. Weekday & Weekend Demand Patterns
+        // 4. Comparable multi-horizon comparisons derived from the centralized diagnostics
+        $comparisons = $this->buildComparisons($metrics, $diagnostics, $from, $to, $isUndated);
+        $trading = $this->trading->analyze($business, $snapshot, $diagnostics['horizons']['items'], $scale);
+
+        // 5. Weekday & Weekend Demand Patterns
         $weekdayAnalysis = $this->buildWeekdayAnalysis($metrics, $raw, $coverage, $scale, $isUndated);
 
-        // 5. Product & Category Opportunity Matrix
+        // 6. Product & Category Opportunity Matrix
         $productIntelligence = $this->buildProductIntelligence($raw, $financials, $coverage, $scale);
 
-        // 6. Forecast Plain-English Interpretation
+        // 7. Forecast Plain-English Interpretation
         $forecastInterpretation = $this->buildForecastInterpretation($forecast, $snapshot->currency_code, $scale);
+        $calendar = $diagnostics['forecast_freshness'];
+        if ($forecastInterpretation['ready'] && $calendar['elapsed_periods'] > 0) {
+            $forecastInterpretation['plain_english'] = sprintf(
+                'As of %s, %d forecast periods have closed, %d are in progress, and %d are fully upcoming. Review elapsed projections against confirmed actuals and use upcoming projections for forward planning.',
+                $calendar['as_of'], $calendar['elapsed_periods'], $calendar['ongoing_periods'], $calendar['upcoming_periods'],
+            );
+        }
 
-        // 7. Mira's Structured Evidence Capability Matrix
+        // 8. Mira's Structured Evidence Capability Matrix
         $capabilities = $this->buildCapabilities($summary, $coverage, $productIntelligence, $weekdayAnalysis, $forecast, $comparisons, $isUndated);
 
-        // 8. Transparent Business Health Assessment
-        $health = $this->buildHealthAssessment($financials, $comparisons, $productIntelligence, $forecastInterpretation, $coverage, $inputImport, $isUndated);
+        // 9. Transparent Business Health Assessment
+        $health = $this->buildHealthAssessment($financials, $comparisons, $productIntelligence, $forecastInterpretation, $coverage, $inputImport, $isUndated, $trading);
 
-        // 9. Deterministic Hypothetical Scenario Planning (not AI forecasts!)
-        $scenarios = $this->buildScenarios($financials, $snapshot->currency_code, $scale, $isUndated);
+        // 10. Deterministic Hypothetical Scenario Planning (not AI forecasts!)
+        $scenarios = $this->buildScenarios($financials, $snapshot->currency_code, $scale, $isUndated, $trading['receipts'] ?? null);
 
         return [
             'period' => [
@@ -101,6 +126,8 @@ final class BusinessIntelligenceEngine
             'capabilities' => $capabilities,
             'health' => $health,
             'scenarios' => $scenarios,
+            'diagnostics' => $diagnostics,
+            'trading' => $trading,
         ];
     }
 
@@ -119,6 +146,7 @@ final class BusinessIntelligenceEngine
         int $revision,
         int $scale,
         bool $isUndated = false,
+        ?string $previousFrom = null,
     ): array {
         $grossSales = BigDecimal::zero();
         $totalDiscounts = BigDecimal::zero();
@@ -132,12 +160,27 @@ final class BusinessIntelligenceEngine
         $products = [];
         $categories = [];
 
+        $previousGrossSales = BigDecimal::zero();
+        $previousDiscounts = BigDecimal::zero();
+        $previousNet = BigDecimal::zero();
+        $previousCost = BigDecimal::zero();
+        $previousLineCount = 0;
+        $previousCostedLines = 0;
+        $previousQuantity = BigDecimal::zero();
+        $previousHasQuantity = false;
+        $previousDaily = [];
+        $previousMonthly = [];
+        $previousProducts = [];
+        $recordedDates = [];
+
+        $queryStart = $previousFrom !== null && $previousFrom < $from ? $previousFrom : $from; // previous data is read without entering the current financial totals
+
         if (! $isUndated) {
             $salesQuery = $this->analytics->committedSales($business, $source, $revision)
-                ->whereBetween('business_date', [$from, $to]);
+                ->whereBetween('business_date', [$queryStart, $to]);
 
             $lines = DB::table('transaction_items as item')
-                ->joinSub((clone $salesQuery)->select(['id', 'business_date'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
+                ->joinSub((clone $salesQuery)->select(['id', 'business_date', 'source_system'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
                 ->join('products as product', function ($join) {
                     $join->on('product.id', '=', 'item.product_id')->on('product.business_id', '=', 'item.business_id');
                 })
@@ -146,7 +189,7 @@ final class BusinessIntelligenceEngine
                 })
                 ->where('item.business_id', $business->id)
                 ->select([
-                    'item.id as item_id', 'selected_sale.business_date',
+                    'item.id as item_id', 'selected_sale.business_date', 'selected_sale.source_system',
                     'item.quantity', 'item.unit_price', 'item.line_discount', 'item.unit_cost',
                     'product.id as product_id', 'product.sku', 'product.name as product_name',
                     'category.id as category_id', 'category.name as category_name',
@@ -163,6 +206,66 @@ final class BusinessIntelligenceEngine
                 $discScaled = $gross->minus($net);
                 $cost = $line->unit_cost === null ? null : $qty->multipliedBy($this->decimal($line->unit_cost, 4))->toScale($scale, RoundingMode::HalfUp);
 
+                $detailedDates[$date][(string) $line->source_system] = true;
+                $recordedDates[$date] = true;
+
+                if ($date < $from) {
+                    $previousLineCount++;
+                    $previousGrossSales = $previousGrossSales->plus($gross);
+                    $previousDiscounts = $previousDiscounts->plus($discScaled);
+                    $previousNet = $previousNet->plus($net);
+                    $previousQuantity = $previousQuantity->plus($qty);
+                    $previousHasQuantity = true;
+                    if ($cost !== null) {
+                        $previousCostedLines++;
+                        $previousCost = $previousCost->plus($cost);
+                    }
+
+                    $previousDaily[$date] ??= ['revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0];
+                    $previousDaily[$date]['revenue'] = $previousDaily[$date]['revenue']->plus($net);
+                    $previousDaily[$date]['lines']++;
+                    if ($cost !== null) {
+                        $previousDaily[$date]['cost'] = $previousDaily[$date]['cost']->plus($cost);
+                        $previousDaily[$date]['costed']++;
+                    }
+
+                    $previousMonthly[$ym] ??= ['month' => $ym, 'revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0, 'days' => []];
+                    $previousMonthly[$ym]['revenue'] = $previousMonthly[$ym]['revenue']->plus($net);
+                    $previousMonthly[$ym]['lines']++;
+                    $previousMonthly[$ym]['days'][$date] = true;
+                    if ($cost !== null) {
+                        $previousMonthly[$ym]['cost'] = $previousMonthly[$ym]['cost']->plus($cost);
+                        $previousMonthly[$ym]['costed']++;
+                    }
+
+                    $pid = 'p:'.$line->product_id;
+                    $previousProducts[$pid] ??= [
+                        'id' => (int) $line->product_id,
+                        'name' => (string) $line->product_name,
+                        'sku' => (string) $line->sku,
+                        'category' => (string) ($line->category_name ?? 'Uncategorized'),
+                        'revenue' => BigDecimal::zero(),
+                        'gross_sales' => BigDecimal::zero(),
+                        'discounts' => BigDecimal::zero(),
+                        'quantity' => BigDecimal::zero(),
+                        'has_quantity' => true,
+                        'lines' => 0,
+                        'cost' => BigDecimal::zero(),
+                        'costed' => 0,
+                    ];
+                    $previousProducts[$pid]['revenue'] = $previousProducts[$pid]['revenue']->plus($net);
+                    $previousProducts[$pid]['gross_sales'] = $previousProducts[$pid]['gross_sales']->plus($gross);
+                    $previousProducts[$pid]['discounts'] = $previousProducts[$pid]['discounts']->plus($discScaled);
+                    $previousProducts[$pid]['quantity'] = $previousProducts[$pid]['quantity']->plus($qty);
+                    $previousProducts[$pid]['lines']++;
+                    if ($cost !== null) {
+                        $previousProducts[$pid]['cost'] = $previousProducts[$pid]['cost']->plus($cost);
+                        $previousProducts[$pid]['costed']++;
+                    }
+
+                    continue;
+                }
+
                 $lineCount++;
                 $grossSales = $grossSales->plus($gross);
                 $totalDiscounts = $totalDiscounts->plus($discScaled);
@@ -171,7 +274,6 @@ final class BusinessIntelligenceEngine
                     $costedLines++;
                     $totalCost = $totalCost->plus($cost);
                 }
-                $detailedDates[$date] = true;
 
                 $daily[$date] ??= ['revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0];
                 $daily[$date]['revenue'] = $daily[$date]['revenue']->plus($net);
@@ -197,6 +299,8 @@ final class BusinessIntelligenceEngine
                     'sku' => (string) $line->sku,
                     'category' => (string) ($line->category_name ?? 'Uncategorized'),
                     'revenue' => BigDecimal::zero(),
+                    'gross_sales' => BigDecimal::zero(),
+                    'discounts' => BigDecimal::zero(),
                     'cost' => BigDecimal::zero(),
                     'quantity' => BigDecimal::zero(),
                     'has_quantity' => true,
@@ -207,6 +311,8 @@ final class BusinessIntelligenceEngine
                     'months' => [],
                 ];
                 $products[$pid]['revenue'] = $products[$pid]['revenue']->plus($net);
+                $products[$pid]['gross_sales'] = $products[$pid]['gross_sales']->plus($gross);
+                $products[$pid]['discounts'] = $products[$pid]['discounts']->plus($discScaled);
                 $products[$pid]['quantity'] = $products[$pid]['quantity']->plus($qty);
                 $products[$pid]['lines']++;
                 if ($cost !== null) {
@@ -225,12 +331,16 @@ final class BusinessIntelligenceEngine
                 $categories[$cid] ??= [
                     'name' => (string) ($line->category_name ?? 'Uncategorized'),
                     'revenue' => BigDecimal::zero(),
+                    'gross_sales' => BigDecimal::zero(),
+                    'discounts' => BigDecimal::zero(),
                     'cost' => BigDecimal::zero(),
                     'lines' => 0,
                     'costed' => 0,
                     'products' => [],
                 ];
                 $categories[$cid]['revenue'] = $categories[$cid]['revenue']->plus($net);
+                $categories[$cid]['gross_sales'] = $categories[$cid]['gross_sales']->plus($gross);
+                $categories[$cid]['discounts'] = $categories[$cid]['discounts']->plus($discScaled);
                 $categories[$cid]['lines']++;
                 $categories[$cid]['products'][$pid] = true;
                 if ($cost !== null) {
@@ -247,11 +357,14 @@ final class BusinessIntelligenceEngine
         } else {
             $summaryQuery->whereNotNull('period_start')
                 ->whereNotNull('period_end')
-                ->where('period_end', '>=', $from)
+                ->where('period_end', '>=', $queryStart)
                 ->where('period_start', '<=', $to);
         }
         $summaries = $summaryQuery->orderBy('id')->cursor();
 
+        $declaredSources = $this->analytics->declaredSources(
+            $this->analytics->committedImports($business, $source, $revision)->get(['source_system', 'ingestion_metadata']),
+        );
         $summarySyntheticId = -1;
         foreach ($summaries as $row) {
             $anchor = null;
@@ -261,9 +374,12 @@ final class BusinessIntelligenceEngine
             if (! $isUndated) {
                 $pStart = (string) $row->period_start;
                 $pEnd = (string) $row->period_end;
-                $cStart = max($from, $pStart);
+                $cStart = max($queryStart, $pStart);
                 $cEnd = min($to, $pEnd);
                 if ($cStart > $cEnd) {
+                    continue;
+                }
+                if ($pStart < $queryStart || $pEnd > $to || ($pStart < $from && $pEnd >= $from)) {
                     continue;
                 }
 
@@ -271,7 +387,7 @@ final class BusinessIntelligenceEngine
                 $sNum = SalesWindow::dayNumber($cStart);
                 $eNum = SalesWindow::dayNumber($cEnd);
                 for ($d = $sNum; $d <= $eNum; $d++) {
-                    if (isset($detailedDates[SalesWindow::date($d)->toDateString()])) {
+                    if ($this->analytics->hasSummaryOverlap((string) $row->source_system, $detailedDates[SalesWindow::date($d)->toDateString()] ?? [], $declaredSources)) {
                         $overlap = true;
                         break;
                     }
@@ -279,7 +395,7 @@ final class BusinessIntelligenceEngine
                 if ($overlap) {
                     continue;
                 }
-                $anchor = $pStart >= $from && $pStart <= $to ? $pStart : $cEnd;
+                $anchor = $pStart >= $queryStart && $pStart <= $to ? $pStart : $cEnd;
                 $ym = substr($anchor, 0, 7);
             }
 
@@ -292,6 +408,76 @@ final class BusinessIntelligenceEngine
                 : $gross->minus($net);
             $cost = $row->total_cost === null ? null : $this->decimal($row->total_cost, 4)->toScale($scale, RoundingMode::HalfUp);
             $qty = $row->units_sold === null ? null : $this->decimal($row->units_sold, 3);
+            $isPreviousSummary = ! $isUndated && $pEnd !== null && $pEnd < $from;
+
+            if ($isPreviousSummary) {
+                $previousLineCount++;
+                $previousGrossSales = $previousGrossSales->plus($gross);
+                $previousDiscounts = $previousDiscounts->plus($disc);
+                $previousNet = $previousNet->plus($net);
+                if ($qty !== null) {
+                    $previousQuantity = $previousQuantity->plus($qty);
+                    $previousHasQuantity = true;
+                }
+                if ($cost !== null) {
+                    $previousCostedLines++;
+                    $previousCost = $previousCost->plus($cost);
+                }
+
+                if ($anchor !== null && $ym !== null) {
+                    if ($row->granularity === 'daily') {
+                        $previousDaily[$anchor] ??= ['revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0];
+                        $previousDaily[$anchor]['revenue'] = $previousDaily[$anchor]['revenue']->plus($net);
+                        $previousDaily[$anchor]['lines']++;
+                        if ($cost !== null) {
+                            $previousDaily[$anchor]['cost'] = $previousDaily[$anchor]['cost']->plus($cost);
+                            $previousDaily[$anchor]['costed']++;
+                        }
+                    }
+
+                    $previousMonthly[$ym] ??= ['month' => $ym, 'revenue' => BigDecimal::zero(), 'cost' => BigDecimal::zero(), 'lines' => 0, 'costed' => 0, 'days' => []];
+                    $previousMonthly[$ym]['revenue'] = $previousMonthly[$ym]['revenue']->plus($net);
+                    $previousMonthly[$ym]['lines']++;
+                    $previousMonthly[$ym]['days'][$anchor] = true;
+                    if ($cost !== null) {
+                        $previousMonthly[$ym]['cost'] = $previousMonthly[$ym]['cost']->plus($cost);
+                        $previousMonthly[$ym]['costed']++;
+                    }
+                }
+
+                if (is_string($row->product_label) && trim($row->product_label) !== '') {
+                    $pLabel = trim($row->product_label);
+                    $pid = 'sp:'.mb_strtolower($pLabel);
+                    $previousProducts[$pid] ??= [
+                        'id' => $summarySyntheticId--,
+                        'name' => $pLabel,
+                        'sku' => null,
+                        'category' => is_string($row->category_label) && trim($row->category_label) !== '' ? trim($row->category_label) : 'Uncategorized',
+                        'revenue' => BigDecimal::zero(),
+                        'gross_sales' => BigDecimal::zero(),
+                        'discounts' => BigDecimal::zero(),
+                        'cost' => BigDecimal::zero(),
+                        'quantity' => BigDecimal::zero(),
+                        'has_quantity' => false,
+                        'lines' => 0,
+                        'costed' => 0,
+                    ];
+                    $previousProducts[$pid]['revenue'] = $previousProducts[$pid]['revenue']->plus($net);
+                    $previousProducts[$pid]['gross_sales'] = $previousProducts[$pid]['gross_sales']->plus($gross);
+                    $previousProducts[$pid]['discounts'] = $previousProducts[$pid]['discounts']->plus($disc);
+                    $previousProducts[$pid]['lines']++;
+                    if ($qty !== null) {
+                        $previousProducts[$pid]['quantity'] = $previousProducts[$pid]['quantity']->plus($qty);
+                        $previousProducts[$pid]['has_quantity'] = true;
+                    }
+                    if ($cost !== null) {
+                        $previousProducts[$pid]['cost'] = $previousProducts[$pid]['cost']->plus($cost);
+                        $previousProducts[$pid]['costed']++;
+                    }
+                }
+
+                continue;
+            }
 
             $lineCount++;
             $grossSales = $grossSales->plus($gross);
@@ -332,6 +518,8 @@ final class BusinessIntelligenceEngine
                     'sku' => null,
                     'category' => is_string($row->category_label) && trim($row->category_label) !== '' ? trim($row->category_label) : 'Uncategorized',
                     'revenue' => BigDecimal::zero(),
+                    'gross_sales' => BigDecimal::zero(),
+                    'discounts' => BigDecimal::zero(),
                     'cost' => BigDecimal::zero(),
                     'quantity' => BigDecimal::zero(),
                     'has_quantity' => false,
@@ -342,6 +530,8 @@ final class BusinessIntelligenceEngine
                     'months' => [],
                 ];
                 $products[$pid]['revenue'] = $products[$pid]['revenue']->plus($net);
+                $products[$pid]['gross_sales'] = $products[$pid]['gross_sales']->plus($gross);
+                $products[$pid]['discounts'] = $products[$pid]['discounts']->plus($disc);
                 $products[$pid]['lines']++;
                 if ($qty !== null) {
                     $products[$pid]['quantity'] = $products[$pid]['quantity']->plus($qty);
@@ -362,12 +552,16 @@ final class BusinessIntelligenceEngine
                 $categories[$cid] ??= [
                     'name' => $cLabel,
                     'revenue' => BigDecimal::zero(),
+                    'gross_sales' => BigDecimal::zero(),
+                    'discounts' => BigDecimal::zero(),
                     'cost' => BigDecimal::zero(),
                     'lines' => 0,
                     'costed' => 0,
                     'products' => [],
                 ];
                 $categories[$cid]['revenue'] = $categories[$cid]['revenue']->plus($net);
+                $categories[$cid]['gross_sales'] = $categories[$cid]['gross_sales']->plus($gross);
+                $categories[$cid]['discounts'] = $categories[$cid]['discounts']->plus($disc);
                 $categories[$cid]['lines']++;
                 if ($cost !== null) {
                     $categories[$cid]['cost'] = $categories[$cid]['cost']->plus($cost);
@@ -378,6 +572,30 @@ final class BusinessIntelligenceEngine
 
         ksort($daily);
         ksort($monthly);
+        ksort($previousDaily);
+        ksort($previousMonthly);
+
+        $coverageWindow = new SalesWindow(
+            $from,
+            $to,
+            (SalesWindow::dayNumber($to) - SalesWindow::dayNumber($from) + 1) > 366 ? 'week' : 'day',
+            $source,
+        );
+        $availableSources = $this->analytics->sources($business);
+        $sourceCount = $source === null ? count($availableSources) : 1;
+        $coverageImports = $this->analytics->committedImports($business, $source, $revision)
+            ->whereNotNull('coverage_start')
+            ->whereNotNull('coverage_end')
+            ->where('coverage_start', '<=', $to)
+            ->where('coverage_end', '>=', $queryStart)
+            ->get(['id', 'source_system', 'coverage_start', 'coverage_end', 'confirmed_zero_dates']);
+        $confirmed = $this->salesCoverage->confirmedDays($coverageWindow, $sourceCount, $coverageImports);
+        $confirmedDates = [];
+        foreach (array_keys($confirmed) as $dayNumber) {
+            $confirmedDates[SalesWindow::date((int) $dayNumber)->toDateString()] = true;
+        }
+        ksort($recordedDates);
+        ksort($confirmedDates);
 
         return [
             'gross_sales' => $grossSales,
@@ -390,6 +608,19 @@ final class BusinessIntelligenceEngine
             'monthly' => $monthly,
             'products' => $products,
             'categories' => $categories,
+            'previous_gross_sales' => $previousGrossSales,
+            'previous_discounts' => $previousDiscounts,
+            'previous_net_revenue' => $previousNet,
+            'previous_cost' => $previousCost,
+            'previous_line_count' => $previousLineCount,
+            'previous_costed_lines' => $previousCostedLines,
+            'previous_quantity' => $previousQuantity,
+            'previous_has_quantity' => $previousHasQuantity,
+            'previous_daily' => $previousDaily,
+            'previous_monthly' => $previousMonthly,
+            'previous_products' => $previousProducts,
+            'recorded_dates' => $recordedDates,
+            'confirmed_dates' => $confirmedDates,
         ];
     }
 
@@ -537,21 +768,19 @@ final class BusinessIntelligenceEngine
     }
 
     /**
-     * Build multi-horizon comparable growth periods without ever fabricating YoY growth.
+     * Map the centralized diagnostics horizons into the stable, backward-compatible comparison shape.
+     * A single guard governs every horizon: growth is withheld when recorded coverage is unequal by
+     * more than 20 percentage points or when either window is less than half covered.
      *
      * @param  array<string, mixed>  $metrics
-     * @param  array<string, mixed>  $raw
-     * @param  array<string, mixed>  $coverage
-     * @param  non-negative-int  $scale
+     * @param  array<string, mixed>  $diagnostics
      * @return list<array<string, mixed>>
      */
     private function buildComparisons(
         array $metrics,
-        array $raw,
-        array $coverage,
+        array $diagnostics,
         string $from,
         string $to,
-        int $scale,
         bool $isUndated = false,
     ): array {
         if ($isUndated) {
@@ -565,98 +794,64 @@ final class BusinessIntelligenceEngine
                 'growth_pct' => null,
                 'status' => 'unavailable',
                 'note' => 'Reporting dates were not included in this product summary; revenue growth over time and historical trends cannot be computed.',
+                'coverage' => null,
+                'partial' => null,
             ]];
         }
-        $comparisons = [];
-        $confirmed = ($coverage['status'] ?? '') === 'confirmed';
-        $fullStatus = $metrics['growth_status'] ?? 'unavailable';
-        $fullValue = $metrics['growth'] ?? ($metrics['provisional_growth'] ?? null);
 
-        $comparisons[] = [
-            'key' => 'full_window',
-            'label' => 'Full reporting window vs. prior equal window',
-            'current_period' => $from.' to '.$to,
-            'previous_period' => ($metrics['previous']['from'] ?? '').' to '.($metrics['previous']['to'] ?? ''),
-            'current_revenue' => $metrics['summary']['revenue'],
-            'previous_revenue' => $metrics['previous']['revenue'] ?? null,
-            'growth_pct' => $fullValue,
-            'status' => $fullStatus,
-            'note' => $metrics['growth_detail'] ?? ($fullStatus === 'unavailable' ? 'No prior comparable reporting window exists in committed data.' : ''),
+        $items = [];
+        foreach ((array) ($diagnostics['horizons']['items'] ?? []) as $item) {
+            if (is_array($item) && isset($item['key'])) {
+                $items[(string) $item['key']] = $item;
+            }
+        }
+
+        $keys = [
+            'full_window' => 'full_window',
+            '30d' => 'recent_30d',
+            '7d' => 'recent_7d',
+            '90d' => 'recent_90d',
+            'month_over_month' => 'month_over_month',
+            '6m' => 'six_month',
+            '12m' => 'twelve_month',
+            'half_window' => 'half_comparison',
         ];
 
-        $totalDays = SalesWindow::dayNumber($to) - SalesWindow::dayNumber($from) + 1;
-        $daily = $raw['daily'];
-
-        // Recent 30-day vs preceding 30-day comparison when window spans >= 60 days and daily data exists
-        if ($totalDays >= 60 && count($daily) >= 10) {
-            $toNum = SalesWindow::dayNumber($to);
-            $curStart = SalesWindow::date($toNum - 29)->toDateString();
-            $prevEnd = SalesWindow::date($toNum - 30)->toDateString();
-            $prevStart = SalesWindow::date($toNum - 59)->toDateString();
-            $curSum = $this->sumDailyRange($daily, $curStart, $to);
-            $prevSum = $this->sumDailyRange($daily, $prevStart, $prevEnd);
-
-            if ($curSum['days'] > 0 && $prevSum['days'] > 0) {
-                $growth = $this->pctChange($curSum['revenue'], $prevSum['revenue']);
-                $comparisons[] = [
-                    'key' => 'recent_30d',
-                    'label' => 'Recent 30 days vs. preceding 30 days',
-                    'current_period' => $curStart.' to '.$to,
-                    'previous_period' => $prevStart.' to '.$prevEnd,
-                    'current_revenue' => (string) $curSum['revenue']->toScale($scale),
-                    'previous_revenue' => (string) $prevSum['revenue']->toScale($scale),
-                    'growth_pct' => $growth['pct'],
-                    'status' => $growth['pct'] === null ? $growth['status'] : ($confirmed ? 'confirmed' : 'provisional'),
-                    'note' => 'Short-term momentum indicator (not an annual growth rate). Based on '.$curSum['days'].' active days vs. '.$prevSum['days'].' prior active days.',
-                ];
+        $comparisons = [];
+        foreach ($keys as $sourceKey => $legacyKey) {
+            if (! isset($items[$sourceKey])) {
+                continue;
             }
-        }
-
-        // Latest full calendar month vs preceding month (MoM)
-        $months = array_values($raw['monthly']);
-        if (count($months) >= 2) {
-            // Prefer the last two complete calendar months if the final month is partial
-            $endDate = CarbonImmutable::parse($to, 'UTC');
-            $lastIdx = count($months) - 1;
-            if ($endDate->day < $endDate->daysInMonth && count($months) >= 3) {
-                $lastIdx--;
-            }
-            if ($lastIdx >= 1) {
-                $curM = $months[$lastIdx];
-                $prevM = $months[$lastIdx - 1];
-                $growth = $this->pctChange($curM['revenue'], $prevM['revenue']);
-                $comparisons[] = [
-                    'key' => 'month_over_month',
-                    'label' => 'Latest complete month vs. preceding month (MoM)',
-                    'current_period' => $curM['month'],
-                    'previous_period' => $prevM['month'],
-                    'current_revenue' => (string) $curM['revenue']->toScale($scale),
-                    'previous_revenue' => (string) $prevM['revenue']->toScale($scale),
-                    'growth_pct' => $growth['pct'],
-                    'status' => $growth['pct'] === null ? $growth['status'] : ($confirmed ? 'confirmed' : 'provisional'),
-                    'note' => 'Month-over-month comparison between '.$curM['month'].' and '.$prevM['month'].'.',
-                ];
-            }
-        }
-
-        // First-half vs second-half of window when >= 6 months exist
-        if (count($months) >= 6) {
-            $half = intdiv(count($months), 2);
-            $firstHalf = array_slice($months, 0, $half);
-            $secondHalf = array_slice($months, -$half);
-            $h1Rev = array_reduce($firstHalf, static fn (BigDecimal $acc, array $m) => $acc->plus($m['revenue']), BigDecimal::zero());
-            $h2Rev = array_reduce($secondHalf, static fn (BigDecimal $acc, array $m) => $acc->plus($m['revenue']), BigDecimal::zero());
-            $growth = $this->pctChange($h2Rev, $h1Rev);
+            $item = $items[$sourceKey];
             $comparisons[] = [
-                'key' => 'half_comparison',
-                'label' => "Second {$half} months vs. first {$half} months",
-                'current_period' => $secondHalf[0]['month'].' to '.$secondHalf[$half - 1]['month'],
-                'previous_period' => $firstHalf[0]['month'].' to '.$firstHalf[$half - 1]['month'],
-                'current_revenue' => (string) $h2Rev->toScale($scale),
-                'previous_revenue' => (string) $h1Rev->toScale($scale),
-                'growth_pct' => $growth['pct'],
-                'status' => $growth['pct'] === null ? $growth['status'] : ($confirmed ? 'confirmed' : 'provisional'),
-                'note' => 'Within-period trajectory comparing the latter '.$half.' months against the earlier '.$half.' months.',
+                'key' => $legacyKey,
+                'label' => (string) ($item['label'] ?? $legacyKey),
+                'current_period' => (string) ($item['current_period'] ?? ''),
+                'previous_period' => (string) ($item['previous_period'] ?? ''),
+                'current_revenue' => $item['current_revenue'] ?? null,
+                'previous_revenue' => $item['previous_revenue'] ?? null,
+                'growth_pct' => $item['growth_pct'] ?? null,
+                'status' => (string) ($item['status'] ?? 'unavailable'),
+                'note' => (string) ($item['note'] ?? ''),
+                'coverage' => $item['coverage'] ?? null,
+                'partial' => $item['partial'] ?? null,
+            ];
+        }
+
+        if ($comparisons === []) {
+            $fullStatus = (string) ($metrics['growth_status'] ?? 'unavailable');
+            $comparisons[] = [
+                'key' => 'full_window',
+                'label' => 'Full reporting window vs. prior equal window',
+                'current_period' => $from.' to '.$to,
+                'previous_period' => ($metrics['previous']['from'] ?? '').' to '.($metrics['previous']['to'] ?? ''),
+                'current_revenue' => $metrics['summary']['revenue'] ?? null,
+                'previous_revenue' => $metrics['previous']['revenue'] ?? null,
+                'growth_pct' => $metrics['growth'] ?? ($metrics['provisional_growth'] ?? null),
+                'status' => $fullStatus,
+                'note' => $metrics['growth_detail'] ?? ($fullStatus === 'unavailable' ? 'No prior comparable reporting window exists in committed data.' : ''),
+                'coverage' => $metrics['growth_coverage'] ?? null,
+                'partial' => null,
             ];
         }
 
@@ -1186,6 +1381,7 @@ final class BusinessIntelligenceEngine
         array $coverage,
         ?DataImport $inputImport,
         bool $isUndated = false,
+        array $trading = [],
     ): array {
         $dimensions = [];
 
@@ -1197,11 +1393,24 @@ final class BusinessIntelligenceEngine
                 break;
             }
         }
+        $byHorizon = array_column($comparisons, null, 'key');
+        $quarter = $byHorizon['recent_90d'] ?? null;
+        $month = $byHorizon['recent_30d'] ?? null;
+        $quarterGrowth = isset($quarter['growth_pct']) ? (float) $quarter['growth_pct'] : null;
+        $monthGrowth = isset($month['growth_pct']) ? (float) $month['growth_pct'] : null;
+        $quarterDecline = $quarterGrowth !== null && $quarterGrowth < -12.0;
+        $stabilizedLower = $quarterDecline && $monthGrowth !== null && abs($monthGrowth) <= 2.0;
+        if ($quarterDecline) {
+            $activeComp = $quarter;
+        }
         $growthNum = $activeComp !== null ? (float) $activeComp['growth_pct'] : null;
         $dimensions[] = [
             'category' => 'Sales Growth & Momentum',
             'status' => match (true) {
                 $growthNum === null => 'Insufficient information',
+                $stabilizedLower => 'Recently stabilized at a lower baseline',
+                $quarterDecline && $monthGrowth !== null && $monthGrowth > 2.0 => 'Recovering after deterioration',
+                $quarterDecline && $monthGrowth !== null && $monthGrowth < -2.0 => 'Persistent decline',
                 $growthNum >= 5.0 => 'Strong',
                 $growthNum >= -2.0 => 'Stable',
                 $growthNum >= -12.0 => 'Needs attention',
@@ -1212,6 +1421,8 @@ final class BusinessIntelligenceEngine
                 : 'No comparable prior period available for growth calculation.',
             'interpretation' => match (true) {
                 $growthNum === null => 'Recorded revenue baseline is established, but period-over-period direction requires another comparable period.',
+                $stabilizedLower => sprintf('The latest 30 days changed %.2f%% after a %.2f%% quarterly decline. Use the lower observed run rate when planning.', $monthGrowth, $quarterGrowth),
+                $quarterDecline && $monthGrowth !== null && $monthGrowth > 2.0 => 'The latest month improved while quarterly revenue remains materially below its comparison period.',
                 $growthNum >= 5.0 => 'Comparable revenue expanded meaningfully in the most recent measurable window.',
                 $growthNum >= -2.0 => 'Revenue held steady relative to the preceding comparable window.',
                 default => 'Comparable revenue contracted and requires diagnostic review of volume, pricing, and operating days.',
@@ -1222,7 +1433,7 @@ final class BusinessIntelligenceEngine
             'recommended_response' => $growthNum !== null && $growthNum < -2.0
                 ? 'Separate unit volume decline from discount or mix shifts before running broad discounts.'
                 : 'Document operating changes alongside weekly revenue to distinguish organic demand from one-off promotions.',
-            'evidence_ids' => ['sales.revenue', 'sales.growth'],
+            'evidence_ids' => $quarterDecline ? ['sales.growth_90d', 'sales.growth_30d'] : ['sales.revenue', 'sales.growth'],
         ];
 
         // 2. Revenue Stability
@@ -1249,10 +1460,12 @@ final class BusinessIntelligenceEngine
 
         // 3. Gross Profitability
         $margin = $financials['gross_margin_pct'] !== null ? (float) $financials['gross_margin_pct'] : null;
+        $quarterProfit = $trading['receipts']['gross_profit_change_pct'] ?? null;
         $dimensions[] = [
             'category' => 'Gross Profitability',
             'status' => match (true) {
                 $margin === null => 'Insufficient information',
+                $quarterProfit !== null && (float) $quarterProfit < -12.0 => 'Needs attention',
                 $margin >= 30.0 => 'Strong',
                 $margin >= 18.0 => 'Stable',
                 $margin >= 10.0 => 'Needs attention',
@@ -1379,7 +1592,7 @@ final class BusinessIntelligenceEngine
      * @param  non-negative-int  $scale
      * @return array<string, mixed>
      */
-    private function buildScenarios(array $financials, string $currency, int $scale, bool $isUndated = false): array
+    private function buildScenarios(array $financials, string $currency, int $scale, bool $isUndated = false, ?array $receipts = null): array
     {
         if ($financials['net_revenue'] === null || ! BigDecimal::of((string) $financials['net_revenue'])->isPositive()) {
             return [
@@ -1395,6 +1608,20 @@ final class BusinessIntelligenceEngine
         // For undated product summaries, NEVER pretend the aggregate total is a monthly figure or extrapolate to a quarter!
         $baseRev = BigDecimal::of((string) ($isUndated ? $financials['net_revenue'] : ($financials['monthly_avg_revenue'] ?? $financials['net_revenue'])));
         $marginPct = $financials['gross_margin_pct'] !== null ? BigDecimal::of((string) $financials['gross_margin_pct']) : null;
+        $historical = [
+            'monthly_revenue' => (string) $baseRev,
+            'gross_margin_pct' => $marginPct === null ? null : (string) $marginPct,
+        ];
+        $basisLabel = $isUndated ? 'Recorded aggregate product total (undated)' : 'Selected history monthly average';
+        if (! $isUndated && $receipts !== null && (float) $receipts['revenue_change_pct'] < -12.0) {
+            $recentRevenue = BigDecimal::of($receipts['recent']['net_revenue']);
+            $baseRev = $recentRevenue->dividedBy(3, $scale, RoundingMode::HalfUp);
+            $recentGrossProfit = $receipts['recent']['gross_profit'];
+            $marginPct = $recentGrossProfit !== null && $recentRevenue->isPositive()
+                ? BigDecimal::of($recentGrossProfit)->multipliedBy(100)->dividedBy($recentRevenue, 2, RoundingMode::HalfUp)
+                : null;
+            $basisLabel = 'Recent 90-day operating baseline, divided by three for a monthly planning estimate';
+        }
         $marginFrac = $marginPct?->dividedBy(100, 6, RoundingMode::HalfUp);
 
         $defs = [
@@ -1409,7 +1636,7 @@ final class BusinessIntelligenceEngine
             $scenRev = $baseRev->multipliedBy($factor)->toScale($scale, RoundingMode::HalfUp);
             $scenQuarterRev = $isUndated ? null : $scenRev->multipliedBy(3)->toScale($scale, RoundingMode::HalfUp);
             $scenMarginPct = $marginPct !== null
-                ? BigDecimal::max(BigDecimal::zero(), $marginPct->plus(BigDecimal::of((string) $def['margin_delta_pp'])))->toScale(2, RoundingMode::HalfUp)
+                ? $marginPct->plus(BigDecimal::of((string) $def['margin_delta_pp']))->toScale(2, RoundingMode::HalfUp)
                 : null;
             $scenProfit = $scenMarginPct !== null
                 ? $scenRev->multipliedBy($scenMarginPct)->dividedBy(100, $scale, RoundingMode::HalfUp)
@@ -1433,7 +1660,8 @@ final class BusinessIntelligenceEngine
         return [
             'supported' => true,
             'is_undated' => $isUndated,
-            'basis_label' => $isUndated ? 'Recorded aggregate product total (undated)' : 'Monthly average baseline',
+            'basis_label' => $basisLabel,
+            'historical_baseline' => $isUndated ? null : $historical,
             'disclaimer' => $isUndated
                 ? 'Hypothetical deterministic percentage scenarios applied to your recorded aggregate product total — NOT a monthly or annual forecast (reporting period was not provided).'
                 : 'Hypothetical deterministic planning calculations derived from your recorded monthly baseline — not AI predictions or guaranteed outcomes.',

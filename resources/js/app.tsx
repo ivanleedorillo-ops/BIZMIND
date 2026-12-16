@@ -1,4 +1,7 @@
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
@@ -8,6 +11,29 @@ import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+
+function AppWithRecovery({ children }: { children: ReactNode }) {
+    const [navigationKey, setNavigationKey] = useState(0);
+
+    useEffect(
+        () =>
+            router.on('navigate', () =>
+                setNavigationKey((current) => current + 1),
+            ),
+        [],
+    );
+
+    return (
+        <ErrorBoundary
+            resetKey={navigationKey}
+            title="BIZMIND could not display this page"
+            description="Your saved data is unchanged. Try again, or reload the page to return to the application."
+            className="mx-auto my-8 max-w-2xl"
+        >
+            {children}
+        </ErrorBoundary>
+    );
+}
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
@@ -29,7 +55,7 @@ void createInertiaApp({
     withApp(app) {
         return (
             <TooltipProvider delayDuration={0}>
-                {app}
+                <AppWithRecovery>{app}</AppWithRecovery>
                 <Toaster />
             </TooltipProvider>
         );

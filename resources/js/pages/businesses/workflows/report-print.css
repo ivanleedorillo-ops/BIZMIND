@@ -1,6 +1,6 @@
 @page {
     size: A4 portrait;
-    margin: 14mm 12mm;
+    margin: 12mm 11mm;
 }
 
 @media print {
@@ -77,8 +77,8 @@
     }
 
     [data-strategic-report] section {
-        margin-block: 10pt;
-        padding: 10pt;
+        margin-block: 7pt;
+        padding: 7pt;
         border: 0.75pt solid #d1d5db !important;
         border-radius: 4pt !important;
         background: #ffffff !important;
@@ -94,10 +94,99 @@
     }
 
     [data-strategic-report] tr,
-    [data-strategic-report] [data-print-action],
     [data-strategic-report] [data-print-avoid] {
         break-inside: avoid-page;
         page-break-inside: avoid;
+    }
+
+    [data-strategic-report] [data-print-action] {
+        break-inside: auto;
+    }
+
+    [data-strategic-report][data-report-mode='action_plan']
+        :is(
+            #sec-13-recommendations,
+            #sec-14-roadmap,
+            #sec-16-budget,
+            #sec-17-decisions
+        ) {
+        display: none !important;
+    }
+
+    [data-strategic-report] [data-action-plan-print] {
+        display: block !important;
+    }
+
+    [data-strategic-report] :is(td, th) {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+        min-width: 0 !important;
+        padding: 3pt 4pt !important;
+    }
+
+    [data-strategic-report] [data-print-financial] th:first-child {
+        width: 24%;
+    }
+
+    [data-strategic-report] [data-print-financial] th:last-child {
+        width: 26%;
+    }
+
+    [data-strategic-report] [data-print-number] {
+        white-space: nowrap !important;
+    }
+
+    [data-strategic-report] [data-print-horizons] :is(td, th) {
+        overflow-wrap: normal;
+    }
+
+    [data-strategic-report] [data-print-roadmap-phase] {
+        padding: 5pt !important;
+    }
+
+    [data-strategic-report]
+        :is([data-print-roadmap-actions], [data-print-evidence-audit]) {
+        display: block !important;
+    }
+
+    [data-strategic-report]
+        :is([data-print-roadmap-actions], [data-print-evidence-audit])
+        > div {
+        margin-top: 4pt;
+        padding: 4pt 6pt !important;
+    }
+
+    [data-strategic-report] :is(p, li) {
+        orphans: 2;
+        widows: 2;
+    }
+
+    [data-strategic-report] .text-sm {
+        font-size: 9.5pt !important;
+        line-height: 1.35 !important;
+    }
+
+    [data-strategic-report] .text-xs {
+        font-size: 8.5pt !important;
+        line-height: 1.3 !important;
+    }
+
+    [data-strategic-report] [data-print-action] {
+        padding: 6pt !important;
+    }
+
+    [data-strategic-report] [data-print-action] > * + * {
+        margin-top: 4pt !important;
+    }
+
+    [data-strategic-report] [data-print-action] > :is(div, p):first-child,
+    [data-strategic-report] [data-print-action] > div:last-child {
+        padding-block: 3pt !important;
+    }
+
+    [data-strategic-report] [data-print-action] dl {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 5pt;
     }
 
     [data-strategic-report] thead {
@@ -110,13 +199,18 @@
         font-size: 8.5pt !important;
     }
 
+    [data-strategic-report] [data-kpi-table] {
+        table-layout: fixed;
+    }
+
     [data-strategic-report] [data-print-scroll] {
         overflow: visible !important;
     }
 
     [data-strategic-report] canvas {
         max-width: 100% !important;
-        height: auto !important;
+        max-height: 150pt !important;
+        object-fit: contain;
     }
 
     [data-strategic-report] a {

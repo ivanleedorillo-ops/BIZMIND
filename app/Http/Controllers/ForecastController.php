@@ -7,6 +7,7 @@ use App\Models\Business;
 use App\Models\Forecast;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\Analytics\SalesWindow;
+use App\Services\Forecasting\ForecastReviewCalendar;
 use App\Services\Forecasting\RevenueForecasts;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ use Inertia\Response;
 
 class ForecastController extends Controller
 {
-    public function __construct(private SalesAnalytics $analytics, private RevenueForecasts $forecasts) {}
+    public function __construct(private SalesAnalytics $analytics, private RevenueForecasts $forecasts, private ForecastReviewCalendar $calendar) {}
 
     public function index(Request $request, Business $business): Response
     {
@@ -88,6 +89,7 @@ class ForecastController extends Controller
     private function data(Business $business, Forecast $forecast, array $sources, array $suggested, bool $office, ?string $basis = null): array
     {
         $snapshot = $forecast->analyticsResult()->firstOrFail();
+        $forecast->setRelation('analyticsResult', $snapshot);
         $coverage = null;
         if ($forecast->status === ForecastStatus::InsufficientHistory && ($snapshot->source_system !== null || count($sources) === 1)) {
             $source = $snapshot->source_system;
@@ -127,6 +129,7 @@ class ForecastController extends Controller
                 'source' => $snapshot->source_system,
                 'basis' => $recorded ? 'recorded' : 'confirmed',
                 'data' => $forecast->forecast_and_evaluation,
+                'review' => $this->calendar->describe($business, $forecast),
             ],
             'availableSources' => $sources,
             'latestCutoff' => $this->forecasts->latestClosedWeek($business),

@@ -17,19 +17,37 @@ export function ReportScenarioPlanner({
     const [revDeltaPct, setRevDeltaPct] = useState(10);
     const [marginDeltaPp, setMarginDeltaPp] = useState(0);
     const [campaignSpend, setCampaignSpend] = useState('0');
+    const [baselineChoice, setBaselineChoice] = useState('recommended');
+    const [ownerRevenue, setOwnerRevenue] = useState(
+        scenarios.baseline?.monthly_revenue ?? '',
+    );
+    const [ownerMargin, setOwnerMargin] = useState(
+        scenarios.baseline?.gross_margin_pct ?? '',
+    );
 
-    const baselineMonthly = scenarios.baseline
-        ? Number(scenarios.baseline.monthly_revenue)
-        : 0;
+    const baseline =
+        baselineChoice === 'owner'
+            ? {
+                  monthly_revenue: ownerRevenue,
+                  gross_margin_pct: ownerMargin || null,
+              }
+            : baselineChoice === 'historical'
+              ? scenarios.historical_baseline
+              : scenarios.baseline;
+    const baselineMonthly = Number(baseline?.monthly_revenue);
     const baselineMarginPct =
-        scenarios.baseline?.gross_margin_pct !== null &&
-        scenarios.baseline?.gross_margin_pct !== undefined
-            ? Number(scenarios.baseline.gross_margin_pct)
+        baseline?.gross_margin_pct != null &&
+        Number.isFinite(Number(baseline.gross_margin_pct))
+            ? Number(baseline.gross_margin_pct)
             : null;
     const scale = scenarios.scale ?? 2;
 
     const simulation = useMemo(() => {
-        if (!scenarios.supported || baselineMonthly <= 0) {
+        if (
+            !scenarios.supported ||
+            !Number.isFinite(baselineMonthly) ||
+            baselineMonthly <= 0
+        ) {
             return null;
         }
         const projectedMonthlyRev = Math.max(
@@ -41,7 +59,7 @@ export function ReportScenarioPlanner({
 
         const effectiveMarginPct =
             baselineMarginPct !== null
-                ? Math.max(0, Math.min(95, baselineMarginPct + marginDeltaPp))
+                ? baselineMarginPct + marginDeltaPp
                 : null;
         const baselineProfit =
             baselineMarginPct !== null
@@ -205,6 +223,63 @@ export function ReportScenarioPlanner({
             </div>
 
             {/* Interactive deterministic What-If & Break-Even Calculator (zero AI calls) */}
+            {!isUndated && (
+                <div
+                    data-print-hidden
+                    className="space-y-2 rounded-md border p-3"
+                >
+                    <Label htmlFor="planning-baseline">What-if baseline</Label>
+                    <select
+                        id="planning-baseline"
+                        value={baselineChoice}
+                        onChange={(event) =>
+                            setBaselineChoice(event.target.value)
+                        }
+                        className="block w-full rounded border bg-background p-2 text-sm"
+                    >
+                        <option value="recommended">
+                            {scenarios.basis_label ?? 'Saved report baseline'}
+                        </option>
+                        {scenarios.historical_baseline && (
+                            <option value="historical">
+                                Selected history monthly average
+                            </option>
+                        )}
+                        <option value="owner">
+                            Owner-defined monthly baseline
+                        </option>
+                    </select>
+                    {baselineChoice === 'owner' && (
+                        <div className="grid grid-cols-2 gap-2">
+                            <Label htmlFor="owner-base-revenue">
+                                Monthly net revenue
+                                <Input
+                                    id="owner-base-revenue"
+                                    type="number"
+                                    min={0}
+                                    step="any"
+                                    value={ownerRevenue}
+                                    onChange={(event) =>
+                                        setOwnerRevenue(event.target.value)
+                                    }
+                                />
+                            </Label>
+                            <Label htmlFor="owner-base-margin">
+                                Gross margin (%)
+                                <Input
+                                    id="owner-base-margin"
+                                    type="number"
+                                    step="any"
+                                    value={ownerMargin}
+                                    onChange={(event) =>
+                                        setOwnerMargin(event.target.value)
+                                    }
+                                />
+                            </Label>
+                        </div>
+                    )}
+                </div>
+            )}
             {simulation && (
                 <div
                     data-print-hidden
@@ -225,8 +300,7 @@ export function ReportScenarioPlanner({
                                 <p className="text-xs text-muted-foreground">
                                     Deterministic math from your baseline (
                                     {money(
-                                        scenarios.baseline?.monthly_revenue ??
-                                            null,
+                                        baseline?.monthly_revenue ?? null,
                                         currency,
                                     )}
                                     {isUndated ? ' aggregate total' : '/mo'}) —

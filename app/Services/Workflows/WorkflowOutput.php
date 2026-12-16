@@ -11,6 +11,23 @@ use Illuminate\Validation\ValidationException;
 
 final class WorkflowOutput
 {
+    /** @return array<string, string> */
+    public function materialSalesOptions(array $items): array
+    {
+        $options = [];
+        if ((float) ($items['sales.growth_90d']['value'] ?? 0) < -12.0 && (float) ($items['trading.receipt_effect']['value'] ?? 0) < 0) {
+            $options['investigate_receipt_decline'] = 'trading.receipt_effect';
+        }
+        if (($items['trading.unit_cost_change']['value'] ?? null) !== null) {
+            $options['investigate_unit_cost'] = 'trading.unit_cost_change';
+        }
+        if ((float) ($items['trading.loss_making_sales']['value'] ?? 0) < 0) {
+            $options['investigate_loss_sales'] = 'trading.loss_making_sales';
+        }
+
+        return $options;
+    }
+
     public function request(AiWorkflow $workflow, AiTask $task): WorkflowRequest
     {
         $items = $workflow->evidence['items'] ?? [];
@@ -31,6 +48,8 @@ final class WorkflowOutput
         }
         if (($items['forecast.next_week']['value'] ?? null) !== null) {
             $salesOptions['track_forecast'] = 'forecast.next_week';
+        } elseif (($items['forecast.reviewable_periods']['value'] ?? null) !== null) {
+            $salesOptions['track_forecast'] = 'forecast.reviewable_periods';
         }
         if (($items['product.concentration_top3']['value'] ?? null) !== null && (float) $items['product.concentration_top3']['value'] >= 35.0) {
             $salesOptions['diversify_product_mix'] = 'product.concentration_top3';
@@ -41,6 +60,9 @@ final class WorkflowOutput
         if (($items['sales.volatility']['value'] ?? null) !== null && (float) $items['sales.volatility']['value'] >= 15.0) {
             $salesOptions['stabilize_sales_cadence'] = 'sales.volatility';
         }
+        $materialOptions = $this->materialSalesOptions($items);
+        $forecastOption = $materialOptions === [] ? [] : array_intersect_key($salesOptions, ['track_forecast' => true]);
+        $salesOptions = array_slice($materialOptions + $forecastOption + $salesOptions, 0, 7, preserve_keys: true);
 
         $marketingOptions = ($items['product.leading_revenue']['value'] ?? null) === null
             ? ['measure_order_baseline' => ($items['sales.transactions']['value'] ?? null) !== null ? 'sales.transactions' : 'sales.revenue']
@@ -52,7 +74,9 @@ final class WorkflowOutput
             $marketingOptions['launch_period_demand_campaign'] = 'sales.weekday_pattern';
         }
         if (($items['product.top_profit']['value'] ?? null) !== null && $totalProducts >= 2) {
-            $marketingOptions['test_bundle_experiment'] = 'product.top_profit';
+            $marketingOptions['test_bundle_experiment'] = ($items['trading.observed_pair']['value'] ?? null) === null
+                ? 'product.top_profit'
+                : 'trading.observed_pair';
         }
 
         $options = match ($task->role_code) {

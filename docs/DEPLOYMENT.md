@@ -9,8 +9,8 @@ Use the loopback installation for the capstone demo. The Linux configuration is 
 3. Install from the lockfiles, seed the business types and build the assets.
 
     ```powershell
-    php .tooling/composer.phar install --no-interaction
-    php .tooling/composer.phar check-platform-reqs
+    composer install --no-interaction
+    composer check-platform-reqs
     npm.cmd ci
     php artisan migrate --seed
     npm.cmd run build
@@ -31,7 +31,7 @@ Use the loopback installation for the capstone demo. The Linux configuration is 
 
 | Component          | Configuration                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web                | Linux Nginx or Apache with PHP-FPM, an approved domain and TLS. Point the document root to `public/`. Configure the proxy and PHP body limits to accommodate a 2 MiB CSV plus multipart overhead. Laravel still enforces 2 MiB and 1,000 lines after the header.                                                                                                                                        |
+| Web                | Linux Nginx or Apache with PHP-FPM, an approved domain and TLS. Point the document root to `public/`. Align proxy, PHP and application request limits with the intended [CSV upload capacity](#csv-upload-capacity), including multipart overhead.                                                                                                                                                      |
 | Application        | Set `APP_ENV=production`, `APP_DEBUG=false`, the HTTPS `APP_URL`, and `SESSION_SECURE_COOKIE=true`. Store the application key and database and mail credentials in the host’s private secret storage. Limit writes to the application’s storage and cache directories.                                                                                                                                  |
 | Database and files | Use a dedicated MariaDB account and persistent private `storage/app/sales-imports`. Preserve `storage/app/private` when in use. Keep these paths outside the document root.                                                                                                                                                                                                                             |
 | Queue              | Supervise `php artisan queue:work database --queue=workflows --sleep=1 --tries=1 --timeout=45`. Use PHP CLI with PCNTL on Linux and maintain a retry visibility window longer than the worker timeout. The app’s current `retry_after` is 90 seconds.                                                                                                                                                   |

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { ComponentProps, DragEvent, ReactNode } from 'react';
+import { ErrorBoundary } from '@/components/error-boundary';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { markWorkflowStarted } from '@/features/headquarters/workflow-stage';
@@ -571,6 +572,8 @@ export function OfficeWorkspaceDrawer({
     const ActiveIcon = activePanel.Icon;
     const printingPlan =
         workspace.panel === 'plan' && Boolean(workspace.content);
+    const panelRecord =
+        workspace.panel === 'plan' ? workspace.content?.workflow : workflow;
 
     useEffect(() => {
         if (!open) return;
@@ -657,16 +660,23 @@ export function OfficeWorkspaceDrawer({
                 </div>
                 <div className="hq-scroll min-h-0 flex-1 overflow-y-auto p-4 md:p-5 print:overflow-visible print:p-0">
                     <Suspense fallback={<WorkspaceSkeleton />}>
-                        <WorkspaceBody
-                            key={
-                                workspace.panel === 'runs'
-                                    ? (workspace.content.selectedSource ?? '')
-                                    : undefined
-                            }
-                            workspace={workspace}
-                            workflow={workflow}
-                            onWorkflowStarted={onWorkflowStarted}
-                        />
+                        <ErrorBoundary
+                            resetKey={`${workspace.panel}:${panelRecord?.id ?? 'none'}`}
+                            title="This workspace panel could not be displayed"
+                            description="The rest of Headquarters remains available. Try again, choose another panel, or reload the page."
+                        >
+                            <WorkspaceBody
+                                key={
+                                    workspace.panel === 'runs'
+                                        ? (workspace.content.selectedSource ??
+                                          '')
+                                        : undefined
+                                }
+                                workspace={workspace}
+                                workflow={workflow}
+                                onWorkflowStarted={onWorkflowStarted}
+                            />
+                        </ErrorBoundary>
                     </Suspense>
                 </div>
             </section>

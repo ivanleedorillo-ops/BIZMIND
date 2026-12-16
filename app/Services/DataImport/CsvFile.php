@@ -49,15 +49,10 @@ final readonly class CsvFile
             throw ValidationException::withMessages(['file' => 'The uploaded file could not be opened.']);
         }
         try {
-            $prefix = fread($probe, 3);
+            $encoding = $options['encoding'] ?? self::detectEncoding($probe);
         } finally {
             fclose($probe);
         }
-        $encoding = $options['encoding'] ?? match (true) {
-            str_starts_with($prefix ?: '', "\xFF\xFE") => 'UTF-16LE',
-            str_starts_with($prefix ?: '', "\xFE\xFF") => 'UTF-16BE',
-            default => 'UTF-8',
-        };
         $layout = [
             'delimiter' => $options['delimiter'] ?? ',',
             'encoding' => $encoding,
@@ -124,6 +119,42 @@ final readonly class CsvFile
         }
 
         return new self($headers, $layout, $path);
+    }
+
+    /** @param resource $stream */
+    private static function detectEncoding($stream): string
+    {
+        $prefix = fread($stream, 3) ?: '';
+        $explicit = match (true) {
+            str_starts_with($prefix, "\xFF\xFE") => 'UTF-16LE',
+            str_starts_with($prefix, "\xFE\xFF") => 'UTF-16BE',
+            $prefix === "\xEF\xBB\xBF" => 'UTF-8',
+            default => null,
+        };
+        if ($explicit !== null) {
+            return $explicit;
+        }
+
+        rewind($stream);
+        $legacy = false;
+        $unicode = false;
+        foreach (self::physicalLines($stream) as $line) {
+            if (preg_match('/[\x80-\xFF]/', $line) !== 1) {
+                continue;
+            }
+            if (mb_check_encoding($line, 'UTF-8')) {
+                $unicode = true;
+            } elseif (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x81\x8D\x8F\x90\x9D]/', $line) === 1) {
+                return 'UTF-8';
+            } else {
+                $legacy = true;
+            }
+            if ($unicode && $legacy) {
+                return 'UTF-8';
+            }
+        }
+
+        return $legacy ? 'Windows-1252' : 'UTF-8';
     }
 
     /** @return Generator<int, list<string>|null> */

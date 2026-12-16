@@ -124,7 +124,15 @@ class RevenueForecastTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('workspace.content.forecast.cutoff', '2026-06-28')
                 ->where('workspace.content.forecast.status', 'ready')
-                ->where('workspace.content.forecast.source', 'history'));
+                ->where('workspace.content.forecast.source', 'history')
+                ->where('workspace.content.forecast.review.generated_date', '2026-12-12')
+                ->where('workspace.content.forecast.review.latest_sales_date', '2026-06-30')
+                ->where('workspace.content.forecast.review.cutoff_lag_days', 2)
+                ->where('workspace.content.forecast.review.cutoff_status', 'aligned')
+                ->where('workspace.content.forecast.review.dataset_age_days', 165)
+                ->where('workspace.content.forecast.review.periods.0.status', 'elapsed_actuals_unavailable')
+                ->where('workspace.content.forecast.review.periods.0.actual', null)
+                ->where('workspace.content.forecast.review.upcoming_total', null));
 
         $this->get(route('businesses.forecasts.index', ['business' => $business, 'source' => 'history', 'through' => '2026-12-06', 'basis' => 'confirmed']))
             ->assertInertia(fn (AssertableInertia $page) => $page->where('forecast.data.reason', 'cutoff_unconfirmed'));

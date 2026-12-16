@@ -8,6 +8,7 @@ use App\Models\AiWorkflow;
 use App\Models\Business;
 use App\Models\User;
 use App\Services\Analytics\DataCoverageIntelligence;
+use App\Services\DataImport\ImportOptions;
 use App\Services\DataImport\SalesImports;
 use App\Services\Workflows\Workflows;
 use Carbon\CarbonImmutable;
@@ -292,6 +293,33 @@ class DataCoverageAndAnalyticsTest extends TestCase
                 ->where('snapshot.data.coverage.status', 'conflicting')
                 ->where('snapshot.data.coverage.conflicting_days', 1)
                 ->has('snapshot.data.coverage.warnings', 1));
+    }
+
+    public function test_explicit_independent_sources_keep_same_day_sales_and_localized_cost_columns(): void
+    {
+        [$business, $owner] = $this->makeBusiness('USD', 'UTC');
+        $service = app(SalesImports::class);
+        $detailed = "sale_id;line_id;sale_date;sku;product_name;Qty Sold;unit_price;Cost Each;Diskwento\nA-1;1;2026-11-03;SKU-A;Crème;2;50.00;30.00;5.00\n";
+        $encoded = iconv('UTF-8', 'Windows-1252', $detailed);
+        $this->assertIsString($encoded);
+        $files = [
+            ['counter-ledger', 'pos.csv', $encoded, 'detailed', ['encoding' => 'windows-1252']],
+            ['online-ledger', 'summary.csv', "Date,Revenue,Units Sold,Cost\n2026-11-03,350.00,16,140.00\n", 'daily_summary', []],
+        ];
+        foreach ($files as [$source, $file, $content, $type, $format]) {
+            $import = $service->stage($business->fresh(), $owner, UploadedFile::fake()->createWithContent($file, $content), $format, false);
+            $mapping = $import->ingestion_metadata['semantic']['mapping'];
+            $service->preview($business->fresh(), $import, new ImportOptions($source, $mapping, true, null, null, datasetType: $type));
+            $import->refresh();
+            $this->assertNotNull($import->preview_token);
+            $service->commit($business->fresh(), $import, $owner, $import->preview_token);
+        }
+        $this->get(route('businesses.analytics.index', [$business, 'from' => '2026-11-03', 'to' => '2026-11-03']))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('snapshot.data.summary.revenue', '445.00')
+                ->where('snapshot.data.summary.gross_profit', '245.00')
+                ->where('snapshot.data.coverage.conflicting_days', 0)
+                ->has('availableSources', 2));
     }
 
     public function test_monthly_summary_dataset_enables_adaptive_monthly_forecast_and_multi_agent_workflow(): void

@@ -2,6 +2,10 @@
 
 Open **Forecast** in AI Headquarters to see four projected weeks, recorded amounts, model accuracy and saved source evidence.
 
+The forecast shows when it was generated and the latest recorded sales date for the selected source. **Cutoff relative to sales** measures the cutoff's lag within that dataset. **Calendar days old** measures the dataset's age as of today in the business timezone. For example, a June cutoff can align with a June dataset while the sales themselves are several months old. A saved strategic report shows these figures as of publication when available. Reopening a saved forecast can show updated calendar status and confirmed actuals while retaining its originally projected values.
+
+The projection table and CSV export label ended, in-progress and upcoming periods. An ended period shows confirmed actuals only when the matching period has confirmed sales coverage. Historical holdout error describes observed past performance and cannot guarantee future accuracy.
+
 ## History and provenance
 
 - Weeks run Monday through Sunday in the business timezone. **Automatic** looks for the latest usable cutoff within the available history. Set **Through Sunday** to search up to an earlier date. A historical projection starts on the Monday after its chosen cutoff.

@@ -80,7 +80,8 @@ class SalesAnalyticsTest extends TestCase
         $range = [$business, 'from' => '2026-11-01', 'to' => '2026-11-03'];
         $this->get(route('businesses.analytics.index', $range))->assertInertia(fn (AssertableInertia $page) => $page
             ->where('snapshot.data.summary.revenue', '29.00')->where('snapshot.data.summary.transactions', 3)
-            ->where('snapshot.data.growth', null)->where('snapshot.data.growth_reason', 'coverage'));
+            ->where('snapshot.data.growth', null)->where('snapshot.data.growth_reason', 'comparability')
+            ->where('snapshot.data.growth_status', 'incomparable'));
 
         $this->get(route('businesses.analytics.index', [...$range, 'source' => 'counter']))->assertInertia(fn (AssertableInertia $page) => $page
             ->where('snapshot.data.summary.revenue', '25.00')->where('snapshot.data.previous.revenue', '10.00')
