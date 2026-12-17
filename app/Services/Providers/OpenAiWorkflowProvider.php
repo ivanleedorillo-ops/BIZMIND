@@ -34,6 +34,7 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
             'input' => json_encode([
                 'task_revision' => $request->revision, 'options' => (object) $request->options,
                 'evidence' => (object) $request->evidence,
+                'dataset_capabilities' => $request->capabilities,
             ], JSON_THROW_ON_ERROR),
             'text' => ['format' => [
                 'type' => 'json_schema', 'name' => 'bizmind_task', 'strict' => true,

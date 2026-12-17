@@ -137,6 +137,9 @@ final class DataCoverageIntelligence
             Gate::forUser($actor)->authorize('update', $lockedBusiness);
 
             $current = $lockedBusiness->imports()->lockForUpdate()->findOrFail($import->id);
+            if ($current->superseded_revision !== null) {
+                throw ValidationException::withMessages(['decision' => 'Confirm coverage on the corrected import instead.']);
+            }
             if ($current->status !== ImportStatus::Committed) {
                 throw ValidationException::withMessages(['coverage' => 'Commit the import before confirming its reporting coverage.']);
             }
@@ -144,14 +147,25 @@ final class DataCoverageIntelligence
             [$observedStart, $observedEnd, $observedCount] = $this->observedBounds($lockedBusiness, $current);
 
             if ($decision === 'complete') {
+                $latestConfirmableDay = $this->coverageEndBeforePartial($current);
+                $requiredEnd = $observedEnd;
+                if ($latestConfirmableDay !== null) {
+                    [, $requiredEnd] = $this->observedBounds($lockedBusiness, $current, $latestConfirmableDay);
+                    if ($requiredEnd === null) {
+                        throw ValidationException::withMessages(['decision' => 'This export contains only incomplete periods. Choose partial or unsure.']);
+                    }
+                    if ($coverageEnd !== null && $coverageEnd > $latestConfirmableDay) {
+                        throw ValidationException::withMessages(['coverage_end' => 'Complete coverage can only be confirmed through '.$latestConfirmableDay.'.']);
+                    }
+                }
                 $start = $coverageStart ?? $current->recorded_start ?? $observedStart;
-                $end = $coverageEnd ?? $current->recorded_end ?? $observedEnd;
+                $end = $coverageEnd ?? ($latestConfirmableDay !== null ? $requiredEnd : ($current->recorded_end ?? $observedEnd));
                 if ($start === null || $end === null || $start > $end) {
                     throw ValidationException::withMessages(['coverage_start' => 'Provide a valid reporting start and end date to confirm completeness.']);
                 }
-                if ($observedStart !== null && $observedEnd !== null && ($start > $observedStart || $end < $observedEnd)) {
+                if ($observedStart !== null && $requiredEnd !== null && ($start > $observedStart || $end < $requiredEnd)) {
                     throw ValidationException::withMessages([
-                        'coverage_start' => 'Confirmed coverage must include all recorded dates in this file ('.$observedStart.' to '.$observedEnd.').',
+                        'coverage_start' => 'Confirmed coverage must include the recorded range through '.$requiredEnd.' (starting '.$observedStart.').',
                     ]);
                 }
 
@@ -346,6 +360,7 @@ final class DataCoverageIntelligence
                     'reporting_frequency' => $import->reporting_frequency,
                     'recorded_start' => $recStart,
                     'recorded_end' => $recEnd,
+                    'coverage_end_before_partial' => $this->coverageEndBeforePartial($import),
                     'recorded_periods' => $import->recorded_periods,
                     'confirm_url' => route('businesses.imports.coverage', [$business, $import]),
                 ];
@@ -399,12 +414,32 @@ final class DataCoverageIntelligence
         ];
     }
 
+    public function coverageEndBeforePartial(DataImport $import): ?string
+    {
+        if (! SummaryDatasetImporter::isSummaryType((string) $import->dataset_type)) {
+            return null;
+        }
+
+        $meta = $import->ingestion_metadata ?? [];
+        $firstPartial = array_key_exists('first_partial_period', $meta)
+            ? $meta['first_partial_period']
+            : $import->salesSummaries()->where('reporting_period_status', 'partial')->min('period_start');
+
+        return $firstPartial === null ? null : self::dayBefore($firstPartial);
+    }
+
+    public static function dayBefore(string $date): string
+    {
+        return CarbonImmutable::parse($date, 'UTC')->subDay()->toDateString();
+    }
+
     /** @return array{0: string|null, 1: string|null, 2: int} */
-    private function observedBounds(Business $business, DataImport $import): array
+    private function observedBounds(Business $business, DataImport $import, ?string $through = null): array
     {
         if (SummaryDatasetImporter::isSummaryType((string) $import->dataset_type)) {
             $row = $business->salesSummaries()
                 ->where('data_import_id', $import->id)
+                ->when($through !== null, fn ($query) => $query->where('period_end', '<=', $through))
                 ->selectRaw('MIN(period_start) AS min_date, MAX(period_end) AS max_date, COUNT(DISTINCT period_start) AS period_count')
                 ->first();
 

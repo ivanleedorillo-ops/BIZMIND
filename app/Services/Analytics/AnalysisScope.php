@@ -73,6 +73,7 @@ final class AnalysisScope
         }
         $earliest = $range['min'] ?? $latest;
         $monthly = $this->analytics->isMonthlySummaryOnly($business, $source);
+        $minimum = $this->analytics->minimumSummaryGroup($business, $source);
         $anchor = CarbonImmutable::parse($latest, 'UTC');
 
         if ($preset === 'custom') {
@@ -81,6 +82,14 @@ final class AnalysisScope
 
         $warnings = [];
         $basis = $preset === 'auto' ? 'automatic' : 'preset';
+        if (! $monthly && in_array($minimum, ['quarter', 'year'], true)) {
+            return $this->scope(
+                $preset, 'Available reporting periods', $earliest, $latest,
+                SalesWindow::dayNumber($latest) - SalesWindow::dayNumber($earliest) + 1,
+                $minimum, $basis, $range,
+                ['The source reports '.$minimum.' totals. Shorter presets cannot resolve sales inside a reported period.'],
+            );
+        }
 
         if ($monthly) {
             $months = match ($preset) {
@@ -251,6 +260,10 @@ final class AnalysisScope
 
     public function window(Business $business, string $from, string $to, string $group, ?string $source, ?string $preset): SalesWindow
     {
+        $minimum = $this->analytics->minimumSummaryGroup($business, $source);
+        if ($minimum !== null && array_search($group, SalesWindow::GROUPS, true) < array_search($minimum, SalesWindow::GROUPS, true)) {
+            $group = $minimum;
+        }
         $comparison = $this->analytics->isMonthlySummaryOnly($business, $source)
             ? match ($preset) {
                 '7d', '30d' => 'monthly_1',

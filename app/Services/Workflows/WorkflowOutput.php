@@ -15,6 +15,9 @@ final class WorkflowOutput
     public function materialSalesOptions(array $items): array
     {
         $options = [];
+        if (($items['summary.contribution_loss']['value'] ?? null) !== null) {
+            $options['investigate_contribution_loss'] = 'summary.contribution_loss';
+        }
         if ((float) ($items['sales.growth_90d']['value'] ?? 0) < -12.0 && (float) ($items['trading.receipt_effect']['value'] ?? 0) < 0) {
             $options['investigate_receipt_decline'] = 'trading.receipt_effect';
         }
@@ -73,7 +76,7 @@ final class WorkflowOutput
         if (($items['sales.weekday_pattern']['value'] ?? null) !== null) {
             $marketingOptions['launch_period_demand_campaign'] = 'sales.weekday_pattern';
         }
-        if (($items['product.top_profit']['value'] ?? null) !== null && $totalProducts >= 2) {
+        if (($items['product.top_profit']['value'] ?? null) !== null && $totalProducts >= 2 && empty($quality['invoice_export_without_line_ids'])) {
             $marketingOptions['test_bundle_experiment'] = ($items['trading.observed_pair']['value'] ?? null) === null
                 ? 'product.top_profit'
                 : 'trading.observed_pair';
@@ -93,7 +96,12 @@ final class WorkflowOutput
             'value' => $item['value'], 'unit' => $item['unit'], 'period' => $item['period'],
         ], $visibleEvidence);
 
-        return new WorkflowRequest($workflow->workflow_version, $workflow->model, $task->role_code, $task->revision_number, $evidence, $options);
+        $capabilities = array_column($intel['capabilities'] ?? [], 'status', 'key');
+
+        return new WorkflowRequest($workflow->workflow_version, $workflow->model, $task->role_code, $task->revision_number, $evidence, $options, [
+            'reporting_frequency' => $quality['reporting_frequency'] ?? null,
+            'measures' => $capabilities,
+        ]);
     }
 
     /** @return array<string, string> Mapping of finding ID to evidence ID. */

@@ -21,10 +21,17 @@ final readonly class ImportOptions
     public const EXTENDED_FIELDS = [
         ...self::FIELDS,
         'revenue' => 'Line / Total Revenue',
+        'gross_revenue' => 'Gross revenue before deductions',
+        'returns_refunds' => 'Returns and refunds',
+        'sales_channel' => 'Sales channel',
+        'reported_orders' => 'Reported order count',
         'total_cost' => 'Total Cost / COGS',
         'gross_profit' => 'Gross Profit',
         'discount_percent' => 'Discount %',
         'period' => 'Period / Month',
+        'document_status' => 'Document type / order status',
+        'original_document' => 'Original invoice reference (if supplied)',
+        ...SummaryFinancialFields::LABELS,
     ];
 
     public const DATE_FORMATS = ['Y-m-d', 'm/d/Y', 'd/m/Y', 'd.m.Y', 'Y/m/d', 'auto'];

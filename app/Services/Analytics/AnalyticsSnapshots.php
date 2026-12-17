@@ -31,8 +31,11 @@ final class AnalyticsSnapshots
             return new SalesWindow($from, $to, $resolvedGroup, $source);
         }
 
-        $resolvedGroup = $group ?? 'day';
-        $from = max(SalesWindow::FIRST_DATE, SalesWindow::date(SalesWindow::dayNumber($to) - 29)->toDateString());
+        $minimum = $this->analytics->minimumSummaryGroup($business, $source);
+        $resolvedGroup = $group ?? $minimum ?? 'day';
+        $from = $minimum !== null ? ($this->analytics->availableDateRange($business, $source)['min'] ?? $to)
+            : SalesWindow::date(SalesWindow::dayNumber($to) - 29)->toDateString();
+        $from = max($from, SalesWindow::date(SalesWindow::dayNumber($to) - 3659)->toDateString(), SalesWindow::FIRST_DATE);
 
         return new SalesWindow($from, $to, $resolvedGroup, $source);
     }

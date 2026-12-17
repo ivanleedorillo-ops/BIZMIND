@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 type ImportRow = {
     id: number;
     name: string;
+    simulated?: boolean;
     status: string;
     dataset_type?: string;
     dataset_label?: string;
@@ -34,6 +35,7 @@ type ImportRow = {
     created: string;
     source: string | null;
     revision: number | null;
+    superseded_revision?: number | null;
     new_sales: number | null;
     url: string;
 };
@@ -74,6 +76,7 @@ export default function Imports({
         has_header: true,
         smart_mode: true,
         auto_analyze: canRunAnalysis,
+        simulated: false,
     });
     const picker = useRef<HTMLInputElement>(null);
     const [loadingSample, setLoadingSample] = useState(false);
@@ -84,6 +87,7 @@ export default function Imports({
     function applyFile(file: File | null) {
         upload.clearErrors('file');
         setSampleSelected(false);
+        if (sampleSelected) upload.setData('simulated', false);
         const message = file ? salesFileError(file, maxKilobytes) : undefined;
         if (message) {
             if (picker.current) picker.current.value = '';
@@ -132,6 +136,7 @@ export default function Imports({
                 has_header: true,
                 smart_mode: upload.data.smart_mode,
                 auto_analyze: upload.data.auto_analyze,
+                simulated: true,
             });
             setSampleSelected(true);
         } catch {
@@ -217,6 +222,28 @@ export default function Imports({
                     </div>
 
                     <div className="grid gap-2.5 rounded-md border bg-muted/25 p-3 text-sm sm:grid-cols-2">
+                        <label className="flex items-start gap-2.5">
+                            <input
+                                type="checkbox"
+                                className="mt-0.5 accent-primary"
+                                checked={upload.data.simulated}
+                                onChange={(event) =>
+                                    upload.setData(
+                                        'simulated',
+                                        event.target.checked,
+                                    )
+                                }
+                            />
+                            <span>
+                                <span className="block font-medium text-foreground">
+                                    Simulated or sample data
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                    Label this export as training or test data
+                                    in reports and forecasts.
+                                </span>
+                            </span>
+                        </label>
                         <label className="flex items-start gap-2.5">
                             <input
                                 type="checkbox"
@@ -517,6 +544,8 @@ export default function Imports({
                                             {item.source && ` · ${item.source}`}
                                             {item.dataset_label &&
                                                 ` · ${item.dataset_label}`}
+                                            {item.simulated &&
+                                                ' · Simulated data'}
                                         </span>
                                     </div>
                                     <div className="flex items-center gap-2.5 text-xs">
@@ -533,7 +562,11 @@ export default function Imports({
                                             </span>
                                         )}
                                         <StatusBadge
-                                            label={item.status}
+                                            label={
+                                                item.superseded_revision != null
+                                                    ? 'Replaced by correction'
+                                                    : item.status
+                                            }
                                             status={item.status}
                                             dot
                                         />

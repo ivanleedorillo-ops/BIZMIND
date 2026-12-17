@@ -8,11 +8,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Sale extends Model
 {
+    public const SALE = 'sale';
+
+    public const CREDIT_NOTE = 'credit_note';
+
     protected $table = 'transactions';
 
     public $timestamps = false;
 
-    protected $fillable = ['data_import_id', 'source_system', 'external_id', 'source_fingerprint', 'business_date'];
+    protected $fillable = [
+        'data_import_id', 'source_system', 'external_id', 'source_fingerprint', 'business_date',
+        'document_kind', 'document_status', 'original_document', 'fiscal_period', 'sales_channel', 'region',
+    ];
 
     /** @return HasMany<SaleLine, $this> */
     public function lines(): HasMany

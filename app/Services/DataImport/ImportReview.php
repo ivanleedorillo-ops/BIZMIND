@@ -4,6 +4,7 @@ namespace App\Services\DataImport;
 
 use App\Models\Business;
 use App\Models\Sale;
+use App\Services\Analytics\TransactionAmounts;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use DateTimeImmutable;
@@ -89,12 +90,8 @@ final class ImportReview
             }
             $rowCount++;
             try {
-                $line = $this->normalize($cells, $options, $business->currency_code, $resolver);
+                $line = $this->normalize($cells, $csv->headers, $options, $business->currency_code, $resolver);
                 $lines[$row] = $line;
-                $lineNet = BigDecimal::of($line['quantity'])
-                    ->multipliedBy(BigDecimal::of($line['unit_price']))
-                    ->minus(BigDecimal::of($line['line_discount']));
-                $totalNetRevenue = $totalNetRevenue->plus($lineNet);
                 $minDate = $minDate === null || $line['sale_date'] < $minDate ? $line['sale_date'] : $minDate;
                 $maxDate = $maxDate === null || $line['sale_date'] > $maxDate ? $line['sale_date'] : $maxDate;
             } catch (InvalidArgumentException $error) {
@@ -123,6 +120,10 @@ final class ImportReview
         }
 
         $newSales = $newLines = $duplicateSales = $duplicateLines = $repeatedRows = 0;
+        $documents = ['completed_sales' => 0, 'credit_notes' => 0, 'completed_net_revenue' => BigDecimal::zero(), 'signed_credit_net' => BigDecimal::zero()];
+        $money = array_fill_keys(['gross', 'discount', 'cost', 'shipping', 'units'], BigDecimal::zero());
+        $unknownCost = $unknownShipping = false;
+        $scale = in_array($business->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
         $sample = [];
         foreach ($buffer->batches('sale_id') as $batch) {
             [$groups, $repeated] = $this->groupSales($batch['lines'], $addError);
@@ -134,7 +135,26 @@ final class ImportReview
 
             $pending = [];
             foreach ($groups as $group) {
-                $fingerprint = hash('sha256', json_encode([$group['date'], $group['canonical']], JSON_THROW_ON_ERROR));
+                $fingerprintData = [$group['date'], $group['canonical']];
+                if (array_filter($group['document'], static fn ($value) => $value !== null && $value !== Sale::SALE) !== []) {
+                    $fingerprintData[] = $group['document'];
+                }
+                $fingerprint = hash('sha256', json_encode($fingerprintData, JSON_THROW_ON_ERROR));
+                $isCredit = $group['document']['document_kind'] === Sale::CREDIT_NOTE;
+                $documents[$isCredit ? 'credit_notes' : 'completed_sales']++;
+                foreach ($group['lines'] as $line) {
+                    $amounts = TransactionAmounts::calculate((object) $line, $scale);
+                    $totalNetRevenue = $totalNetRevenue->plus($amounts['net']);
+                    $netKey = $isCredit ? 'signed_credit_net' : 'completed_net_revenue';
+                    $documents[$netKey] = $documents[$netKey]->plus($amounts['net']);
+                    $money['gross'] = $money['gross']->plus($amounts['gross']);
+                    $money['discount'] = $money['discount']->plus($amounts['discount']);
+                    $money['units'] = $money['units']->plus($line['quantity']);
+                    $unknownCost = $unknownCost || $amounts['cost'] === null;
+                    $unknownShipping = $unknownShipping || $line['shipping'] === null;
+                    $money['cost'] = $money['cost']->plus($amounts['cost'] ?? '0');
+                    $money['shipping'] = $money['shipping']->plus($line['shipping'] ?? '0');
+                }
                 $stored = $existing[$group['external_id']] ?? null;
                 if ($stored !== null) {
                     if (hash_equals($stored, $fingerprint)) {
@@ -151,6 +171,7 @@ final class ImportReview
                 $newLines += count($group['lines']);
                 $pending[] = [
                     'external_id' => $group['external_id'], 'date' => $group['date'],
+                    'document' => $group['document'],
                     'fingerprint' => $fingerprint, 'lines' => $group['lines'],
                 ];
                 foreach ($group['lines'] as $row => $line) {
@@ -161,6 +182,7 @@ final class ImportReview
                         'row' => $row, 'sale_id' => $line['sale_id'], 'sku' => $line['sku'],
                         'quantity' => $line['quantity'], 'unit_price' => $line['unit_price'],
                         'line_discount' => $line['line_discount'], 'unit_cost' => $line['unit_cost'],
+                        'document_kind' => $line['document_kind'],
                     ];
                     if (count($sample) > 12) {
                         unset($sample[max(array_keys($sample))]);
@@ -184,6 +206,16 @@ final class ImportReview
                 'generated_sale_ids' => 0, 'generated_line_ids' => 0, 'generated_skus' => 0, 'matched_existing_skus' => 0,
             ],
             'total_net_revenue' => $totalNetRevenue->toScale(2, RoundingMode::HalfUp)->__toString(),
+            'completed_sales' => $documents['completed_sales'],
+            'credit_notes' => $documents['credit_notes'],
+            'completed_net_revenue' => (string) $documents['completed_net_revenue']->toScale(2),
+            'signed_credit_net' => (string) $documents['signed_credit_net']->toScale(2),
+            'total_gross_revenue' => (string) $money['gross']->toScale(2),
+            'total_discounts' => (string) $money['discount']->toScale(2),
+            'total_units' => (string) $money['units']->toScale(3),
+            'total_cost' => $unknownCost || $documents['completed_sales'] + $documents['credit_notes'] === 0 ? null : (string) $money['cost']->toScale(2),
+            'total_gross_profit' => $unknownCost || $documents['completed_sales'] + $documents['credit_notes'] === 0 ? null : (string) $totalNetRevenue->minus($money['cost'])->toScale(2),
+            'total_shipping' => $unknownShipping || $documents['completed_sales'] + $documents['credit_notes'] === 0 ? null : (string) $money['shipping']->toScale(2, RoundingMode::HalfUp),
             'date_min' => $minDate,
             'date_max' => $maxDate,
             'error_count' => $errorCount, 'errors' => $errors, 'sample' => array_values($sample),
@@ -193,7 +225,7 @@ final class ImportReview
     /** @param list<string> $cells
      * @return Line
      */
-    private function normalize(array $cells, ImportOptions $options, string $currency, ?IdentifierResolver $resolver): array
+    private function normalize(array $cells, array $headers, ImportOptions $options, string $currency, ?IdentifierResolver $resolver): array
     {
         $get = function (string $field) use ($cells, $options): string {
             $column = $options->columns[$field] ?? null;
@@ -239,53 +271,103 @@ final class ImportReview
             }
         }
 
-        // Numeric normalization (supports currency prefixes/suffixes, derived unit_price, & % discounts when enabled)
-        $stripCurrency = $options->smartNormalize;
-        $quantity = ValueNormalizer::parseDecimal($get('quantity'), 'Quantity', 6, 3, $options->decimalMark, false);
-        if (BigDecimal::of($quantity)->isZero()) {
+        $status = trim($get('document_status'));
+        $statusKey = preg_replace('/[^a-z]/', '', strtolower($status));
+        $kind = match ($statusKey) {
+            '', 'completed', 'complete', 'paid', 'fulfilled', 'shipped', 'delivered', 'invoice', 'sale' => Sale::SALE,
+            'return', 'returned', 'refund', 'refunded', 'credit', 'creditnote', 'creditmemo', 'reversal', 'reversed' => Sale::CREDIT_NOTE,
+            default => throw new InvalidArgumentException('Unrecognized document status. Map an invoice or credit-note status with a clear financial meaning.'),
+        };
+        $credit = $kind === Sale::CREDIT_NOTE;
+        $quantity = ValueNormalizer::parseLedgerDecimal($get('quantity'), 'Quantity', 6, 3, $options->decimalMark);
+        $qty = BigDecimal::of($quantity);
+        if (! $credit && $qty->isZero()) {
             throw new InvalidArgumentException('Quantity must be greater than zero.');
         }
-
-        $rawPrice = $get('unit_price');
-        $rawRevenue = $get('revenue');
+        if ($credit ? ! $qty->isNegative() : ! $qty->isPositive()) {
+            throw new InvalidArgumentException($credit
+                ? 'A credit note must report a negative quantity.'
+                : 'A sale must report a positive quantity. For returns, map the document status and use a signed credit note.');
+        }
+        if ($credit && preg_match(ImportOptions::IDENTIFIER, $get('sale_id')) !== 1) {
+            throw new InvalidArgumentException('A credit note requires its own supplied document ID.');
+        }
+        $money = function (string $raw, string $label, int $digits = 11) use ($options, $currency): ?string {
+            return trim($raw) === '' ? null : ValueNormalizer::parseLedgerDecimal(
+                $raw, $label, $digits, 4, $options->decimalMark, $options->smartNormalize ? $currency : null,
+            );
+        };
+        $scale = in_array($currency, ['JPY', 'VND'], true) ? 0 : 2;
+        $grossReported = $money($get('gross_revenue'), 'Gross sales');
+        $revenueHeader = $headers[$options->columns['revenue'] ?? -1] ?? '';
+        $netHeader = preg_replace('/[^a-z]/', '', strtolower(ValueNormalizer::financialHeaderName($revenueHeader)));
+        $hasNet = $grossReported !== null || in_array($netHeader, ['netsales', 'netrevenue', 'netamount', 'netsalesamount'], true) || $credit;
+        $netReported = $hasNet ? $money($get('revenue'), 'Net sales') : null;
         $rawDiscount = $get('line_discount');
         $rawDiscountPct = $get('discount_percent');
-
-        if ($rawPrice !== '') {
-            $price = ValueNormalizer::parseDecimal($rawPrice, 'Unit price', 5, 4, $options->decimalMark, $stripCurrency);
-        } elseif ($options->smartNormalize && $rawRevenue !== '') {
-            $grossAmount = ValueNormalizer::parseDecimal($rawRevenue, 'Line revenue', 11, 4, $options->decimalMark, true);
-            $price = ValueNormalizer::deriveUnitPrice($grossAmount, $quantity);
-            // Validate derived price fits within schema precision
-            ValueNormalizer::parseDecimal($price, 'Unit price', 5, 4, '.', false);
-        } else {
-            throw new InvalidArgumentException('Unit price is missing on this row.');
+        if (! BigDecimal::of($money($get('returns_refunds'), 'Returns and refunds') ?? '0')->isZero()) {
+            throw new InvalidArgumentException('Use separate signed credit notes for transaction refunds. A separate refund amount on a receipt cannot be added to this ledger.');
         }
-
+        if (str_ends_with(trim($rawDiscount), '%') && $options->smartNormalize) {
+            $rawDiscountPct = $rawDiscount;
+            $rawDiscount = '';
+        }
+        $discount = $money($rawDiscount, 'Line discount');
+        $price = $money($get('unit_price'), 'Unit price', 5);
+        if ($price === null && $options->smartNormalize) {
+            $priceGross = $grossReported ?? (! $hasNet ? $money($get('revenue'), 'Line revenue') : null);
+            if ($priceGross === null && $netReported !== null && $rawDiscountPct === '') {
+                $priceGross = (string) BigDecimal::of($netReported)->plus($discount ?? '0');
+            }
+            if ($priceGross !== null) {
+                $price = (string) BigDecimal::of($priceGross)->dividedBy($qty, 4, RoundingMode::HalfUp);
+                $price = ValueNormalizer::parseDecimal($price, 'Unit price', 5, 4);
+            }
+        }
+        if ($price === null || BigDecimal::of($price)->isNegative()) {
+            throw new InvalidArgumentException('Provide a non-negative unit price or enough signed amounts to derive it.');
+        }
         if ($rawDiscountPct !== '' && ($options->discountMode === 'percent' || $options->smartNormalize)) {
             $percent = ValueNormalizer::parsePercent($rawDiscountPct, $options->decimalMark);
-            $discount = ValueNormalizer::derivePercentDiscount($quantity, $price, $percent);
-        } elseif ($rawDiscount !== '' && str_ends_with(trim($rawDiscount), '%') && $options->smartNormalize) {
-            $percent = ValueNormalizer::parsePercent($rawDiscount, $options->decimalMark);
-            $discount = ValueNormalizer::derivePercentDiscount($quantity, $price, $percent);
-        } else {
-            $discount = ValueNormalizer::parseDecimal($rawDiscount === '' ? '0' : $rawDiscount, 'Line discount', 11, 4, $options->decimalMark, $stripCurrency);
+            $derived = ValueNormalizer::derivePercentDiscount($quantity, $price, $percent);
+            if ($discount !== null && ! BigDecimal::of($discount)->toScale($scale, RoundingMode::HalfUp)->isEqualTo(BigDecimal::of($derived)->toScale($scale, RoundingMode::HalfUp))) {
+                throw new InvalidArgumentException('Discount amount and percentage do not reconcile.');
+            }
+            $discount ??= $derived;
         }
+        $discount ??= '0.0000';
+        $unitCost = $money($get('unit_cost'), 'Unit cost', 5);
+        $cogs = $money($get('total_cost'), 'Total COGS');
+        $profit = $money($get('gross_profit'), 'Gross profit');
+        $shipping = $money($get('shipping'), 'Shipping and fulfillment');
 
-        if ($get('unit_cost') !== '') {
-            $cost = ValueNormalizer::parseDecimal($get('unit_cost'), 'Unit cost', 5, 4, $options->decimalMark, $stripCurrency);
-        } elseif ($get('total_cost') !== '' && $options->smartNormalize) {
-            // Aggregate line COGS divided by quantity gives exact unit cost (never multiply aggregate COGS by qty!)
-            $lineTotalCost = ValueNormalizer::parseDecimal($get('total_cost'), 'Total cost / COGS', 11, 4, $options->decimalMark, true);
-            $cost = BigDecimal::of($lineTotalCost)->dividedBy(BigDecimal::of($quantity), 4, RoundingMode::HalfUp)->__toString();
-            ValueNormalizer::parseDecimal($cost, 'Unit cost', 5, 4, '.', false);
-        } else {
-            $cost = null;
+        $grossCalculated = $qty->multipliedBy($price);
+        $gross = $grossReported === null ? $grossCalculated : BigDecimal::of($grossReported);
+        $deduction = BigDecimal::of($discount);
+        $net = $gross->minus($deduction);
+        if (($credit && ($gross->isPositive() || $deduction->isPositive() || $net->isPositive() || BigDecimal::of($cogs ?? '0')->isPositive()))
+            || (! $credit && ($gross->isNegative() || $deduction->isNegative() || $net->isNegative() || BigDecimal::of($cogs ?? '0')->isNegative()))) {
+            throw new InvalidArgumentException('Gross sales, discounts, net sales and COGS must follow the sign of the mapped sale or credit note.');
         }
-
-        $grossDecimal = BigDecimal::of($quantity)->multipliedBy(BigDecimal::of($price));
-        if (BigDecimal::of($discount)->isGreaterThan($grossDecimal)) {
-            throw new InvalidArgumentException('Line discount cannot exceed quantity × unit price.');
+        if ($grossReported !== null && ! $grossCalculated->toScale($scale, RoundingMode::HalfUp)->isEqualTo($gross->toScale($scale, RoundingMode::HalfUp))) {
+            throw new InvalidArgumentException('Gross sales do not reconcile to quantity × unit price at the currency precision.');
+        }
+        if ($netReported !== null && ! $net->toScale($scale, RoundingMode::HalfUp)->isEqualTo(BigDecimal::of($netReported)->toScale($scale, RoundingMode::HalfUp))) {
+            throw new InvalidArgumentException('Net sales do not reconcile to gross sales less the signed discount.');
+        }
+        if (BigDecimal::of($unitCost ?? '0')->isNegative() || BigDecimal::of($shipping ?? '0')->isNegative()) {
+            throw new InvalidArgumentException('Unit cost and shipping expenses must be non-negative. COGS reverses through the signed quantity or reported total.');
+        }
+        $calculatedCost = $unitCost === null ? null : $qty->multipliedBy($unitCost)->toScale($scale, RoundingMode::HalfUp);
+        if ($cogs !== null && $calculatedCost !== null && ! $calculatedCost->isEqualTo(BigDecimal::of($cogs)->toScale($scale, RoundingMode::HalfUp))) {
+            throw new InvalidArgumentException('Total COGS does not reconcile to the signed quantity × unit cost.');
+        }
+        $cost = $cogs === null ? $calculatedCost : BigDecimal::of($cogs)->toScale($scale, RoundingMode::HalfUp);
+        if ($profit !== null && ($cost === null || ! $net->toScale($scale, RoundingMode::HalfUp)->minus($cost)->isEqualTo(BigDecimal::of($profit)->toScale($scale, RoundingMode::HalfUp)))) {
+            throw new InvalidArgumentException('Gross profit requires COGS and must reconcile to net sales less COGS.');
+        }
+        if ($unitCost === null && $cogs !== null) {
+            $unitCost = (string) BigDecimal::of($cogs)->dividedBy($qty, 4, RoundingMode::HalfUp);
         }
 
         // Resolve SKU (existing, supplied, or deterministic internal SKU)
@@ -314,16 +396,29 @@ final class ImportReview
             $lineId = '1';
         } elseif ($suppliedLineId !== '' && preg_match(ImportOptions::IDENTIFIER, $suppliedLineId) === 1) {
             $lineId = strtoupper($suppliedLineId);
+        } elseif ($options->autoGenerateIds && $status !== '' && $suppliedSaleId !== '') {
+            $lineId = 'L-'.substr(hash('sha256', json_encode([$sku, $quantity, $price, $discount, $unitCost, $grossReported, $cogs, $shipping], JSON_THROW_ON_ERROR)), 0, 48);
         } elseif ($options->autoGenerateIds && $resolver !== null) {
             $lineId = $resolver->syntheticLineId($saleId);
         } else {
             throw new InvalidArgumentException(ImportOptions::FIELDS['line_id'].' must contain 1 to 64 letters, digits or supported punctuation.');
         }
 
+        $document = ['document_kind' => $kind];
+        foreach (['document_status' => 64, 'original_document' => 64, 'period' => 64, 'sales_channel' => 120, 'region' => 120] as $field => $max) {
+            $value = trim($get($field));
+            if (mb_strlen($value) > $max || preg_match('/[\x00-\x1f\x7f]/u', $value) === 1) {
+                throw new InvalidArgumentException('Document metadata must fit the mapped field and cannot contain control characters.');
+            }
+            $document[$field === 'period' ? 'fiscal_period' : $field] = $value === '' ? null : $value;
+        }
+
         return [
             'sale_id' => $saleId, 'line_id' => $lineId,
             'sale_date' => $date, 'sku' => $sku, 'quantity' => $quantity,
-            'unit_price' => $price, 'line_discount' => $discount, 'unit_cost' => $cost,
+            'unit_price' => $price, 'line_discount' => $discount, 'unit_cost' => $unitCost,
+            'reported_gross' => $grossReported, 'reported_cogs' => $cogs, 'shipping' => $shipping,
+            ...$document,
             'product_name' => $name, 'category' => $category,
         ];
     }
@@ -388,8 +483,9 @@ final class ImportReview
         foreach ($lines as $row => $line) {
             $id = $line['sale_id'];
             $lineId = $line['line_id'];
+            $document = array_intersect_key($line, array_flip(['document_kind', 'document_status', 'original_document', 'fiscal_period', 'sales_channel', 'region']));
             $group = $groups[$id] ?? [
-                'external_id' => $id, 'date' => $line['sale_date'], 'first_row' => $row, 'lines' => [], 'canonical' => [],
+                'external_id' => $id, 'date' => $line['sale_date'], 'first_row' => $row, 'lines' => [], 'canonical' => [], 'document' => $document,
             ];
 
             if ($group['date'] !== $line['sale_date']) {
@@ -397,8 +493,16 @@ final class ImportReview
 
                 continue;
             }
+            if ($group['document'] !== $document) {
+                $addError($row, 'All lines sharing a document ID must have consistent status, fiscal period, channel, region and original invoice reference.');
+
+                continue;
+            }
 
             $canonical = [$line['sku'], $line['quantity'], $line['unit_price'], $line['line_discount'], $line['unit_cost']];
+            if ($line['reported_gross'] !== null || $line['reported_cogs'] !== null || $line['shipping'] !== null) {
+                array_push($canonical, $line['reported_gross'], $line['reported_cogs'], $line['shipping']);
+            }
             if (isset($group['canonical'][$lineId])) {
                 if ($group['canonical'][$lineId] === $canonical) {
                     $repeated++;

@@ -242,7 +242,8 @@ final class CsvFileInspector
         }
 
         // Currency + numeric check
-        $stripped = ValueNormalizer::stripCurrency($trimmed);
+        $negative = str_starts_with($trimmed, '-');
+        $stripped = ValueNormalizer::stripCurrency($negative ? ltrim(substr($trimmed, 1)) : $trimmed);
         if ($stripped['currency'] !== null) {
             $col['currency_hits'][$stripped['currency']] = true;
             $allCurrencies[$stripped['currency']] = true;
@@ -253,16 +254,16 @@ final class CsvFileInspector
             }
         }
 
-        $num = $stripped['value'];
-        if (preg_match('/\A\d+(?:,\d{3})*(?:\.\d+)?\z/', $num) === 1) {
+        $num = $negative ? '-'.$stripped['value'] : $stripped['value'];
+        if (preg_match('/\A-?\d+(?:,\d{3})*(?:\.\d+)?\z/', $num) === 1) {
             $col['numeric_dot']++;
-            if (preg_match('/\A\d+(?:,\d{3})*\z/', $num) === 1) {
+            if (preg_match('/\A-?\d+(?:,\d{3})*\z/', $num) === 1) {
                 $col['integer_like']++;
             }
             if (count($col['numeric_values']) < 50) {
                 $col['numeric_values'][] = (float) str_replace(',', '', $num);
             }
-        } elseif (preg_match('/\A\d+(?:\.\d{3})+(?:,\d+)?\z/', $num) === 1 || preg_match('/\A\d+,\d{1,4}\z/', $num) === 1) {
+        } elseif (preg_match('/\A-?\d+(?:\.\d{3})+(?:,\d+)?\z/', $num) === 1 || preg_match('/\A-?\d+,\d{1,4}\z/', $num) === 1) {
             $col['numeric_comma']++;
             if (count($col['numeric_values']) < 50) {
                 $col['numeric_values'][] = (float) str_replace(['.', ','], ['', '.'], $num);

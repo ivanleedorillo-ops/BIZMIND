@@ -87,6 +87,16 @@ final class StrategicReportValidator
 
         $c = $plan['consultancy'];
         $this->reconcileFinancials($c['financial_analysis'] ?? []);
+        foreach ($c['summary_performance']['total'] ?? [] as $totals) {
+            $grossProfit = $this->decimal($totals['gross_profit'] ?? null);
+            $shipping = $this->decimal($totals['shipping'] ?? null);
+            $marketing = $this->decimal($totals['marketing'] ?? null);
+            $contribution = $this->decimal($totals['contribution_profit'] ?? null);
+            if ($grossProfit !== null && $shipping !== null && $marketing !== null && $contribution !== null
+                && $grossProfit->minus($shipping)->minus($marketing)->minus($contribution)->abs()->isGreaterThan('0.02')) {
+                throw new DomainException('Reported contribution does not reconcile to gross profit less mapped shipping and marketing.');
+            }
+        }
         $this->verifyForecastTiming($c['forecast_outlook']['freshness'] ?? [], $c['roadmap_30_60_90'] ?? [], array_column($c['recommendations'] ?? [], 'id'));
 
         // 2. Validate evidence references in recommendations, health, marketing, SWOT, risks
@@ -360,14 +370,20 @@ final class StrategicReportValidator
         $metrics = $analysis['metrics'] ?? [];
         $gross = $this->decimal($metrics['gross_sales'] ?? null);
         $discount = $this->decimal($metrics['discounts'] ?? null);
+        $refunds = $this->decimal($metrics['returns_refunds'] ?? null) ?? BigDecimal::zero();
         $net = $this->decimal($metrics['net_revenue'] ?? null);
         $cost = $this->decimal($metrics['cogs'] ?? null);
         $profit = $this->decimal($metrics['gross_profit'] ?? null);
-        if ($gross !== null && $discount !== null && $net !== null && ! $gross->minus($discount)->isEqualTo($net)) {
-            throw new DomainException('Gross sales less recorded discounts must reconcile to net revenue.');
+        if (($metrics['revenue_bridge_complete'] ?? true) && $gross !== null && $discount !== null && $net !== null && ! $gross->minus($discount)->minus($refunds)->isEqualTo($net)) {
+            throw new DomainException('Gross sales less recorded discounts and refunds must reconcile to net revenue.');
         }
         if ($net !== null && $cost !== null && $profit !== null && ! $net->minus($cost)->isEqualTo($profit)) {
             throw new DomainException('Net revenue less cost of goods sold must reconcile to gross profit.');
+        }
+        $saleNet = $this->decimal($metrics['completed_sales_net'] ?? null);
+        $creditNet = $this->decimal($metrics['signed_credit_net'] ?? null);
+        if ($saleNet !== null && $creditNet !== null && $net !== null && ! $saleNet->plus($creditNet)->isEqualTo($net)) {
+            throw new DomainException('Completed sales plus signed credit notes must reconcile to net revenue.');
         }
 
         foreach ($analysis['profit_leakage']['margin_gap_products'] ?? [] as $row) {

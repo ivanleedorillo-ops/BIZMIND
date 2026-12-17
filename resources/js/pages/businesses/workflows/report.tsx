@@ -43,6 +43,8 @@ import type {
     ReportViewMode,
 } from '@/components/reports/report-types';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { SummaryPerformance } from '@/components/summary-performance';
+import { DocumentPerformance } from '@/components/document-performance';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { evidenceDisplay, exactDecimal, money } from '@/lib/sales-display';
@@ -105,7 +107,9 @@ export default function StrategicPlan({
     report,
     publishedAt,
     latestRevision,
+    jsonExportUrl,
     historicalCalculation,
+    correctedDataUrl,
     refreshUrl,
     reportsUrl,
     context,
@@ -119,7 +123,9 @@ export default function StrategicPlan({
     report: Plan;
     publishedAt: string;
     latestRevision?: number;
+    jsonExportUrl?: string;
     historicalCalculation?: boolean;
+    correctedDataUrl?: string | null;
     refreshUrl?: string | null;
     reportsUrl: string;
     context: ReportContext;
@@ -130,6 +136,8 @@ export default function StrategicPlan({
     const [activeSection, setActiveSection] = useState<string>('sec-01-cover');
     const consultancy = report.consultancy;
     const evidenceItems = report.evidence?.items ?? {};
+    const creditNotes = evidenceItems['sales.credit_notes']?.value;
+    const signedCreditNet = evidenceItems['sales.signed_credit_net']?.value;
 
     const toc = useMemo(() => {
         if (mode === 'executive') return EXECUTIVE_TOC;
@@ -227,6 +235,11 @@ export default function StrategicPlan({
                         <Button variant="outline" size="sm" asChild>
                             <Link href={forecastUrl}>Source forecast</Link>
                         </Button>
+                        {jsonExportUrl && (
+                            <Button variant="outline" size="sm" asChild>
+                                <a href={jsonExportUrl}>Export JSON</a>
+                            </Button>
+                        )}
                         <Button
                             type="button"
                             size="sm"
@@ -239,6 +252,25 @@ export default function StrategicPlan({
                     </div>
                 }
             >
+                {correctedDataUrl && (
+                    <aside className="pixel-callout pixel-callout-warning flex flex-wrap items-center justify-between gap-3 text-sm">
+                        <p>
+                            This saved report predates a correction to its
+                            source import. Its revenue and cost figures use the
+                            original mapping.
+                        </p>
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            data-print-hidden
+                        >
+                            <Link href={correctedDataUrl}>
+                                View corrected sales analytics
+                            </Link>
+                        </Button>
+                    </aside>
+                )}
                 {historicalCalculation && (
                     <aside className="pixel-callout pixel-callout-warning flex flex-wrap items-center justify-between gap-3 text-sm">
                         <p>
@@ -448,6 +480,36 @@ export default function StrategicPlan({
                                         consultancy={consultancy}
                                         workflow={workflow}
                                         publishedAt={publishedAt}
+                                    />
+                                    {report.evidence?.quality
+                                        ?.simulated_data && (
+                                        <p className="rounded-sm border p-3 text-sm">
+                                            This report uses simulated or sample
+                                            sales data.
+                                        </p>
+                                    )}
+                                    <SummaryPerformance
+                                        data={consultancy.summary_performance}
+                                        currency={context.currency}
+                                        compact={mode !== 'comprehensive'}
+                                    />
+                                    <DocumentPerformance
+                                        dimensions={
+                                            mode === 'comprehensive'
+                                                ? consultancy.transaction_dimensions
+                                                : undefined
+                                        }
+                                        currency={context.currency}
+                                        creditNotes={
+                                            typeof creditNotes === 'number'
+                                                ? creditNotes
+                                                : null
+                                        }
+                                        signedCreditNet={
+                                            typeof signedCreditNet === 'string'
+                                                ? signedCreditNet
+                                                : null
+                                        }
                                     />
 
                                     {(mode === 'comprehensive' ||

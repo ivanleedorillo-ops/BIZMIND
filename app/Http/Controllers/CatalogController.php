@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Business;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\ImportOptions;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +20,8 @@ use Inertia\Response;
 class CatalogController extends Controller
 {
     private const NAME = ['required', 'string', 'max:120', 'regex:/\A[^\x00-\x1f\x7f]+\z/u'];
+
+    public function __construct(private SalesAnalytics $analytics) {}
 
     public function index(Business $business): Response
     {
@@ -33,15 +38,16 @@ class CatalogController extends Controller
         if ($office) {
             $page->appends(['panel' => 'catalog']);
         }
+        $categories = $business->categories()->withExists(['products as has_sales' => fn ($query) => $query->whereHas('saleLines')])->orderBy('name')->get();
 
         return [
             'embedded' => $office,
             'business' => ['name' => $business->name, 'url' => route('businesses.show', $business)],
-            'categories' => $business->categories()->withExists(['products as has_sales' => fn ($query) => $query->whereHas('saleLines')])->orderBy('name')->get()
-                ->map(fn (Category $category) => [
-                    'id' => $category->id, 'name' => $category->name,
-                    'edit_url' => $canWrite && ! $category->has_sales ? route('businesses.categories.update', ['business' => $business, 'category' => $category, ...$context]) : null,
-                ])->all(),
+            'categories' => $categories->map(fn (Category $category) => [
+                'id' => $category->id, 'name' => $category->name,
+                'edit_url' => $canWrite && ! $category->has_sales ? route('businesses.categories.update', ['business' => $business, 'category' => $category, ...$context]) : null,
+            ])->all(),
+            'summaryCategories' => $this->summaryCategories($business, $categories->pluck('name', 'name_key')->all(), $office),
             'products' => [
                 'data' => $page->getCollection()->map(fn (Product $product) => [
                     'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku,
@@ -54,6 +60,45 @@ class CatalogController extends Controller
             'productUrl' => $canWrite ? route('businesses.products.store', ['business' => $business, ...$context]) : null,
             'categoryUrl' => $canWrite ? route('businesses.categories.store', ['business' => $business, ...$context]) : null,
         ];
+    }
+
+    private function summaryCategories(Business $business, array $catalogNames, bool $office): array
+    {
+        $groups = [];
+        $rows = $this->analytics->committedSummaries($business)->whereNotNull('category_label')
+            ->select(['category_label', 'source_system', 'currency_code', 'net_revenue', 'total_cost'])->cursor();
+        $scale = in_array($business->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
+        foreach ($rows as $row) {
+            $key = Category::keyFor($row->category_label);
+            $groups[$key] ??= ['name' => $catalogNames[$key] ?? $row->category_label, 'sources' => []];
+            $currency = $row->currency_code ?? $business->currency_code;
+            $sourceKey = $row->source_system.'|'.$currency;
+            $group = &$groups[$key]['sources'][$sourceKey];
+            $group ??= ['source' => $row->source_system, 'label' => $row->category_label, 'currency' => $currency, 'rows' => 0, 'net' => BigDecimal::zero(), 'profit' => BigDecimal::zero(), 'complete_cost' => true];
+            $net = BigDecimal::of($row->net_revenue)->toScale($scale, RoundingMode::HalfUp);
+            $group['net'] = $group['net']->plus($net);
+            $group['rows']++;
+            if ($row->total_cost === null) {
+                $group['complete_cost'] = false;
+            } else {
+                $group['profit'] = $group['profit']->plus($net->minus(BigDecimal::of($row->total_cost)->toScale($scale, RoundingMode::HalfUp)));
+            }
+            unset($group);
+        }
+
+        usort($groups, fn (array $a, array $b) => strnatcasecmp($a['name'], $b['name']));
+
+        return array_map(function (array $category) use ($business, $office) {
+            return ['name' => $category['name'], 'sources' => array_values(array_map(function (array $source) use ($business, $office) {
+                $filters = ['source' => $source['source'], 'category' => $source['label']];
+
+                return [
+                    'source' => $source['source'], 'currency' => $source['currency'], 'rows' => $source['rows'],
+                    'net' => (string) $source['net'], 'profit' => $source['complete_cost'] ? (string) $source['profit'] : null,
+                    'url' => $office ? OfficeLinks::panel($business, 'sales', $filters) : route('businesses.sales.index', ['business' => $business, ...$filters]),
+                ];
+            }, $category['sources']))];
+        }, $groups);
     }
 
     public function saveProduct(Request $request, Business $business, ?Product $product = null): RedirectResponse

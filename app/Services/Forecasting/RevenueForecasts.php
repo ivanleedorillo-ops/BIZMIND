@@ -19,7 +19,12 @@ final class RevenueForecasts
 
     public const RECORDED_SPEC = 'weekly-recorded-sales-v1';
 
-    public const MONTHLY_SPEC = 'monthly-summary-v1';
+    public const MONTHLY_SPEC = 'monthly-summary-v2';
+
+    public static function isMonthly(string $spec): bool
+    {
+        return in_array($spec, [self::MONTHLY_SPEC, 'monthly-summary-v1'], true);
+    }
 
     public const UNDATED_SPEC = 'undated-product-summary-v1';
 
@@ -114,7 +119,10 @@ final class RevenueForecasts
     {
         $range = $this->analytics->availableDateRange($business, $source);
         $today = CarbonImmutable::today($business->timezone)->toDateString();
-        $to = $range['max'] ?? $today;
+        $closed = CarbonImmutable::parse($today, 'UTC')->startOfMonth()->subDay()->toDateString();
+        $latestClosed = $this->analytics->committedSummaries($business, $source)->where('period_end', '<=', $closed)
+            ->where('reporting_period_status', '!=', 'partial')->max('period_end');
+        $to = $latestClosed ?? $closed;
         $from = $range['min'] ?? CarbonImmutable::parse($to, 'UTC')->startOfMonth()->toDateString();
         $from = max(SalesWindow::FIRST_DATE, $from);
         if ($from > $to) {
@@ -151,22 +159,24 @@ final class RevenueForecasts
      *
      * @param  list<string>  $availableSources
      */
-    public function loadUndatedUnavailable(Business $business, ?string $source, array $availableSources): Forecast
+    public function loadUnavailable(Business $business, ?string $source, array $availableSources, bool $undated = true): Forecast
     {
         $today = CarbonImmutable::today($business->timezone)->toDateString();
         $snapshot = $this->snapshots->load($business, new SalesWindow($today, $today, 'day', $source), $availableSources);
 
         return $business->forecasts()->firstOrCreate([
             'analytics_result_id' => $snapshot->id,
-            'forecast_spec_key' => self::UNDATED_SPEC,
+            'forecast_spec_key' => $undated ? self::UNDATED_SPEC : 'aggregate-grain-unavailable-v1',
         ], fn () => [
             'cutoff_date' => $today,
             'horizon_weeks' => 0,
             'status' => ForecastStatus::InsufficientHistory,
             'forecast_and_evaluation' => [
                 'granularity' => 'undated',
-                'reason' => 'undated_product_summary',
-                'message' => 'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.',
+                'reason' => $undated ? 'undated_product_summary' : 'unsupported_forecast_grain',
+                'message' => $undated
+                    ? 'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.'
+                    : 'Select a consistent weekly or monthly sales source to forecast. This selection contains mixed or coarser reporting periods.',
                 'eligible_weeks' => 0,
                 'required_weeks' => RevenueForecastEngine::REQUIRED_WEEKS,
                 'training_weeks' => 0,
@@ -327,6 +337,7 @@ final class RevenueForecasts
 
         foreach ($snapshot->metrics_and_provenance['trend'] as $bucket) {
             $hasRevenue = $bucket['revenue'] !== null && (($bucket['recorded_days'] ?? 0) > 0 || $bucket['confirmed_days'] === $bucket['days']);
+            $hasRevenue = $hasRevenue && ! in_array(substr($bucket['from'], 0, 7), $snapshot->metrics_and_provenance['partial_summary_months'] ?? [], true);
             $month = [
                 'from' => $bucket['from'],
                 'to' => $bucket['to'],
@@ -366,42 +377,59 @@ final class RevenueForecasts
 
         $scale = in_array($snapshot->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
         $series = array_map(static fn (array $m) => BigDecimal::of((string) $m['revenue']), $eligible);
-        $training = array_slice($series, 0, -self::MONTHLY_HOLDOUT);
-        $holdoutValues = array_slice($series, -self::MONTHLY_HOLDOUT);
-
         $candidates = [
             'naive' => 'Naive (last month)',
             'moving_average' => 'Three-month moving average',
             'exponential_smoothing' => 'Exponential smoothing',
             'linear_trend' => 'Linear trend',
         ];
+        if ($eligibleCount >= 15) {
+            $candidates['holt'] = 'Holt trend';
+        }
+        $seasonal = $eligibleCount >= 30;
+        if ($seasonal) {
+            $candidates['seasonal_naive'] = 'Seasonal naive (same month last year)';
+            $candidates['seasonal_drift'] = 'Seasonal naive with annual drift';
+        }
+        $horizon = self::MONTHLY_HORIZON;
+        $firstOrigin = $seasonal ? 24 : min(6, $eligibleCount - $horizon);
+        $origins = range($firstOrigin, $eligibleCount - $horizon);
+        $training = array_slice($series, 0, -self::MONTHLY_HOLDOUT);
 
         $bestKey = 'naive';
         $bestLabel = $candidates['naive'];
         $lowestError = null;
         $bestHoldoutPreds = [];
+        $bestResiduals = [];
         $scores = [];
 
         foreach ($candidates as $key => $label) {
-            $preds = $this->predictMonthly($key, $training, self::MONTHLY_HOLDOUT, $scale);
             $absTotal = BigDecimal::zero();
             $sqTotal = BigDecimal::zero();
             $pctTotal = BigDecimal::zero();
-
-            foreach ($holdoutValues as $idx => $actual) {
-                $err = $actual->minus($preds[$idx])->abs();
-                $absTotal = $absTotal->plus($err);
-                $sqTotal = $sqTotal->plus($err->power(2));
-                if ($actual->isZero()) {
-                    $pctTotal = null;
-                } elseif ($pctTotal !== null) {
-                    $pctTotal = $pctTotal->plus($err->dividedBy($actual, 12, RoundingMode::HalfUp));
+            $actualTotal = BigDecimal::zero();
+            $signedError = BigDecimal::zero();
+            $residuals = [];
+            $cases = count($origins) * $horizon;
+            foreach ($origins as $origin) {
+                $preds = $this->predictMonthly($key, array_slice($series, 0, $origin), $horizon, $scale);
+                foreach ($preds as $step => $prediction) {
+                    $actual = $series[$origin + $step];
+                    $residual = $actual->minus($prediction);
+                    $residuals[$step][] = $residual;
+                    $error = $residual->abs();
+                    $absTotal = $absTotal->plus($error);
+                    $sqTotal = $sqTotal->plus($error->power(2));
+                    $actualTotal = $actualTotal->plus($actual->abs());
+                    $signedError = $signedError->minus($residual);
+                    $pctTotal = $actual->isZero() || $pctTotal === null ? null : $pctTotal->plus($error->dividedBy($actual->abs(), 12, RoundingMode::HalfUp));
                 }
             }
 
-            $mae = (string) $absTotal->dividedBy(self::MONTHLY_HOLDOUT, $scale, RoundingMode::HalfUp);
-            $rmse = (string) $sqTotal->dividedByExact(self::MONTHLY_HOLDOUT)->sqrt($scale, RoundingMode::HalfUp);
-            $mape = $pctTotal === null ? null : (string) $pctTotal->multipliedBy(100)->dividedBy(self::MONTHLY_HOLDOUT, 2, RoundingMode::HalfUp);
+            $holdoutPreds = $this->predictMonthly($key, $training, self::MONTHLY_HOLDOUT, $scale);
+            $mae = (string) $absTotal->dividedBy($cases, $scale, RoundingMode::HalfUp);
+            $rmse = (string) $sqTotal->dividedBy($cases, 12, RoundingMode::HalfUp)->sqrt($scale, RoundingMode::HalfUp);
+            $mape = $pctTotal === null ? null : (string) $pctTotal->multipliedBy(100)->dividedBy($cases, 2, RoundingMode::HalfUp);
 
             $scores[] = [
                 'model' => $key,
@@ -409,14 +437,17 @@ final class RevenueForecasts
                 'mae' => $mae,
                 'rmse' => $rmse,
                 'mape' => $mape,
-                'holdout_prediction' => (string) $preds[0],
+                'wape' => $actualTotal->isZero() ? null : (string) $absTotal->multipliedBy(100)->dividedBy($actualTotal, 2, RoundingMode::HalfUp),
+                'bias_pct' => $actualTotal->isZero() ? null : (string) $signedError->multipliedBy(100)->dividedBy($actualTotal, 2, RoundingMode::HalfUp),
+                'holdout_prediction' => (string) $holdoutPreds[0],
             ];
 
             if ($lowestError === null || $absTotal->isLessThan($lowestError)) {
                 $bestKey = $key;
                 $bestLabel = $label;
                 $lowestError = $absTotal;
-                $bestHoldoutPreds = $preds;
+                $bestHoldoutPreds = $holdoutPreds;
+                $bestResiduals = $residuals;
             }
         }
 
@@ -435,12 +466,13 @@ final class RevenueForecasts
         $projection = [];
         foreach ($futureValues as $step => $value) {
             $monthStart = $lastEnd->addMonths($step + 1)->startOfMonth();
+            $enoughErrors = count($origins) >= 8;
             $projection[] = [
                 'from' => $monthStart->toDateString(),
                 'to' => $monthStart->endOfMonth()->toDateString(),
                 'value' => (string) $value,
-                'lower' => null,
-                'upper' => null,
+                'lower' => $enoughErrors ? (string) $value->plus(BigDecimal::min(BigDecimal::zero(), ...$bestResiduals[$step])) : null,
+                'upper' => $enoughErrors ? (string) $value->plus(BigDecimal::max(BigDecimal::zero(), ...$bestResiduals[$step])) : null,
             ];
         }
 
@@ -453,7 +485,8 @@ final class RevenueForecasts
             'holdout' => $holdout,
             'models' => $scores,
             'projection' => $projection,
-            'range_blocks' => 0,
+            'range_blocks' => count($origins) >= 8 ? count($origins) : 0,
+            'evaluation' => ['method' => 'rolling_origin', 'origins' => count($origins), 'horizon' => $horizon],
         ];
     }
 
@@ -465,6 +498,28 @@ final class RevenueForecasts
     private function predictMonthly(string $model, array $series, int $steps, int $scale): array
     {
         $n = count($series);
+        if ($model === 'seasonal_naive' || $model === 'seasonal_drift') {
+            $drift = BigDecimal::zero();
+            if ($model === 'seasonal_drift') {
+                for ($i = $n - 12; $i < $n; $i++) {
+                    $drift = $drift->plus($series[$i]->minus($series[$i - 12]));
+                }
+                $drift = $drift->dividedBy(12, 8, RoundingMode::HalfUp);
+            }
+
+            return array_map(fn (int $step) => $series[$n - 12 + $step]->plus($drift)->toScale($scale, RoundingMode::HalfUp), range(0, $steps - 1));
+        }
+        if ($model === 'holt') {
+            $level = $series[0];
+            $trend = $series[1]->minus($level);
+            foreach (array_slice($series, 1) as $value) {
+                $newLevel = $value->multipliedBy('0.4')->plus($level->plus($trend)->multipliedBy('0.6'))->toScale(10, RoundingMode::HalfUp);
+                $trend = $newLevel->minus($level)->multipliedBy('0.2')->plus($trend->multipliedBy('0.8'))->toScale(10, RoundingMode::HalfUp);
+                $level = $newLevel;
+            }
+
+            return array_map(fn (int $step) => $level->plus($trend->multipliedBy($step))->toScale($scale, RoundingMode::HalfUp), range(1, $steps));
+        }
         if ($model === 'naive') {
             $val = $series[$n - 1]->toScale($scale, RoundingMode::HalfUp);
 

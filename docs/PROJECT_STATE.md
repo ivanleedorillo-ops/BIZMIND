@@ -1,5 +1,43 @@
 # Project state
 
+## Detailed invoices and credit notes (17 December 2026)
+
+The Clifton previews on business #66 mapped the invoice date and identifier, but summary classification ran first. Its fiscal-grain logic rejected the 46 credits and mishandled otherwise distinct invoices. The unchanged fixture now passes with 4,524 documents, 4,478 sales, 46 credit notes and no duplicates or validation issues. It reconciles GBP 1,954,774.77 net revenue, GBP 797,258.73 gross profit and GBP 167,932.98 shipping and fulfillment. Credit notes are tracked separately from purchase activity.
+
+The additive `2026_12_17_002000` migration is applied to the local development and test schemas. Analytics calculation version 8 accounts for signed receipts while retaining the earlier snapshots. The owner can retest on current Clifton workspace #67. The patch did not commit a sales ledger in the owner's workspace or make a live provider request. See [credit-note acceptance](CREDIT_NOTE_COMPATIBILITY.md).
+
+## V1.4 acceptance follow-up (17 December 2026)
+
+CSV imports accept a simulated-data declaration. The built-in sample sets it automatically. Analytics calculation version 7 carries it into new snapshots, sales CSVs, forecast pages, strategic reports and report JSON. No schema change was required. Existing imports and saved reports keep their original provenance and evidence.
+
+Verification passed 204 SQLite tests (4,086 assertions), 10 MariaDB tests, 38 Vitest tests, 29 office tests, Pint, TypeScript, and the production build. An isolated Chrome session verified the declaration through AI Headquarters and the three print modes. Local Artisan serves port 8000 and the workflow worker is running. Independent business acceptance remains pending.
+
+The active development database now contains Copperline business #65, import #87 and Gemini Runs #87 and #88. The earlier #64 workspace is absent from this database. Import #87 matches the unchanged fixture hash and contains 734 rows at dataset revision 2. Saved report #71, from Run #88, records USD 7,035,620.23 net revenue and USD 2,837,662.44 contribution profit. The import predates the simulated-data declaration. The follow-up did not modify these records or request Gemini processing.
+
+## V1.4 financial integrity recovery (16 December 2026)
+
+Copperline import #86 at dataset revision 4 restores the reported shipping, marketing, contribution and average fields alongside the corrected gross, net, refunds and COGS. The original bytes and both predecessor imports remain accessible. Gemini Run #85 is preserved with its correction notice. Local Mock Run #86 uses validated financial and dimensional evidence. It reconciles USD 2,837,662.44 contribution profit and identifies the USD 18,133.81 E-commerce contribution loss in 2025. No live provider was called.
+
+Monthly forecasting tests seven candidates at 33 three-month historical cutoffs. The November 30 cutoff excludes the incomplete December report. Recent closed September–November months set the scenario baseline at USD 156,583.60. Calendar-period records do not support weekday or receipt conclusions. See [V1.4 validation and release status](V1_4_FINANCIAL_VALIDATION.md).
+
+The backend, frontend, office and MariaDB suites passed. Chrome verified Copperline and HarvestMart report access, exports and PDF modes. Independent business acceptance and release approval remain pending.
+
+## Summary Sales Records and Catalog compatibility (16 December 2026)
+
+Copperline Coffee business 64 imported `copperline_coffee_sales_2022_2026.csv` as monthly summaries. Import #84 contained 734 `sales_summaries` rows across 60 months and five category labels. It contained zero `transactions` and zero catalog `products` or `categories`. Sales Records queried only `committedSales()`. Product Catalog queried only catalog tables. Analytics and Run #85 read the summary ledger, which explains why both panels were empty while the Gemini report completed.
+
+The original file and private upload have the same SHA-256. The original semantic mapping selected `Gross_Revenue_USD` for net revenue, omitted `COGS_USD` and `Returns_Refunds_USD`, and treated `Order_Count` as a sale ID. It stored USD 7,553,248.66 as net revenue and inferred USD 3,716,522.42 in COGS from gross profit. Run #85 therefore preserved the source gross profit of USD 3,836,726.24 but showed a 50.80% margin. The business was already configured for USD. Header currency detection was missing and could let otherwise identical files use an incorrect base-currency label.
+
+The local additive migration adds the summary fields and the import replacement revision. The tested correction retained original import #84 and its 734 rows, applied the exact source file again from private storage as corrected import #85, and advanced Copperline to dataset revision 3. Run #85 and report #68 remain readable with a correction notice, and the report content hash is unchanged. Revision 2 still resolves to the original ledger. Current Analytics reconciles **USD 7,035,620.23 net revenue**, **USD 3,198,893.99 COGS**, **USD 3,836,726.24 gross profit**, and **54.53% gross margin**, using 734 rows, 60 months, five categories and three channels. The file reports 277,889 aggregate orders. The application exposes zero verified receipts and zero catalog products for this dataset. December 2026 is displayed as a partial period. The carried-forward coverage ends November 30, 2026.
+
+Sales Records now shows independently paginated receipts and summary rows, offers date, source, channel and category filters, and exports the full selected summary rows in CSV. Category sales appear in the Product Catalog by source, while existing catalog names, SKUs, and their membership rules stay in place. Exact financial headers separate gross, net, discounts, refunds and cost. Currency mismatches block commit. Analytics calculation version 5 refreshes active mixed/summary calculations and leaves existing saved snapshots accessible.
+
+Confirmed coverage and monthly forecast training stop before an incomplete month. A newly pinned summary workflow still includes the incomplete month's reported amounts and labels that period in its data quality evidence. The original Copperline CSV was also imported unchanged into isolated SQLite and completed a mock workflow. Its evidence independently reconciled gross revenue of USD 7,553,248.66, discounts of USD 429,708.96, refunds of USD 87,919.47, all current headline totals, and unavailable receipt counts. No provider calls were made during verification.
+
+Chrome verified Copperline's 734-row CSV export, channel filter, pagination, five category summaries, corrected Analytics, November 30 forecast cutoff, and Run #85 through both report URLs. The existing HarvestMart browser checks verified grouping-invariant totals, CSV export, saved forecast, Runs #79 and #80, all report modes, PDF output, and the Headquarters canvas. Both browser workflows reported zero console errors or failed requests.
+
+Verification passed 201 Laravel SQLite tests (3,990 assertions), 10 MariaDB integration tests (218 assertions), 38 Vitest tests, 29 office simulation tests, Pint, TypeScript, frontend formatting and lint, and the production build. Build warnings still note the optional font fallback package and large Phaser bundle. The new migration is applied to both local schemas. The idle local workflow worker was gracefully restarted to load the revised code.
+
 ## V1 final release validation (16 December 2026)
 
 The owner reports an independent HarvestMart acceptance score of **90/100**. The final review rechecked analytical correctness, import safety, report readability, forecast transparency, and tenant and provider boundaries. The full [V1 release validation](V1_RELEASE_VALIDATION.md) records both CSV matrices, root causes, implemented changes and release limits. The [Windows installation](DEPLOYMENT.md#windows-loopback-setup) uses private storage, a dedicated MariaDB schema, and the existing `workflows` worker.

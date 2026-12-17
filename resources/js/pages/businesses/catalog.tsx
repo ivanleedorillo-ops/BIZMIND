@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { EmptyState } from '@/components/ui/empty-state';
+import { money } from '@/lib/sales-display';
 import { cn } from '@/lib/utils';
 
 type Category = { id: number; name: string; edit_url: string | null };
@@ -25,6 +26,17 @@ type Props = {
     embedded?: boolean;
     business: { name: string; url: string };
     categories: Category[];
+    summaryCategories: {
+        name: string;
+        sources: {
+            source: string;
+            currency: string;
+            rows: number;
+            net: string;
+            profit: string | null;
+            url: string;
+        }[];
+    }[];
     products: Paginated<Product>;
     productUrl: string | null;
     categoryUrl: string | null;
@@ -179,6 +191,7 @@ function CategoryForm({
 export default function Catalog({
     business,
     categories,
+    summaryCategories,
     products,
     productUrl,
     categoryUrl,
@@ -214,6 +227,91 @@ export default function Catalog({
             description="Products and categories used in your business’s sales records."
             back={{ label: business.name, href: business.url }}
         >
+            {summaryCategories.length > 0 && (
+                <section
+                    aria-labelledby="summary-categories-heading"
+                    className="space-y-3"
+                >
+                    <div>
+                        <h2
+                            id="summary-categories-heading"
+                            className="text-lg font-semibold"
+                        >
+                            Category sales
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            Categories reported by summary files. Totals are
+                            shown separately for each sales source.
+                        </p>
+                    </div>
+                    <div className="pixel-panel overflow-x-auto">
+                        <table className="w-full text-left text-sm [&_td]:p-3 [&_th]:p-3">
+                            <thead className="border-b bg-muted/60">
+                                <tr>
+                                    {[
+                                        'Category',
+                                        'Sales source',
+                                        'Summary records',
+                                        'Net revenue',
+                                        'Gross profit',
+                                    ].map((label) => (
+                                        <th scope="col" key={label}>
+                                            {label}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            {summaryCategories.map((category) => (
+                                <tbody
+                                    key={category.name}
+                                    className="border-b last:border-0"
+                                >
+                                    {category.sources.map((source, index) => (
+                                        <tr
+                                            key={`${source.source}-${source.currency}`}
+                                        >
+                                            {index === 0 && (
+                                                <th
+                                                    scope="rowgroup"
+                                                    rowSpan={
+                                                        category.sources.length
+                                                    }
+                                                    className="align-top"
+                                                >
+                                                    {category.name}
+                                                </th>
+                                            )}
+                                            <td>
+                                                <Link
+                                                    href={source.url}
+                                                    className="underline-offset-4 hover:underline"
+                                                >
+                                                    {source.source}
+                                                </Link>
+                                            </td>
+                                            <td className="tabular-nums">
+                                                {source.rows}
+                                            </td>
+                                            <td className="whitespace-nowrap tabular-nums">
+                                                {money(
+                                                    source.net,
+                                                    source.currency,
+                                                )}
+                                            </td>
+                                            <td className="whitespace-nowrap tabular-nums">
+                                                {money(
+                                                    source.profit,
+                                                    source.currency,
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            ))}
+                        </table>
+                    </div>
+                </section>
+            )}
             <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(250px,1fr)]">
                 <section
                     className="space-y-3"
@@ -276,8 +374,16 @@ export default function Catalog({
                     {products.data.length === 0 ? (
                         <EmptyState
                             variant="no-data"
-                            title="No products yet"
-                            description="Add a product or create products from your first import."
+                            title={
+                                summaryCategories.length
+                                    ? 'No individual products recorded'
+                                    : 'No products yet'
+                            }
+                            description={
+                                summaryCategories.length
+                                    ? 'The summary data identifies categories. Add a product when you have a verified name and SKU.'
+                                    : 'Add a product or create products from your first import.'
+                            }
                             action={
                                 productUrl
                                     ? {

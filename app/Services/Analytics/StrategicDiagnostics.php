@@ -69,6 +69,13 @@ final class StrategicDiagnostics
         $recorded = (array) ($raw['recorded_dates'] ?? []);
         $confirmed = (array) ($raw['confirmed_dates'] ?? []);
 
+        if (! empty($metrics['aggregate_periods_present']) && $frequency !== 'monthly') {
+            return [
+                'supported' => true, 'basis' => $frequency,
+                'items' => [$this->fullWindowHorizon($metrics, $scale, $from, $to)],
+                'note' => 'Comparisons use supported reporting periods. Daily comparisons require daily or receipt-level records.',
+            ];
+        }
         if (! $this->hasDailyCoverage($daily, $raw, $frequency)) {
             return $this->monthlyHorizons($metrics, $raw, $from, $to, $scale);
         }
@@ -196,14 +203,22 @@ final class StrategicDiagnostics
         foreach ($raw['monthly'] ?? [] as $ym => $row) {
             $months[(string) $ym] = $this->decimal($row['revenue']);
         }
+        $partialMonths = $metrics['partial_summary_months'] ?? [];
+        foreach ($partialMonths as $month) {
+            unset($months[$month]);
+        }
         ksort($months);
 
         $latestComplete = $this->latestCompleteMonth($to);
+        while ($latestComplete !== null && in_array(substr($latestComplete, 0, 7), $partialMonths, true)) {
+            $latestComplete = CarbonImmutable::parse($latestComplete, 'UTC')->startOfMonth()->subDay()->toDateString();
+        }
         if ($latestComplete !== null && count($months) >= 2) {
             $currentMonth = substr($latestComplete, 0, 7);
             $monthKeys = array_keys($months);
             $currentIndex = array_search($currentMonth, $monthKeys, true);
-            if ($currentIndex !== false && $currentIndex >= 1 && $currentMonth >= substr($from, 0, 7)) {
+            if ($currentIndex !== false && $currentIndex >= 1 && $currentMonth >= substr($from, 0, 7)
+                && $monthKeys[$currentIndex - 1] === CarbonImmutable::parse($currentMonth.'-01', 'UTC')->subMonth()->format('Y-m')) {
                 $previousMonth = $monthKeys[$currentIndex - 1];
                 $growth = $this->growthBetweenValues(
                     $months[$currentMonth],
@@ -233,7 +248,7 @@ final class StrategicDiagnostics
             array_keys($raw['monthly'] ?? []),
             static fn (string $ym): bool => $ym >= substr($from, 0, 7) && $ym <= substr($to, 0, 7),
         );
-        if (count($currentMonths) >= 6) {
+        if (count($currentMonths) >= 6 && $partialMonths === []) {
             $half = intdiv(count($currentMonths), 2);
             $first = array_slice($currentMonths, 0, $half);
             $second = array_slice($currentMonths, -$half);

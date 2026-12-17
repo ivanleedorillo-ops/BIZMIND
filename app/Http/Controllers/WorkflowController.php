@@ -302,6 +302,16 @@ class WorkflowController extends Controller
         return Inertia::render('businesses/workflows/report', $this->reportData($business, $report));
     }
 
+    public function exportReport(Business $business, StrategicPlan $report): JsonResponse
+    {
+        Gate::authorize('view', $business);
+        $saved = $business->reports()->findOrFail($report->id);
+
+        return response()->json($saved->content)
+            ->header('Cache-Control', 'no-store, private')
+            ->header('Content-Disposition', 'attachment; filename="bizmind-report-'.$saved->id.'.json"');
+    }
+
     private function reportData(Business $business, StrategicPlan $report, bool $office = false): array
     {
         Gate::authorize('view', $business);
@@ -314,10 +324,10 @@ class WorkflowController extends Controller
         $scores = array_column($projection['models'], null, 'model');
         $score = $projection['model'] === null ? [] : ($scores[$projection['model']] ?? []);
 
-        $monthlyConfirmed = $forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC
+        $monthlyConfirmed = RevenueForecasts::isMonthly($forecast->forecast_spec_key)
             && (bool) ($projection['confirmed_complete'] ?? false);
         $recordedForecast = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
-            || ($forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC && ! $monthlyConfirmed);
+            || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! $monthlyConfirmed);
 
         return [
             'embedded' => $office,
@@ -326,7 +336,12 @@ class WorkflowController extends Controller
             'report' => $report->content,
             'publishedAt' => $report->created_at?->toISOString(),
             'latestRevision' => $business->data_revision,
+            'jsonExportUrl' => route('businesses.reports.export', [$business, $report]),
             'historicalCalculation' => $analytics->calculation_version < SalesAnalytics::VERSION,
+            'correctedDataUrl' => $business->imports()->whereIn('id', array_column($metrics['sources'] ?? [], 'id'))->whereNotNull('superseded_revision')->exists()
+                ? ($office ? OfficeLinks::panel($business, 'analytics', ['source' => $workflow->source_system, 'preset' => 'all'])
+                    : route('businesses.analytics.index', ['business' => $business, 'source' => $workflow->source_system, 'preset' => 'all']))
+                : null,
             'refreshUrl' => Gate::allows('runAnalysis', $business)
                 ? ($office ? OfficeLinks::panel($business, 'runs', ['source' => $workflow->source_system]).'#hq-workspace'
                     : route('businesses.workflows.index', $business))

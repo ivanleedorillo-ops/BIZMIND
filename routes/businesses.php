@@ -42,6 +42,7 @@ Route::middleware(['auth', 'verified'])->scopeBindings()->group(function () {
         Route::get('workflows/{workflow}/events', [WorkflowController::class, 'events'])->name('workflows.events');
         Route::get('reports', [WorkflowController::class, 'reports'])->name('reports.index');
         Route::get('reports/{report}', [WorkflowController::class, 'report'])->name('reports.show');
+        Route::get('reports/{report}/export', [WorkflowController::class, 'exportReport'])->name('reports.export');
         Route::middleware('throttle:15,1')->group(function () {
             Route::post('workflows', [WorkflowController::class, 'store'])->name('workflows.store');
             Route::post('workflows/{workflow}/cancel', [WorkflowController::class, 'cancel'])->name('workflows.cancel');
@@ -52,6 +53,8 @@ Route::middleware(['auth', 'verified'])->scopeBindings()->group(function () {
         Route::post('categories', [CatalogController::class, 'saveCategory'])->name('categories.store');
         Route::patch('categories/{category}', [CatalogController::class, 'saveCategory'])->name('categories.update');
         Route::get('sales', [SaleController::class, 'index'])->name('sales.index');
+        Route::get('sales/summaries/export', [SaleController::class, 'exportSummaries'])->name('sales.summaries.export');
+        Route::get('sales/documents/export', [SaleController::class, 'exportDocuments'])->name('sales.documents.export');
         Route::get('sales/{sale}', [SaleController::class, 'show'])->name('sales.show');
 
         Route::get('imports', [SalesImportController::class, 'index'])->name('imports.index');

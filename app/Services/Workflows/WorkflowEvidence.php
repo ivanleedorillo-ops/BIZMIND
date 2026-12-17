@@ -47,15 +47,15 @@ final class WorkflowEvidence
                     ->where('data_import_id', $inputImport->id)
                     ->selectRaw('MIN(business_date) AS start_date, MAX(business_date) AS end_date')->first();
             if ($span?->start_date !== null && $span->end_date !== null) {
-                $from = $inputImport->coverage_start ?? $span->start_date;
-                $to = $inputImport->coverage_end ?? $span->end_date;
+                $from = $isSummary ? (string) $span->start_date : ($inputImport->coverage_start ?? $span->start_date);
+                $to = $isSummary ? (string) $span->end_date : ($inputImport->coverage_end ?? $span->end_date);
                 $from = max($from, SalesWindow::date(SalesWindow::dayNumber($to) - 3659)->toDateString(), SalesWindow::FIRST_DATE);
                 $days = SalesWindow::dayNumber($to) - SalesWindow::dayNumber($from) + 1;
-                $group = $isSummary && $inputImport->reporting_frequency === 'monthly' ? 'month' : ($days > 366 ? 'month' : 'day');
-                $window = new SalesWindow($from, $to, $group, $workflow->source_system);
+                $window = $this->analysisScope->window($business, $from, $to, $days > 366 ? 'month' : 'day', $workflow->source_system, null);
+                $group = $window->group;
                 $scope = [
                     'preset' => 'import',
-                    'label' => 'Pinned import coverage',
+                    'label' => $isSummary ? 'Pinned summary reporting periods' : 'Pinned import coverage',
                     'from' => $from,
                     'to' => $to,
                     'days' => $days,
@@ -87,9 +87,11 @@ final class WorkflowEvidence
         $isUndatedOnly = $this->analytics->isUndatedProductSummaryOnly($business, $workflow->source_system);
         $isMonthlyOnly = ! $isUndatedOnly && $this->analytics->isMonthlySummaryOnly($business, $workflow->source_system);
         if ($isUndatedOnly) {
-            $forecast = $this->forecasts->loadUndatedUnavailable($business, $workflow->source_system, $sources);
+            $forecast = $this->forecasts->loadUnavailable($business, $workflow->source_system, $sources);
         } elseif ($isMonthlyOnly) {
             $forecast = $this->forecasts->loadMonthlySummary($business, $workflow->source_system, $sources);
+        } elseif (in_array($this->analytics->minimumSummaryGroup($business, $workflow->source_system), ['month', 'quarter', 'year'], true)) {
+            $forecast = $this->forecasts->loadUnavailable($business, $workflow->source_system, $sources, undated: false);
         } else {
             $forecast = $this->forecasts->load($business, $workflow->forecast_cutoff, $workflow->source_system, $sources);
             if ($forecast->status === ForecastStatus::InsufficientHistory) {
@@ -126,7 +128,7 @@ final class WorkflowEvidence
         $forecastData = $forecast->forecast_and_evaluation;
         $isMonthlyForecast = ($forecastData['granularity'] ?? 'week') === 'month';
         $forecastBasis = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
-            || ($forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC && ! ($forecastData['confirmed_complete'] ?? false))
+            || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! ($forecastData['confirmed_complete'] ?? false))
             ? 'recorded'
             : 'confirmed';
         $calendar = $dossier['diagnostics']['forecast_freshness'];
@@ -163,6 +165,8 @@ final class WorkflowEvidence
         $reviewProd = $prodIntel['quadrants']['requires_review'][0] ?? null;
         $leadCategory = $prodIntel['categories'][0] ?? null;
         $trading = $dossier['trading'];
+        $summaryTotals = $dossier['summary_performance']['total'][0] ?? [];
+        $contributionAlert = $dossier['contribution_alert'] ?? null;
         $receipt = $trading['receipts'] ?? null;
         $costPressure = collect($trading['cost_changes'] ?? [])->first(fn ($row) => (float) $row['unit_cost_change'] > 0
             && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
@@ -183,12 +187,22 @@ final class WorkflowEvidence
             'sales.discount_rate' => ['label' => 'Average line discount rate', 'value' => $fin['discount_rate_pct'], 'unit' => '%', 'period' => $period],
             'sales.average_order' => ['label' => $fin['synthetic_transactions'] ? 'Recorded average sales-line value' : 'Recorded average sale value', 'value' => $summary['average_transaction_value'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.transactions' => ['label' => $fin['synthetic_transactions'] ? 'Estimated sales-line records (synthetic IDs)' : 'Recorded sales transactions', 'value' => $summary['transactions'], 'unit' => $fin['synthetic_transactions'] ? 'lines' : 'sales', 'period' => $period],
+            'sales.credit_notes' => ['label' => 'Credit notes', 'value' => $fin['credit_notes'], 'unit' => 'credit notes', 'period' => $period],
+            'sales.signed_credit_net' => ['label' => 'Net sales reversed by credit notes (included in net revenue)', 'value' => $fin['signed_credit_net'], 'unit' => $business->currency_code, 'period' => $period],
+            'sales.completed_sales_net' => ['label' => 'Net revenue on completed sales before credit notes', 'value' => $fin['completed_sales_net'], 'unit' => $business->currency_code, 'period' => $period],
+            'sales.shipping' => ['label' => 'Reported shipping and fulfillment expense', 'value' => $fin['shipping'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.growth' => ['label' => $growthLabel, 'value' => $growthValue, 'unit' => '%', 'period' => $period],
             'sales.recent_growth' => ['label' => $recentComp !== null ? $recentComp['label'] : 'Short-term comparable growth', 'value' => $recentComp['growth_pct'] ?? null, 'unit' => '%', 'period' => $recentComp['current_period'] ?? null],
             'sales.growth_7d' => ['label' => $horizonByKey['7d']['label'] ?? 'Last 7 days vs prior 7 days', 'value' => $horizonByKey['7d']['growth_pct'] ?? null, 'unit' => '%', 'period' => $horizonByKey['7d']['current_period'] ?? null],
             'sales.growth_30d' => ['label' => $horizonByKey['30d']['label'] ?? 'Last 30 days vs prior 30 days', 'value' => $horizonByKey['30d']['growth_pct'] ?? null, 'unit' => '%', 'period' => $horizonByKey['30d']['current_period'] ?? null],
             'sales.growth_90d' => ['label' => $horizonByKey['90d']['label'] ?? 'Last 90 days vs prior 90 days', 'value' => $horizonByKey['90d']['growth_pct'] ?? null, 'unit' => '%', 'period' => $horizonByKey['90d']['current_period'] ?? null],
-            'sales.discount_cost' => ['label' => 'Recorded discount cost (gross sales minus net revenue)', 'value' => $fin['discounts'], 'unit' => $business->currency_code, 'period' => $period],
+            'sales.discount_cost' => ['label' => 'Recorded discounts on sales', 'value' => $fin['discounts'], 'unit' => $business->currency_code, 'period' => $period],
+            'sales.returns_refunds' => ['label' => 'Reported returns and refunds', 'value' => $fin['returns_refunds'], 'unit' => $business->currency_code, 'period' => $period],
+            'summary.shipping' => ['label' => 'Summary shipping and fulfillment', 'value' => $summaryTotals['shipping'] ?? null, 'unit' => $business->currency_code, 'period' => $period],
+            'summary.marketing' => ['label' => 'Summary marketing expenditure', 'value' => $summaryTotals['marketing'] ?? null, 'unit' => $business->currency_code, 'period' => $period],
+            'summary.contribution' => ['label' => 'Summary contribution profit', 'value' => $summaryTotals['contribution_profit'] ?? null, 'unit' => $business->currency_code, 'period' => $period],
+            'summary.contribution_loss' => ['label' => 'Largest observed annual channel contribution loss', 'value' => $contributionAlert['observed']['contribution_profit'] ?? null, 'unit' => $business->currency_code, 'period' => $contributionAlert['period'] ?? null],
+            'summary.reported_orders' => ['label' => 'Sum of reported orders (may overlap across groups)', 'value' => $summaryTotals['order_counts'] ?? null, 'unit' => 'reported orders', 'period' => $period],
             'forecast.freshness' => ['label' => 'Forecast freshness status', 'value' => is_array($forecastFreshness) ? ($forecastFreshness['status'] ?? null) : null, 'unit' => 'status', 'period' => is_array($forecastFreshness) ? ($forecastFreshness['cutoff'] ?? null) : null],
             'sales.gross_profit' => ['label' => 'Gross profit (before operating expenses)', 'value' => $summary['gross_profit'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.gross_margin' => ['label' => 'Gross profit margin', 'value' => $summary['gross_margin'], 'unit' => '%', 'period' => $period],
@@ -236,12 +250,14 @@ final class WorkflowEvidence
                     'dataset_type' => $coverage['dataset_type'],
                     'reporting_frequency' => $coverage['reporting_frequency'],
                     'synthetic_transactions' => (bool) ($coverage['synthetic_transactions'] ?? false),
+                    'invoice_export_without_line_ids' => (bool) ($coverage['invoice_export_without_line_ids'] ?? false),
                     'undated_summary' => $isUndated,
                     'growth_status' => $metrics['growth_status'] ?? 'unavailable',
                     'provisional_growth' => $metrics['provisional_growth'] ?? null,
                     'growth_detail' => $metrics['growth_detail'] ?? null,
                     'growth_coverage' => $metrics['growth_coverage'] ?? null,
                     'warnings' => $coverage['warnings'] ?? [],
+                    'simulated_data' => (bool) ($coverage['simulated_data'] ?? false),
                     'days' => $metrics['days'],
                     'source_count' => $workflow->source_system === null ? count($sources) : 1,
                     'costed_lines' => $summary['costed_lines'],

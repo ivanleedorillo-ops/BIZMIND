@@ -47,6 +47,9 @@ type Report = {
         matched_existing_skus: number;
     };
     total_net_revenue?: string;
+    completed_sales?: number;
+    credit_notes?: number;
+    signed_credit_net?: string;
     total_cost?: string | null;
     total_gross_profit?: string | null;
     total_gross_margin_pct?: string | null;
@@ -113,7 +116,9 @@ type Props = {
     business: { name: string; currency: string };
     importRecord: {
         name: string;
+        simulated?: boolean;
         status: string;
+        superseded_revision?: number | null;
         dataset_type?: string;
         dataset_label?: string;
         processing_stage?: string | null;
@@ -127,6 +132,7 @@ type Props = {
         reporting_frequency?: string | null;
         recorded_start?: string | null;
         recorded_end?: string | null;
+        coverage_end_before_partial?: string | null;
         recorded_periods?: number | null;
         confirmed_zero_dates?: string[] | null;
         coverage_confirmed_at?: string | null;
@@ -243,6 +249,7 @@ export default function ImportDetail({
             '',
         coverage_end:
             importRecord.coverage_end ??
+            importRecord.coverage_end_before_partial ??
             importRecord.recorded_end ??
             report?.date_max ??
             '',
@@ -376,7 +383,7 @@ export default function ImportDetail({
         <DataPage
             embedded={embedded}
             title={importRecord.name}
-            description={`${business.name} · ${business.currency} · ${importRecord.dataset_label ?? importRecord.status}`}
+            description={`${business.name} · ${business.currency} · ${importRecord.dataset_label ?? importRecord.status}${importRecord.simulated ? ' · Simulated data' : ''}`}
             back={{ href: historyUrl, label: 'CSV imports' }}
             actions={
                 completed && (
@@ -427,6 +434,13 @@ export default function ImportDetail({
                 )
             }
         >
+            {importRecord.superseded_revision != null && (
+                <p className="pixel-callout pixel-callout-warning text-sm">
+                    This import was replaced in dataset revision{' '}
+                    {importRecord.superseded_revision}. The original data is
+                    available for historical review.
+                </p>
+            )}
             <ol
                 aria-label="CSV import progress"
                 className="grid grid-cols-3 gap-2 text-xs font-medium sm:text-sm"
@@ -901,7 +915,24 @@ export default function ImportDetail({
                         ))}
                     </div>
 
-                    <details className="rounded-sm border bg-muted/20 p-3 text-xs">
+                    {importRecord.coverage_end_before_partial && (
+                        <p className="text-xs text-muted-foreground">
+                            The file includes an incomplete period. Complete
+                            coverage can end on{' '}
+                            {importRecord.coverage_end_before_partial} or
+                            earlier.
+                        </p>
+                    )}
+
+                    <details
+                        className="rounded-sm border bg-muted/20 p-3 text-xs"
+                        open={
+                            Boolean(
+                                coverageForm.errors.coverage_start ||
+                                coverageForm.errors.coverage_end,
+                            ) || undefined
+                        }
+                    >
                         <summary className="cursor-pointer font-medium">
                             Advanced coverage range, frequency & confirmed
                             zero-sales dates
@@ -942,6 +973,10 @@ export default function ImportDetail({
                                             id="retro-cov-end"
                                             type="date"
                                             required
+                                            max={
+                                                importRecord.coverage_end_before_partial ??
+                                                undefined
+                                            }
                                             value={
                                                 coverageForm.data.coverage_end
                                             }
@@ -1024,6 +1059,7 @@ export default function ImportDetail({
                     </details>
 
                     <div className="flex flex-wrap items-center gap-3">
+                        <InputError message={coverageForm.errors.decision} />
                         <Button
                             type="submit"
                             disabled={coverageForm.processing}
@@ -1134,7 +1170,7 @@ export default function ImportDetail({
                                     Daily sales summary
                                 </option>
                                 <option value="monthly_summary">
-                                    Monthly sales summary
+                                    Calendar-period sales summary
                                 </option>
                                 <option value="product_summary">
                                     Product sales summary
@@ -1688,19 +1724,35 @@ export default function ImportDetail({
                                 count: report.new_sales,
                                 label: isSummary
                                     ? 'Summary records'
-                                    : 'New sales',
+                                    : 'New documents',
                                 highlight: report.new_sales > 0,
                             },
                             {
                                 count: report.new_lines,
                                 label: isSummary
                                     ? 'Imported periods'
-                                    : 'New sale lines',
+                                    : 'New document lines',
                             },
                             {
                                 count: report.duplicate_sales,
                                 label: 'Duplicates skipped',
                             },
+                            ...(!isSummary && (report.credit_notes ?? 0) > 0
+                                ? [
+                                      {
+                                          count: report.completed_sales,
+                                          label: 'Sales documents',
+                                      },
+                                      {
+                                          count: report.credit_notes,
+                                          label: 'Credit notes',
+                                      },
+                                      {
+                                          count: `${business.currency} ${report.signed_credit_net}`,
+                                          label: 'Signed returns already in net revenue',
+                                      },
+                                  ]
+                                : []),
                             ...(report.total_net_revenue !== undefined
                                 ? [
                                       {

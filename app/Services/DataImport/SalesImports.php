@@ -3,12 +3,16 @@
 namespace App\Services\DataImport;
 
 use App\Enums\ImportStatus;
+use App\Models\AiWorkflow;
+use App\Models\AuditLog;
 use App\Models\Business;
 use App\Models\Category;
 use App\Models\DataImport;
 use App\Models\ImportProfile;
 use App\Models\User;
 use App\Services\Analytics\DataCoverageIntelligence;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -27,15 +31,17 @@ class SalesImports
         private MiraSemanticMapper $mapper,
         private DataQualityAssessor $quality,
         private SummaryDatasetImporter $summaries,
+        private DatasetClassifier $classifier,
     ) {}
 
-    /** @param array{delimiter?: string, encoding?: string, skip_rows?: int, has_header?: bool} $format */
+    /** @param array{delimiter?: string, encoding?: string, skip_rows?: int, has_header?: bool, simulated?: bool} $format */
     public function stage(
         Business $business,
         User $user,
         UploadedFile $file,
         array $format = [],
         bool $allowAi = false,
+        bool $useSavedProfile = true,
     ): DataImport {
         $path = $file->getPathname();
         if ($file->getSize() > CsvFile::maxUploadKilobytes() * 1024) {
@@ -60,7 +66,11 @@ class SalesImports
 
         // Run Layer A (deterministic profiler) + Layer B (Mira hybrid semantic mapper) + Layer D initial quality check
         $profile = $this->inspector->inspect($csv);
-        $semantic = $this->mapper->analyze($business, $csv, $profile, $name, $allowAi);
+        $semantic = $this->mapper->analyze($business, $csv, $profile, $name, $allowAi, $useSavedProfile);
+        if ($currencyError = $this->currencyError($business, $csv, $semantic['mapping'])) {
+            $semantic['can_auto_import'] = false;
+            array_unshift($semantic['clarifications'], ['field' => 'currency', 'question' => $currencyError, 'severity' => 'blocking']);
+        }
         $quality = $this->quality->assess($profile, $semantic);
 
         $stageLabel = match (true) {
@@ -78,6 +88,7 @@ class SalesImports
         ];
 
         $metadata = [
+            'simulated' => ($format['simulated'] ?? false) === true,
             'profile' => $profile,
             'semantic' => $semantic,
             'quality' => $quality,
@@ -120,11 +131,104 @@ class SalesImports
         }
     }
 
+    /** @return array{review: array, replacement_id: int|null} */
+    public function repairSummary(Business $business, int $importId, User $owner, bool $apply): array
+    {
+        $replacement = null;
+        try {
+            return DB::transaction(function () use ($business, $importId, $owner, $apply, &$replacement) {
+                $locked = Business::query()->lockForUpdate()->findOrFail($business->id);
+                Gate::forUser($owner)->authorize('update', $locked);
+                $original = $locked->imports()->findOrFail($importId);
+                if ($original->status !== ImportStatus::Committed || $original->superseded_revision !== null
+                    || $original->dataset_type !== DatasetClassifier::TYPE_MONTHLY_SUMMARY
+                    || $original->currency_code !== $locked->currency_code) {
+                    throw ValidationException::withMessages(['import' => 'Choose a current committed monthly summary in the business currency.']);
+                }
+                if ($apply && $locked->workflows()->whereIn('status', AiWorkflow::ACTIVE)->exists()) {
+                    throw ValidationException::withMessages(['import' => 'Finish the active analysis before correcting its dataset.']);
+                }
+                $csv = $this->read($original);
+                $profile = $this->inspector->inspect($csv);
+                $semantic = $this->mapper->analyze($locked, $csv, $profile, $original->original_name, allowAi: false, useSavedProfile: false);
+                $mapping = $semantic['mapping'];
+                $type = $semantic['dataset']['type'];
+                $legacyGrossAsNet = ($original->column_mapping['revenue'] ?? null) === ($mapping['gross_revenue'] ?? null);
+                $missingReportedFields = array_filter(SummaryFinancialFields::MONEY, fn (string $field) => isset($mapping[$field]) && ! isset($original->column_mapping[$field]));
+                if ($type !== $original->dataset_type || ! $semantic['can_auto_import']
+                    || ! isset($mapping['gross_revenue'], $mapping['revenue'], $mapping['total_cost'], $mapping['returns_refunds'])
+                    || (! $legacyGrossAsNet && $missingReportedFields === [])
+                    || $this->currencyError($locked, $csv, $mapping) !== null) {
+                    throw ValidationException::withMessages(['import' => 'This import does not match a supported summary mapping correction.']);
+                }
+                $dateFormat = $profile['date_detection']['format'];
+                $decimalMark = $profile['decimal_mark'];
+                $review = $this->summaries->process($locked, $csv, $type, $original->source_system, $mapping, $profile, $dateFormat, $decimalMark, replacingImport: $original->id);
+                if ($review['error_count'] !== 0 || $review['new_sales'] !== $original->salesSummaries()->count() || $review['new_sales'] === 0) {
+                    throw ValidationException::withMessages(['import' => 'The corrected file did not reconcile to the original summary row count. No records were changed.']);
+                }
+                if (! $legacyGrossAsNet && ! BigDecimal::of($original->salesSummaries()->sum('net_revenue'))->toScale(2, RoundingMode::HalfUp)->isEqualTo($review['total_net_revenue'])) {
+                    throw ValidationException::withMessages(['import' => 'Adding the missing fields would change previously reconciled net revenue. Review the source mapping before correction.']);
+                }
+                if (! $apply) {
+                    return ['review' => $review, 'replacement_id' => null];
+                }
+
+                $disk = Storage::disk('sales_imports');
+                $file = new UploadedFile($disk->path($original->private_storage_key), $original->original_name, 'text/csv', null, true);
+                $replacement = $this->stage($locked, $owner, $file, [
+                    ...($original->format_options ?? []),
+                    'simulated' => $original->isSimulated(),
+                ], useSavedProfile: false);
+                if (! hash_equals($original->file_hash, $replacement->file_hash)) {
+                    throw ValidationException::withMessages(['import' => 'The copied file no longer matches the committed export.']);
+                }
+                $replacement->update(['ingestion_metadata' => [...$replacement->ingestion_metadata, 'supersedes_import_id' => $original->id]]);
+                $original->update(['superseded_revision' => $locked->data_revision + 1]);
+                $coverageEnd = $original->coverage_end;
+                $existingPartialPeriods = $original->salesSummaries()->where('reporting_period_status', 'partial')->distinct()->pluck('period_start');
+                $firstPartialPeriod = collect([$review['first_partial_period'], ...$existingPartialPeriods])->filter()->min();
+                if ($coverageEnd !== null && $firstPartialPeriod !== null) {
+                    $coverageEnd = min($coverageEnd, DataCoverageIntelligence::dayBefore($firstPartialPeriod));
+                }
+                $coverageStart = $original->coverage_start;
+                if ($coverageEnd === null || $coverageStart === null || $coverageEnd < $coverageStart) {
+                    $coverageStart = $coverageEnd = null;
+                }
+                $this->preview($locked, $replacement, new ImportOptions(
+                    $original->source_system, $mapping, false, $coverageStart, $coverageEnd,
+                    $dateFormat, $decimalMark, smartNormalize: true, datasetType: $type,
+                ));
+                $replacement->refresh();
+                if ($replacement->preview_token === null) {
+                    throw ValidationException::withMessages(['import' => 'The corrected preview failed. No records were changed.']);
+                }
+                $this->commit($locked, $replacement, $owner, $replacement->preview_token);
+                if ($existingPartialPeriods->isNotEmpty()) {
+                    $replacement->salesSummaries()->whereIn('period_start', $existingPartialPeriods)->update(['reporting_period_status' => 'partial']);
+                    $replacement->refresh();
+                    $replacement->update(['ingestion_metadata' => [...$replacement->ingestion_metadata, 'first_partial_period' => $firstPartialPeriod]]);
+                }
+                AuditLog::query()->create([
+                    'actor_user_id' => $owner->id, 'action' => 'sales_summary.mapping_corrected', 'occurred_at' => now(),
+                    'safe_metadata' => ['business_id' => $locked->id, 'original_import_id' => $original->id, 'replacement_import_id' => $replacement->id],
+                ]);
+
+                return ['review' => $review, 'replacement_id' => $replacement->id];
+            });
+        } catch (Throwable $error) {
+            if ($replacement !== null) {
+                rescue(fn () => Storage::disk('sales_imports')->delete($replacement->private_storage_key));
+            }
+            throw $error;
+        }
+    }
+
     /**
      * Smart Auto Import: stage -> Mira inspect & map -> preview -> commit automatically
      * ONLY when structure, mappings, and dates are unambiguous and validation passes with zero errors.
      *
-     * @param  array{delimiter?: string, encoding?: string, skip_rows?: int, has_header?: bool}  $format
+     * @param  array{delimiter?: string, encoding?: string, skip_rows?: int, has_header?: bool, simulated?: bool}  $format
      * @return array{import: DataImport, auto_committed: bool, reason: string|null}
      */
     public function smartImport(
@@ -159,31 +263,7 @@ class SalesImports
             return ['import' => $import->fresh(), 'auto_committed' => false, 'reason' => $firstQuestion];
         }
 
-        $datasetType = (string) $semantic['dataset']['type'];
-        $mapping = $semantic['mapping'];
-        $dateFormat = (string) ($profile['date_detection']['format'] ?? 'Y-m-d');
-        $decimalMark = (string) ($profile['decimal_mark'] ?? '.');
-        $source = (string) ($semantic['suggested_source'] ?? 'csv-import');
-        $discountMode = (string) ($semantic['discount_mode'] ?? 'amount');
-
-        $options = new ImportOptions(
-            source: $source,
-            columns: $mapping,
-            createProducts: true,
-            coverageStart: null,
-            coverageEnd: null,
-            dateFormat: $dateFormat,
-            decimalMark: $decimalMark,
-            oneLinePerSale: false,
-            smartNormalize: true,
-            autoGenerateIds: ($mapping['sale_id'] ?? null) === null || ($mapping['line_id'] ?? null) === null,
-            autoGenerateSkus: ($mapping['sku'] ?? null) === null,
-            skipSummaryRows: true,
-            discountMode: $discountMode,
-            datasetType: $datasetType,
-        );
-
-        $this->preview($business, $import, $options);
+        $this->preview($business, $import, $this->automaticOptions($semantic, $profile));
         $fresh = $import->fresh();
         if ($fresh === null || $fresh->status !== ImportStatus::Ready || $fresh->preview_token === null) {
             return [
@@ -196,6 +276,51 @@ class SalesImports
         $this->commit($business, $fresh, $user, $fresh->preview_token);
 
         return ['import' => $fresh->fresh() ?? $fresh, 'auto_committed' => true, 'reason' => null];
+    }
+
+    public function refreshDocumentPreview(Business $business, int $importId, User $owner): DataImport
+    {
+        return DB::transaction(function () use ($business, $importId, $owner) {
+            $locked = Business::query()->lockForUpdate()->findOrFail($business->id);
+            Gate::forUser($owner)->authorize('update', $locked);
+            $import = $locked->imports()->lockForUpdate()->findOrFail($importId);
+            if ($import->status === ImportStatus::Committed) {
+                throw ValidationException::withMessages(['preview' => 'Only an uncommitted upload can have its preview refreshed.']);
+            }
+            $csv = $this->read($import);
+            $profile = $this->inspector->inspect($csv);
+            $semantic = $this->mapper->analyze($locked, $csv, $profile, $import->original_name, allowAi: false, useSavedProfile: false);
+            if ($semantic['dataset']['type'] !== DatasetClassifier::TYPE_DETAILED || ! $semantic['can_auto_import']) {
+                throw ValidationException::withMessages(['preview' => 'This upload needs manual review before a detailed document preview can be refreshed.']);
+            }
+            $import->update(['ingestion_metadata' => [
+                ...($import->ingestion_metadata ?? []), 'profile' => $profile, 'semantic' => $semantic,
+            ]]);
+            $this->preview($locked, $import, $this->automaticOptions($semantic, $profile, $import));
+
+            return $import->refresh();
+        }, 3);
+    }
+
+    private function automaticOptions(array $semantic, array $profile, ?DataImport $import = null): ImportOptions
+    {
+        $mapping = $semantic['mapping'];
+
+        return new ImportOptions(
+            source: $import?->source_system ?? $semantic['suggested_source'] ?? 'csv-import',
+            columns: $mapping,
+            createProducts: $import?->create_products ?? true,
+            coverageStart: $import?->coverage_start,
+            coverageEnd: $import?->coverage_end,
+            dateFormat: (string) ($profile['date_detection']['format'] ?? 'Y-m-d'),
+            decimalMark: (string) ($profile['decimal_mark'] ?? '.'),
+            smartNormalize: true,
+            autoGenerateIds: ($mapping['sale_id'] ?? null) === null || ($mapping['line_id'] ?? null) === null,
+            autoGenerateSkus: ($mapping['sku'] ?? null) === null,
+            skipSummaryRows: true,
+            discountMode: (string) ($semantic['discount_mode'] ?? 'amount'),
+            datasetType: (string) $semantic['dataset']['type'],
+        );
     }
 
     public function preview(Business $business, DataImport $import, ImportOptions $options): void
@@ -213,11 +338,17 @@ class SalesImports
             }
 
             $csv = $this->read($current);
+            if ($currencyError = $this->currencyError($lockedBusiness, $csv, $options->columns)) {
+                throw ValidationException::withMessages(['mapping' => $currencyError]);
+            }
             $meta = $current->ingestion_metadata ?? [];
             $profile = $meta['profile'] ?? $this->inspector->inspect($csv);
             $datasetType = $options->datasetType !== '' ? $options->datasetType : ($current->dataset_type ?: DatasetClassifier::TYPE_DETAILED);
 
             if (SummaryDatasetImporter::isSummaryType($datasetType)) {
+                if ($this->classifier->classify($profile, $options->columns)['type'] === DatasetClassifier::TYPE_DETAILED) {
+                    throw ValidationException::withMessages(['dataset_type' => 'These columns represent detailed invoices. Select Detailed sales transactions to preserve the document IDs and exact dates.']);
+                }
                 $wideYear = isset($current->format_options['wide_year']) ? (int) $current->format_options['wide_year'] : null;
                 $review = $this->summaries->process(
                     $lockedBusiness, $csv, $datasetType, $options->source, $options->columns,
@@ -226,6 +357,7 @@ class SalesImports
             } else {
                 $review = $this->review->inspect($lockedBusiness, $csv, $options);
             }
+            $this->validateSummaryCoverage($review, $options);
 
             if ($review['error_count'] === 0 && $this->reinterpretsCommittedFile($lockedBusiness, $current, $options, $review['new_sales'])) {
                 $review['error_count'] = 1;
@@ -331,6 +463,9 @@ class SalesImports
             );
 
             $csv = $this->read($current);
+            if ($currencyError = $this->currencyError($lockedBusiness, $csv, $options->columns)) {
+                throw ValidationException::withMessages(['mapping' => $currencyError]);
+            }
             $meta = $current->ingestion_metadata ?? [];
             $profile = $meta['profile'] ?? $this->inspector->inspect($csv);
 
@@ -353,6 +488,7 @@ class SalesImports
             if ($review['error_count'] !== 0) {
                 throw ValidationException::withMessages(['preview' => 'The file no longer passes validation. Preview it again.']);
             }
+            $this->validateSummaryCoverage($review, $options);
             if ($this->reinterpretsCommittedFile($lockedBusiness, $current, $options, $review['new_sales'])) {
                 throw ValidationException::withMessages(['preview' => self::REINTERPRETED_FILE]);
             }
@@ -372,6 +508,7 @@ class SalesImports
                 ...($meta['stages'] ?? []),
                 'uploaded' => true, 'inspected' => true, 'mapped' => true, 'validated' => true, 'committed' => true,
             ];
+            $meta['first_partial_period'] = $review['first_partial_period'] ?? null;
 
             // Compute actual recorded bounds & reporting frequency deterministically from committed records
             if (SummaryDatasetImporter::isSummaryType($datasetType)) {
@@ -399,6 +536,10 @@ class SalesImports
             $frequency = $isUndatedProductSummary
                 ? 'undated'
                 : DataCoverageIntelligence::detectFrequency($distinctDates, $datasetType, (int) ($review['rows'] ?? 0));
+            if (SummaryDatasetImporter::isSummaryType($datasetType) && $recordedPeriods > 0) {
+                $grains = $current->salesSummaries()->whereNotNull('period_start')->distinct()->pluck('granularity');
+                $frequency = $grains->count() === 1 ? $grains->first() : ($grains->isEmpty() ? $frequency : 'irregular');
+            }
             $hasExplicitCoverage = ! $isUndatedProductSummary && $options->coverageStart !== null && $options->coverageEnd !== null;
 
             $current->update([
@@ -543,6 +684,7 @@ class SalesImports
                 'data_import_id' => $current->id, 'source_system' => $options->source,
                 'external_id' => $saleData['external_id'], 'business_date' => $saleData['date'],
                 'source_fingerprint' => $saleData['fingerprint'],
+                ...$saleData['document'],
             ]);
 
             foreach ($saleData['lines'] as $row => $line) {
@@ -551,6 +693,8 @@ class SalesImports
                     'product_id' => $productIds[$line['sku']], 'external_line_id' => $line['line_id'],
                     'source_row_number' => $row, 'quantity' => $line['quantity'], 'unit_price' => $line['unit_price'],
                     'line_discount' => $line['line_discount'], 'unit_cost' => $line['unit_cost'],
+                    'reported_gross' => $line['reported_gross'], 'reported_cogs' => $line['reported_cogs'],
+                    'shipping' => $line['shipping'],
                 ];
                 if (count($rows) === 75) {
                     DB::table('transaction_items')->insert($rows);
@@ -580,11 +724,31 @@ class SalesImports
         return CsvFile::open($path, $import->format_options ?? []);
     }
 
+    private function validateSummaryCoverage(array $review, ImportOptions $options): void
+    {
+        if ($options->coverageEnd === null || ($review['first_partial_period'] ?? null) === null) {
+            return;
+        }
+
+        $latestConfirmableDay = DataCoverageIntelligence::dayBefore($review['first_partial_period']);
+        if ($options->coverageEnd > $latestConfirmableDay) {
+            throw ValidationException::withMessages(['coverage_end' => 'Complete coverage can only be confirmed through '.$latestConfirmableDay.'.']);
+        }
+    }
+
+    private function currencyError(Business $business, CsvFile $csv, array $mapping): ?string
+    {
+        $currencies = ValueNormalizer::mappedMoneyCurrencies($csv->headers, $mapping);
+
+        return $currencies === [] || $currencies === [$business->currency_code] ? null
+            : 'Mapped amounts use '.implode(', ', $currencies).', but this business uses '.$business->currency_code.'. Select a business with the matching currency or provide an explicitly converted export.';
+    }
+
     private function reinterpretsCommittedFile(Business $business, DataImport $import, ImportOptions $options, int $newSales): bool
     {
         return $newSales > 0
             && $business->imports()->where('status', ImportStatus::Committed->value)
-                ->where('source_system', $options->source)->where('file_hash', $import->file_hash)->exists();
+                ->whereNull('superseded_revision')->where('source_system', $options->source)->where('file_hash', $import->file_hash)->exists();
     }
 
     /**

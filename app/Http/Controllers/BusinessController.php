@@ -175,7 +175,7 @@ class BusinessController extends Controller
 
             $lockedBusiness->fill($request->validated());
             $frozenFields = array_intersect_key($lockedBusiness->getDirty(), array_flip(['currency_code', 'timezone']));
-            if ($frozenFields !== [] && $lockedBusiness->sales()->exists()) {
+            if ($frozenFields !== [] && ($lockedBusiness->sales()->exists() || $lockedBusiness->salesSummaries()->exists())) {
                 throw ValidationException::withMessages(array_fill_keys(array_keys($frozenFields), 'Currency and timezone are locked after the first sale import.'));
             }
 

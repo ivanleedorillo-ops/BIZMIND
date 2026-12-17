@@ -12,6 +12,8 @@ final class SalesTotals
 {
     public int $transactions = 0;
 
+    public int $creditNotes = 0;
+
     private int $lines = 0;
 
     private int $summaryRows = 0;
@@ -20,25 +22,40 @@ final class SalesTotals
 
     private int $costedLines = 0;
 
+    private int $shippedLines = 0;
+
     private BigDecimal $revenue;
 
     private BigDecimal $cost;
 
     private BigDecimal $quantity;
 
+    private BigDecimal $creditNet;
+
+    private BigDecimal $shipping;
+
     public function __construct()
     {
         $this->revenue = BigDecimal::zero();
         $this->cost = BigDecimal::zero();
         $this->quantity = BigDecimal::zero();
+        $this->creditNet = BigDecimal::zero();
+        $this->shipping = BigDecimal::zero();
     }
 
-    public function record(BigDecimal $amount, ?BigDecimal $cost, BigDecimal $quantity): void
+    public function record(BigDecimal $amount, ?BigDecimal $cost, BigDecimal $quantity, bool $credit = false, ?BigDecimal $shipping = null): void
     {
         $this->lines++;
         $this->hasQuantity = true;
         $this->revenue = $this->revenue->plus($amount);
         $this->quantity = $this->quantity->plus($quantity);
+        if ($credit) {
+            $this->creditNet = $this->creditNet->plus($amount);
+        }
+        if ($shipping !== null) {
+            $this->shippedLines++;
+            $this->shipping = $this->shipping->plus($shipping);
+        }
         if ($cost !== null) {
             $this->costedLines++;
             $this->cost = $this->cost->plus($cost);
@@ -63,6 +80,10 @@ final class SalesTotals
     public function add(self $other): void
     {
         $this->transactions += $other->transactions;
+        $this->creditNotes += $other->creditNotes;
+        $this->creditNet = $this->creditNet->plus($other->creditNet);
+        $this->shippedLines += $other->shippedLines;
+        $this->shipping = $this->shipping->plus($other->shipping);
         $this->lines += $other->lines;
         $this->summaryRows += $other->summaryRows;
         $this->hasQuantity = $this->hasQuantity || $other->hasQuantity;
@@ -84,7 +105,7 @@ final class SalesTotals
 
     public function isSummaryOnly(): bool
     {
-        return $this->summaryRows > 0 && $this->transactions === 0;
+        return $this->summaryRows > 0 && $this->transactions === 0 && $this->creditNotes === 0;
     }
 
     /**
@@ -99,9 +120,13 @@ final class SalesTotals
 
         return [
             'revenue' => $known ? (string) $this->revenue->toScale($scale) : null,
-            'transactions' => $summaryOnly ? null : ($this->transactions > 0 || $complete ? $this->transactions : null),
-            'average_transaction_value' => $known && $this->transactions > 0
-                ? (string) $this->revenue->dividedBy($this->transactions, $scale, RoundingMode::HalfUp) : null,
+            'transactions' => $summaryOnly ? null : ($this->transactions > 0 || $this->creditNotes > 0 || $complete ? $this->transactions : null),
+            'credit_notes' => $this->transactions > 0 || $this->creditNotes > 0 ? $this->creditNotes : null,
+            'signed_credit_net' => $this->creditNotes > 0 ? (string) $this->creditNet->toScale($scale) : null,
+            'completed_sales_net' => $this->transactions > 0 && $this->summaryRows === 0 ? (string) $this->revenue->minus($this->creditNet)->toScale($scale) : null,
+            'shipping' => $this->lines > 0 && $this->lines === $this->shippedLines ? (string) $this->shipping->toScale($scale, RoundingMode::HalfUp) : null,
+            'average_transaction_value' => $known && $this->transactions > 0 && $this->summaryRows === 0
+                ? (string) $this->revenue->minus($this->creditNet)->dividedBy($this->transactions, $scale, RoundingMode::HalfUp) : null,
             'gross_profit' => $profit === null ? null : (string) $profit->toScale($scale),
             'gross_margin' => $profit !== null && $this->revenue->isPositive()
                 ? (string) $profit->multipliedBy(100)->dividedBy($this->revenue, 2, RoundingMode::HalfUp) : null,

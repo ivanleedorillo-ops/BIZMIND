@@ -34,6 +34,7 @@ type Forecast = {
     cutoff: string;
     horizon: number;
     source: string | null;
+    simulatedData?: boolean;
     review?: ForecastFreshness;
     data: {
         granularity?: 'week' | 'month' | 'undated';
@@ -43,6 +44,7 @@ type Forecast = {
             | 'short_history'
             | 'recorded_history_short'
             | 'monthly_history_short'
+            | 'unsupported_forecast_grain'
             | 'undated_product_summary'
             | null;
         message?: string;
@@ -52,6 +54,11 @@ type Forecast = {
         model: string | null;
         model_label: string | null;
         range_blocks: number;
+        evaluation?: {
+            method: 'rolling_origin';
+            origins: number;
+            horizon: number;
+        };
         history: (Week & {
             days?: number;
             confirmed_days: number;
@@ -69,6 +76,8 @@ type Forecast = {
             mae: string;
             rmse: string;
             mape: string | null;
+            wape?: string | null;
+            bias_pct?: string | null;
         }[];
     };
 };
@@ -104,6 +113,8 @@ const reasons = {
         'The source needs 16 consecutive complete calendar weeks with recorded sales for this estimate.',
     monthly_history_short:
         'Monthly summary datasets need at least 6 consecutive calendar months with recorded revenue for a monthly forecast.',
+    unsupported_forecast_grain:
+        'Select a consistent weekly or monthly sales source for a forecast.',
     undated_product_summary:
         'Revenue forecasting is unavailable because this report contains aggregated product sales without historical reporting dates.',
     short_history:
@@ -314,7 +325,7 @@ function Projection({ forecast }: { forecast: Forecast }) {
                     </dd>
                     <dd className="text-xs text-muted-foreground">
                         {selectedModel
-                            ? `Holdout MAE ${money(selectedModel.mae, currency)}`
+                            ? `${data.evaluation ? 'Backtest' : 'Holdout'} MAE ${money(selectedModel.mae, currency)}`
                             : 'Lowest holdout error'}
                     </dd>
                 </div>
@@ -466,8 +477,8 @@ function Projection({ forecast }: { forecast: Forecast }) {
                 </div>
                 <p className="text-xs text-muted-foreground">
                     {hasRange
-                        ? `Ranges use observed errors from ${data.range_blocks} earlier four-week tests. Future revenue can fall outside these ranges.`
-                        : 'Historical error ranges are unavailable until at least eight earlier four-week tests can be calculated.'}
+                        ? `Ranges use observed errors from ${data.range_blocks} historical tests. Future revenue can fall outside these ranges.`
+                        : 'Historical error ranges require at least eight usable historical tests.'}
                 </p>
             </section>
         </>
@@ -550,21 +561,35 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                         </p>
                     </div>
                 )}
-                <p className="mt-1 text-sm text-muted-foreground">
-                    Each model was fit on {data.training_weeks} earlier{' '}
-                    {unitPlural} and evaluated on the last {data.holdout.length}{' '}
-                    {unitPlural} of{' '}
-                    {forecast.basis === 'recorded'
-                        ? 'recorded sales'
-                        : 'confirmed sales'}{' '}
-                    together. The model with the lowest mean absolute error was
-                    then refit on all {data.eligible_weeks} {unitPlural}.
-                </p>
+                {data.evaluation ? (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        Compared all candidates at {data.evaluation.origins}{' '}
+                        historical cutoffs over the same{' '}
+                        {data.evaluation.horizon}-month horizon. Each test
+                        trained on months before its cutoff. The model with the
+                        lowest mean absolute error was refit on all eligible
+                        months.
+                    </p>
+                ) : (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        Each model was fit on {data.training_weeks} earlier{' '}
+                        {unitPlural} and evaluated on the last{' '}
+                        {data.holdout.length} {unitPlural} of{' '}
+                        {forecast.basis === 'recorded'
+                            ? 'recorded sales'
+                            : 'confirmed sales'}{' '}
+                        together. The model with the lowest mean absolute error
+                        was then refit on all {data.eligible_weeks} {unitPlural}
+                        .
+                    </p>
+                )}
             </div>
             <div className="overflow-x-auto rounded-md border">
                 <table className="w-full text-left text-sm [&_td]:p-2.5 [&_th]:p-2.5">
                     <caption className="sr-only">
-                        Model comparison on the four-week holdout
+                        {data.evaluation
+                            ? 'Rolling-origin model comparison'
+                            : 'Model comparison on the holdout'}
                     </caption>
                     <thead className="bg-muted/60">
                         <tr>
@@ -582,6 +607,16 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                                     MAPE
                                 </abbr>
                             </th>
+                            {data.evaluation && (
+                                <>
+                                    <th scope="col" className="text-right">
+                                        WAPE
+                                    </th>
+                                    <th scope="col" className="text-right">
+                                        Bias
+                                    </th>
+                                </>
+                            )}
                         </tr>
                     </thead>
                     <tbody>
@@ -609,6 +644,20 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                                         ? 'Unavailable'
                                         : `${exactDecimal(model.mape)}%`}
                                 </td>
+                                {data.evaluation && (
+                                    <>
+                                        <td className="text-right tabular-nums">
+                                            {model.wape == null
+                                                ? 'Unavailable'
+                                                : `${model.wape}%`}
+                                        </td>
+                                        <td className="text-right tabular-nums">
+                                            {model.bias_pct == null
+                                                ? 'Unavailable'
+                                                : `${model.bias_pct}%`}
+                                        </td>
+                                    </>
+                                )}
                             </tr>
                         ))}
                     </tbody>
@@ -727,6 +776,11 @@ export default function RevenueForecastPage(props: Props) {
             }
         >
             <ForecastFilters key={forecast.id} {...props} />
+            {forecast.simulatedData && (
+                <p className="pixel-callout pixel-callout-warning text-sm">
+                    This forecast uses simulated or sample sales data.
+                </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
                 <p>
                     {forecast.source ?? 'All sources'} ·{' '}

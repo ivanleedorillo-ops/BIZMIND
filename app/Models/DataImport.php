@@ -18,6 +18,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  */
 class DataImport extends Model
 {
+    public function isSimulated(): bool
+    {
+        return ($this->ingestion_metadata['simulated'] ?? false) === true;
+    }
+
     protected $fillable = [
         'uploaded_by', 'original_name', 'private_storage_key', 'file_hash', 'headers', 'format_options',
         'ingestion_metadata', 'status', 'dataset_type', 'import_profile_id', 'processing_stage',
@@ -25,6 +30,7 @@ class DataImport extends Model
         'completeness_status', 'reporting_frequency', 'recorded_start', 'recorded_end', 'recorded_periods',
         'confirmed_zero_dates', 'coverage_confirmed_at', 'coverage_confirmed_by', 'coverage_confirmation_method',
         'preview_revision', 'preview_token', 'committed_revision', 'committed_at',
+        'superseded_revision',
     ];
 
     protected $hidden = ['private_storage_key'];

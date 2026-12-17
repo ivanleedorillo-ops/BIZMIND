@@ -10,9 +10,16 @@ type Props = {
         external_id: string;
         date: string;
         source: string;
+        simulated?: boolean;
         currency: string;
         importName: string;
         revision: number;
+        kind?: string;
+        status?: string | null;
+        originalDocument?: string | null;
+        fiscalPeriod?: string | null;
+        channel?: string | null;
+        region?: string | null;
     };
     lines: Paginated<{
         id: number;
@@ -24,6 +31,8 @@ type Props = {
         unit_price: string;
         line_discount: string;
         unit_cost: string | null;
+        reportedCogs?: string | null;
+        shipping?: string | null;
     }>;
     importUrl: string;
     salesUrl: string;
@@ -39,8 +48,8 @@ export default function SaleDetail({
     return (
         <DataPage
             embedded={embedded}
-            title={`Sale ${sale.external_id}`}
-            description={`${sale.date} · ${sale.source} · ${sale.currency}`}
+            title={`${sale.kind === 'credit_note' ? 'Credit note' : 'Sale'} ${sale.external_id}`}
+            description={`${sale.date} · ${sale.source} · ${sale.currency}${sale.simulated ? ' · Simulated data' : ''}`}
             back={{ label: 'Sales records', href: salesUrl }}
             actions={
                 <Button asChild variant="outline">
@@ -71,6 +80,24 @@ export default function SaleDetail({
                         Revision {sale.revision}
                     </dd>
                 </div>
+                {(
+                    [
+                        ['Source status', sale.status],
+                        ['Fiscal period', sale.fiscalPeriod],
+                        ['Channel', sale.channel],
+                        ['Region', sale.region],
+                        ['Original invoice reference', sale.originalDocument],
+                    ] as const
+                )
+                    .filter(([, value]) => value)
+                    .map(([label, value]) => (
+                        <div key={label}>
+                            <dt className="text-xs text-muted-foreground">
+                                {label}
+                            </dt>
+                            <dd className="mt-0.5 font-medium">{value}</dd>
+                        </div>
+                    ))}
             </dl>
             <div className="pixel-panel overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -83,6 +110,8 @@ export default function SaleDetail({
                                 { label: 'Unit price', right: true },
                                 { label: 'Discount', right: true },
                                 { label: 'Unit cost', right: true },
+                                { label: 'Reported COGS', right: true },
+                                { label: 'Shipping', right: true },
                                 { label: 'CSV row', right: true },
                             ].map(({ label, right }) => (
                                 <th
@@ -123,6 +152,12 @@ export default function SaleDetail({
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                     {line.unit_cost ?? 'Unknown'}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                    {line.reportedCogs ?? '—'}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                    {line.shipping ?? '—'}
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                     {line.row}

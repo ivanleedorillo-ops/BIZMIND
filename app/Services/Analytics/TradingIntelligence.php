@@ -4,6 +4,7 @@ namespace App\Services\Analytics;
 
 use App\Models\AnalyticsResult;
 use App\Models\Business;
+use App\Models\Sale;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -26,12 +27,15 @@ final class TradingIntelligence
         $to = (string) $snapshot->date_to;
         $recentStart = CarbonImmutable::parse($to, 'UTC')->startOfMonth()->subMonthsNoOverflow(2)->toDateString();
         $quarter = array_column($horizons, null, 'key')['90d'] ?? null;
-        $hasReceiptIds = ! ($coverage['synthetic_transactions'] ?? false) && $coverage['dataset_type'] === 'detailed';
+        $hasReceiptIds = ! ($coverage['synthetic_transactions'] ?? false)
+            && ! ($coverage['invoice_export_without_line_ids'] ?? false)
+            && $coverage['dataset_type'] === 'detailed';
         $receiptComparison = $hasReceiptIds && in_array($quarter['status'] ?? null, ['confirmed', 'provisional', 'no_change'], true);
         $priorFrom = $receiptComparison ? substr($quarter['previous_period'], 0, 10) : $from;
         $latestFrom = $receiptComparison ? substr($quarter['current_period'], 0, 10) : $from;
 
         $sales = $this->analytics->committedSales($business, $snapshot->source_system, $snapshot->data_revision)
+            ->where('document_kind', Sale::SALE)
             ->whereBetween('business_date', [min($priorFrom, $from), $to]);
         $lines = DB::table('transaction_items as item')
             ->joinSub($sales->select(['id', 'business_date'])->toBase(), 'sale', 'sale.id', '=', 'item.transaction_id')
@@ -40,6 +44,7 @@ final class TradingIntelligence
             ->select([
                 'item.id as item_id', 'item.transaction_id', 'sale.business_date', 'item.product_id',
                 'product.sku', 'product.name', 'item.quantity', 'item.unit_price', 'item.unit_cost', 'item.line_discount',
+                'item.reported_gross', 'item.reported_cogs',
             ])->lazyById(500, 'item.id', 'item_id');
 
         $products = [];
@@ -51,10 +56,7 @@ final class TradingIntelligence
             if (! $quantity->isPositive()) {
                 continue;
             }
-            $amount = $quantity->multipliedBy($this->decimal($line->unit_price, 4));
-            $gross = $amount->toScale($scale, RoundingMode::HalfUp);
-            $net = $amount->minus($this->decimal($line->line_discount, 4))->toScale($scale, RoundingMode::HalfUp);
-            $cost = $line->unit_cost === null ? null : $quantity->multipliedBy($this->decimal($line->unit_cost, 4))->toScale($scale, RoundingMode::HalfUp);
+            ['gross' => $gross, 'net' => $net, 'cost' => $cost] = TransactionAmounts::calculate($line, $scale);
             if ($receiptComparison && $date >= $priorFrom) {
                 $side = $date >= $latestFrom ? 'recent' : 'prior';
                 $receipt = &$receipts[$side][$line->transaction_id];

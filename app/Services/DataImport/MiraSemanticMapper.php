@@ -16,6 +16,10 @@ final class MiraSemanticMapper
         'sale_id', 'line_id', 'sale_date', 'period', 'sku', 'product_name',
         'category', 'quantity', 'unit_price', 'revenue', 'line_discount',
         'discount_percent', 'unit_cost', 'total_cost', 'gross_profit', 'currency',
+        'gross_revenue', 'returns_refunds', 'sales_channel', 'reported_orders',
+        'shipping', 'marketing', 'contribution_profit', 'contribution_pct', 'reported_gross_pct',
+        'reported_average_order', 'reported_average_unit', 'store', 'region',
+        'document_status', 'original_document',
     ];
 
     public const ALLOWED_TRANSFORMS = [
@@ -43,7 +47,7 @@ final class MiraSemanticMapper
         ],
         'period' => [
             'month', 'salesmonth', 'period', 'reportingmonth', 'billingmonth', 'yearmonth', 'buwan',
-            'periodstart', 'salesperiod', 'reportingperiod',
+            'periodstart', 'salesperiod', 'reportingperiod', 'week', 'yearweek', 'isoweek', 'quarter', 'yearquarter', 'year', 'reportingyear',
         ],
         'sku' => [
             'sku', 'productsku', 'itemsku', 'itemcode', 'productcode', 'stockcode',
@@ -63,10 +67,17 @@ final class MiraSemanticMapper
             'unitrate', 'presyo', 'srp', 'rate', 'listprice', 'saleprice',
         ],
         'revenue' => [
-            'revenue', 'sales', 'salesamount', 'grosssales', 'netsales', 'netrevenue', 'salesrevenue',
+            'revenue', 'sales', 'salesamount', 'netsales', 'netrevenue', 'salesrevenue',
             'totalamount', 'linetotal', 'totalsales', 'totalrevenue', 'amount', 'subtotal', 'benta',
             'kabuuangbenta', 'totalprice', 'extendedprice', 'total',
         ],
+        'gross_revenue' => ['grosssales', 'grosssalesamount', 'grossrevenue'],
+        'returns_refunds' => ['returnsrefunds', 'refunds', 'refundamount', 'totalrefunds', 'salesreturns'],
+        'sales_channel' => ['saleschannel', 'orderchannel', 'channel'],
+        'reported_orders' => ['ordercount', 'reportedorders', 'totalorders', 'numberoforders', 'transactioncount', 'transactions'],
+        'document_status' => ['orderstatus', 'documenttype', 'documentstatus', 'invoicetype', 'invoicestatus', 'transactiontype', 'transactionstatus'],
+        'original_document' => ['originalinvoice', 'originalinvoiceid', 'originaldocumentid', 'originalreceiptid', 'creditagainstid'],
+        ...SummaryFinancialFields::ALIASES,
         'line_discount' => [
             'linediscount', 'discount', 'discountamount', 'linediscountamount',
             'promodiscount', 'markdown', 'rebate', 'bawas', 'diskwento',
@@ -129,6 +140,7 @@ final class MiraSemanticMapper
         array $profile,
         string $originalName,
         bool $allowAi = true,
+        bool $useSavedProfile = true,
     ): array {
         $headers = $csv->headers;
         $fingerprint = ImportProfile::fingerprint($headers);
@@ -137,11 +149,14 @@ final class MiraSemanticMapper
         // Layer B Step 1 — Check tenant-scoped reusable Import Profile (0 AI calls!)
         // Guard: do not let a previously saved broken profile (e.g. transaction type missing sale_date)
         // permanently override valid deterministic product-summary detection.
-        $saved = $business->importProfiles()->where('header_fingerprint', $fingerprint)->first();
-        if ($saved instanceof ImportProfile && $this->profileMatchesHeaders($saved, $headers)) {
+        $saved = $useSavedProfile ? $business->importProfiles()->where('header_fingerprint', $fingerprint)->first() : null;
+        if ($saved instanceof ImportProfile && $this->profileMatchesHeaders($saved, $headers)
+            && $this->supportsSummaryFields($saved, $headers)) {
             $mapping = $this->normalizeMappingShape($saved->column_mapping, count($headers));
             $savedType = (string) ($saved->dataset_type ?: DatasetClassifier::TYPE_DETAILED);
-            $dataset = $this->classifier->describeType($savedType, $profile, $mapping);
+            $classified = $this->classifier->classify($profile, $mapping);
+            $dataset = SummaryDatasetImporter::isSummaryType($savedType) && $classified['type'] === DatasetClassifier::TYPE_DETAILED
+                ? $classified : $this->classifier->describeType($savedType, $profile, $mapping);
             $details = $this->buildDetailsFromProfile($mapping, $headers, $profile);
             [$transformations, $clarifications] = $this->evaluateTransformationsAndClarifications($dataset, $mapping, $profile, $details);
             $discountReview = collect($profile['columns'])->contains(function (array $column) use ($mapping, $saved): bool {
@@ -234,6 +249,34 @@ final class MiraSemanticMapper
         ];
     }
 
+    private function supportsSummaryFields(ImportProfile $saved, array $headers): bool
+    {
+        foreach ($headers as $header) {
+            $key = $this->semanticHeader($header);
+            foreach (['gross_revenue', 'returns_refunds', 'reported_orders', 'sales_channel', 'document_status', 'original_document', ...array_keys(SummaryFinancialFields::LABELS)] as $field) {
+                if (in_array($key, self::SEMANTIC_ALIASES[$field], true)
+                    && ! array_key_exists($field, $saved->column_mapping ?? [])) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private function semanticHeader(string $header): string
+    {
+        $key = (string) preg_replace('/[^a-z0-9]/', '', strtolower(ValueNormalizer::financialHeaderName($header)));
+        if ($key === 'contributionmargin' && ValueNormalizer::headerCurrency($header) !== null) {
+            return 'contributionmarginamount';
+        }
+        if ($key === 'contributionmargin' && str_contains($header, '%')) {
+            return 'contributionmarginpct';
+        }
+
+        return $key;
+    }
+
     /**
      * @param  array<string, mixed>  $profile
      * @return array{0: array<string, int|null>, 1: list<array<string, mixed>>, 2: list<array{field: string, question: string, severity: string, options?: list<string>}>}
@@ -253,6 +296,13 @@ final class MiraSemanticMapper
         $looksAggregateContext = preg_match('/\b(net[\s_-]*revenue|total[\s_-]*revenue|total[\s_-]*sales|net[\s_-]*sales|units[\s_-]*sold|month|period)\b/i', $joinedHeaders) === 1
             && preg_match('/\b(unit[\s_-]*price|selling[\s_-]*price|price[\s_-]*per[\s_-]*unit|receipt|invoice|sale[\s_-]*id|transaction[\s_-]*id)\b/i', $joinedHeaders) !== 1;
 
+        $explicitFields = [];
+        foreach (['sales_channel', 'reported_orders', 'gross_revenue', 'returns_refunds', 'total_cost', 'gross_profit', 'document_status', 'original_document', ...array_keys(SummaryFinancialFields::LABELS)] as $field) {
+            foreach ([str_replace('_', '', $field), ...self::SEMANTIC_ALIASES[$field]] as $alias) {
+                $explicitFields[$alias] = $field;
+            }
+        }
+
         // First pass: score each (field, column) pair using header aliases + value type compatibility
         $scores = [];
         foreach (self::ALLOWED_FIELDS as $field) {
@@ -260,8 +310,17 @@ final class MiraSemanticMapper
             $aliases = self::SEMANTIC_ALIASES[$field] ?? [];
             foreach ($columns as $col) {
                 $idx = (int) $col['index'];
-                $key = preg_replace('/[^a-z0-9]/', '', strtolower((string) $col['header'])) ?? '';
+                $key = $this->semanticHeader((string) $col['header']);
                 $type = (string) $col['inferred_type'];
+
+                if (isset($explicitFields[$key]) && $explicitFields[$key] !== $field) {
+                    continue;
+                }
+                if ($field === 'revenue' && in_array($key, ['netrevenue', 'netsales'], true) && $this->typeCompatibility($field, $col) > 0) {
+                    $scores[] = ['field' => $field, 'col' => $idx, 'score' => 1.1, 'evidence' => 'Explicit net revenue header ("'.$col['header'].'").'];
+
+                    continue;
+                }
 
                 // Guard: do not map wide month headers like "January" / "2026-01" into regular fields when wide report
                 if (count($profile['wide_month_columns'] ?? []) >= 2 && in_array($idx, array_column($profile['wide_month_columns'], 'index'), true)) {
@@ -468,14 +527,18 @@ final class MiraSemanticMapper
 
         return match ($field) {
             'sale_date' => $type === 'date' ? 1.0 : 0.0,
-            'period' => $type === 'month' ? 1.0 : ($type === 'date' ? 0.5 : 0.0),
+            'period' => $type === 'month' ? 1.0 : ($type === 'date' ? 0.5 : (
+                ValueNormalizer::parseReportingPeriod((string) ($col['samples'][0] ?? '')) !== null ? 0.9 : 0.0
+            )),
+            'reported_orders' => $type === 'integer' ? 1.0 : 0.0,
             'quantity' => ($type === 'integer' || $type === 'decimal') && ! $col['has_currency_symbols'] ? 1.0 : 0.0,
-            'unit_price', 'unit_cost', 'total_cost', 'gross_profit', 'revenue' => ($type === 'decimal' || $type === 'integer') ? ($col['has_currency_symbols'] ? 1.0 : 0.98) : 0.0,
+            'unit_price', 'unit_cost', 'total_cost', 'gross_profit', 'revenue', 'gross_revenue', 'returns_refunds',
+            'shipping', 'marketing', 'contribution_profit', 'reported_average_order', 'reported_average_unit' => ($type === 'decimal' || $type === 'integer') ? ($col['has_currency_symbols'] ? 1.0 : 0.98) : 0.0,
             'line_discount' => ($type === 'decimal' || $type === 'integer') ? 1.0 : 0.0,
-            'discount_percent' => ($type === 'percent' || $type === 'decimal' || $type === 'integer') ? 1.0 : 0.0,
+            'discount_percent', 'contribution_pct', 'reported_gross_pct' => ($type === 'percent' || $type === 'decimal' || $type === 'integer') ? 1.0 : 0.0,
             'currency' => $type === 'text' && (($col['samples'][0] ?? '') !== '' && strlen((string) $col['samples'][0]) <= 5) ? 1.0 : 0.0,
-            'sale_id', 'line_id', 'sku' => in_array($type, ['text', 'integer'], true) ? 1.0 : 0.0,
-            'product_name', 'category' => $type === 'text' ? 1.0 : 0.0,
+            'sale_id', 'line_id', 'sku', 'original_document' => in_array($type, ['text', 'integer'], true) ? 1.0 : 0.0,
+            'product_name', 'category', 'sales_channel', 'store', 'region', 'document_status' => $type === 'text' ? 1.0 : 0.0,
             default => 0.8,
         };
     }
@@ -515,19 +578,19 @@ final class MiraSemanticMapper
             $missingCore = ($mapping['sale_date'] === null)
                 || ($mapping['sku'] === null && $mapping['product_name'] === null)
                 || ($mapping['quantity'] === null)
-                || ($mapping['unit_price'] === null && $mapping['revenue'] === null);
+                || ($mapping['unit_price'] === null && ($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null);
 
             return $missingCore;
         }
         if ($type === DatasetClassifier::TYPE_DAILY_SUMMARY) {
-            return $mapping['sale_date'] === null || $mapping['revenue'] === null;
+            return $mapping['sale_date'] === null || ($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null;
         }
         if ($type === DatasetClassifier::TYPE_MONTHLY_SUMMARY) {
-            return $mapping['period'] === null || $mapping['revenue'] === null;
+            return $mapping['period'] === null || ($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null;
         }
         if ($type === DatasetClassifier::TYPE_PRODUCT_SUMMARY) {
             return ($mapping['product_name'] === null && $mapping['sku'] === null)
-                || ($mapping['revenue'] === null && ($mapping['quantity'] === null || $mapping['unit_price'] === null));
+                || (($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null && ($mapping['quantity'] === null || $mapping['unit_price'] === null));
         }
 
         return false;
@@ -853,7 +916,9 @@ final class MiraSemanticMapper
                 $transforms[] = 'Generate deterministic synthetic Sale IDs (SYN-...) for line-level records.';
             }
             if ($mapping['line_id'] === null) {
-                $transforms[] = 'Generate deterministic sequential Line IDs (L1, L2, ...) within each transaction.';
+                $transforms[] = $mapping['document_status'] !== null && $mapping['sale_id'] !== null
+                    ? 'Identify unmapped lines by their normalized contents within each document. Map line IDs if identical lines are separate purchases.'
+                    : 'Generate deterministic sequential Line IDs (L1, L2, ...) within each transaction.';
             }
             if ($mapping['sku'] === null && $mapping['product_name'] !== null) {
                 $transforms[] = 'Match existing business catalog products by normalized name or assign consistent internal SKUs (BIZ-SKU-...).';
@@ -887,7 +952,7 @@ final class MiraSemanticMapper
                     'severity' => 'blocking',
                 ];
             }
-            if ($mapping['unit_price'] === null && $mapping['revenue'] === null) {
+            if ($mapping['unit_price'] === null && ($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null) {
                 $clarifications[] = [
                     'field' => 'unit_price',
                     'question' => $foundPrefix.'we could not determine which column represents the selling price or line revenue.',
@@ -910,7 +975,7 @@ final class MiraSemanticMapper
                     'severity' => 'blocking',
                 ];
             }
-            if (($mapping['revenue'] ?? null) === null && (($mapping['quantity'] ?? null) === null || ($mapping['unit_price'] ?? null) === null)) {
+            if (($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null && (($mapping['quantity'] ?? null) === null || ($mapping['unit_price'] ?? null) === null)) {
                 $clarifications[] = [
                     'field' => 'revenue',
                     'question' => 'Please map Net/Total Revenue (or both Quantity and Unit Price) for this product sales summary.',
@@ -925,7 +990,7 @@ final class MiraSemanticMapper
                     'severity' => 'blocking',
                 ];
             }
-            if (($mapping['revenue'] ?? null) === null) {
+            if (($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null) {
                 $clarifications[] = [
                     'field' => 'revenue',
                     'question' => 'Daily sales summaries require a daily sales revenue column.',
@@ -940,7 +1005,7 @@ final class MiraSemanticMapper
                     'severity' => 'blocking',
                 ];
             }
-            if (($mapping['revenue'] ?? null) === null) {
+            if (($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) === null) {
                 $clarifications[] = [
                     'field' => 'revenue',
                     'question' => 'Monthly sales summaries require a monthly sales revenue column.',

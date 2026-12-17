@@ -22,7 +22,7 @@ final class DatasetClassifier
         self::TYPE_DETAILED => 'Detailed sales transactions',
         self::TYPE_LINES_NO_ID => 'Sales lines (auto-generated IDs)',
         self::TYPE_DAILY_SUMMARY => 'Daily sales summary',
-        self::TYPE_MONTHLY_SUMMARY => 'Monthly sales summary',
+        self::TYPE_MONTHLY_SUMMARY => 'Calendar-period sales summary',
         self::TYPE_PRODUCT_SUMMARY => 'Product sales summary',
         self::TYPE_WIDE_FORMAT => 'Wide-format sales report',
         self::TYPE_UNSUPPORTED => 'Unsupported non-sales file',
@@ -50,7 +50,7 @@ final class DatasetClassifier
         $hasProduct = ($mapping['product_name'] ?? null) !== null;
         $hasQty = ($mapping['quantity'] ?? null) !== null;
         $hasPrice = ($mapping['unit_price'] ?? null) !== null;
-        $hasRevenue = ($mapping['revenue'] ?? null) !== null;
+        $hasRevenue = ($mapping['revenue'] ?? $mapping['gross_revenue'] ?? null) !== null;
         $hasUnitCost = ($mapping['unit_cost'] ?? null) !== null;
         $hasTotalCost = ($mapping['total_cost'] ?? null) !== null;
         $hasGrossProfit = ($mapping['gross_profit'] ?? null) !== null;
@@ -76,6 +76,11 @@ final class DatasetClassifier
             return $this->describeType(self::TYPE_WIDE_FORMAT, $profile, $mapping);
         }
 
+        // A document ID and an exact date identify transactions even when a fiscal period accompanies them.
+        if ($hasSaleId && $hasDate && ($hasSku || $hasProduct) && ($hasQty || $hasPrice || $hasRevenue)) {
+            return $this->describeType(self::TYPE_DETAILED, $profile, $mapping);
+        }
+
         // Type E (Dated) — Product Sales Summary with Month/Period column
         if ($hasPeriod && ($hasProduct || $hasSku) && ($hasRevenue || ($hasQty && $hasPrice))) {
             return $this->describeType(self::TYPE_PRODUCT_SUMMARY, $profile, $mapping);
@@ -89,11 +94,6 @@ final class DatasetClassifier
         // Type C — Daily Sales Summary (Date + Revenue, no product/SKU and no sale ID)
         if ($hasDate && ! $hasProduct && ! $hasSku && ! $hasSaleId && $hasRevenue) {
             return $this->describeType(self::TYPE_DAILY_SUMMARY, $profile, $mapping);
-        }
-
-        // Type A — Detailed Sales Transactions (Sale ID + Date + Product/SKU + sales values)
-        if ($hasSaleId && $hasDate && ($hasSku || $hasProduct) && ($hasQty || $hasPrice || $hasRevenue)) {
-            return $this->describeType(self::TYPE_DETAILED, $profile, $mapping);
         }
 
         // Type B — Sales Lines Without Identifiers (Date + Product/SKU + Qty/Price/Revenue, missing Sale ID)
@@ -177,7 +177,7 @@ final class DatasetClassifier
                 'label' => self::LABELS[self::TYPE_MONTHLY_SUMMARY],
                 'supported' => true,
                 'chronological' => true,
-                'reason' => 'Detected monthly total revenue summary without product breakdown.',
+                'reason' => 'Detected calendar-period sales aggregates without individual products or receipts.',
                 'capabilities' => array_values(array_filter([
                     'monthly_revenue_trends',
                     'summary_reporting',
@@ -185,7 +185,9 @@ final class DatasetClassifier
                     $hasCost ? 'gross_profit_and_margin' : null,
                 ])),
                 'limitations' => array_values(array_filter([
-                    'Aggregate monthly revenue only: product-level rankings, category analysis, and daily transactions are unavailable.',
+                    ($mapping['category'] ?? null) !== null
+                        ? 'Category totals are reported. Product-level rankings and individual receipts are unavailable.'
+                        : 'Product and category rankings and individual receipts are unavailable.',
                     ! $hasCost ? 'Product costs are absent — gross profit and margin analysis are unavailable.' : null,
                 ])),
             ],

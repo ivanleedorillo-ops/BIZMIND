@@ -761,9 +761,11 @@ export function Section05FinancialAnalysis({
         [
             'Recorded net revenue',
             money(m.net_revenue, currency),
-            m.monthly_avg_revenue !== null
-                ? `Avg ${money(m.monthly_avg_revenue, currency)} / month`
-                : 'Total period net sales',
+            m.returns_refunds != null
+                ? `Reported returns and refunds ${money(m.returns_refunds, currency)}`
+                : m.monthly_avg_revenue !== null
+                  ? `Avg ${money(m.monthly_avg_revenue, currency)} / month`
+                  : 'Total period net sales',
         ],
         [
             'Verified COGS',

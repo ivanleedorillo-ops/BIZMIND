@@ -1,5 +1,33 @@
 # BIZMIND tasks
 
+## Detailed invoices and credit notes (17 December 2026)
+
+- [x] Reproduce the Clifton classification, invalid sign and summary deduplication failures.
+- [x] Prioritize exact invoice dates and document IDs, preserve fiscal metadata, and reconcile signed credit notes in the transaction ledger.
+- [x] Verify the unchanged fixture and its signed totals, purchase counts, shipping, regional evidence and mock report.
+- [x] Pass backend, MariaDB, frontend and office regression suites and verify Chrome, exports and all three PDFs.
+- [ ] Owner retests the file in the current Clifton workspace.
+
+## V1.4 financial integrity recovery (16 December 2026)
+
+- [x] Reproduce the incorrect Copperline mapping and trace the saved report back to source.
+- [x] Preserve declared financial fields and dimensions, reconcile expenses and contribution, and version the repair without changing saved reports.
+- [x] Guard reporting grain, compare monthly models across historical cutoffs, and use recent closed data for scenario planning.
+- [x] Verify the unchanged Copperline CSV, the mock workflow, all three PDFs, and the downloaded fixture results.
+- [x] Verify the backend, MariaDB, frontend and office suites and reopen both historical HarvestMart runs in Chrome.
+- [x] Carry the simulated-data declaration through import, exports, analytics, forecasts and report print views.
+- [ ] Obtain owner approval and repeat independent business acceptance before release.
+
+## Summary Sales Records and Catalog compatibility (16 December 2026)
+
+- [x] Trace Copperline import #84, the summary-only ledger, and saved Run #85. Verify the raw file totals and original field mapping.
+- [x] Render current summary sales and category-level records, preserve receipt details and manual catalog entries, and add authorized summary filtering, pagination and CSV export.
+- [x] Enforce currency, distinct reported orders, financial reconciliation and incomplete-month handling. Preserve historical evidence and correct the current ledger in revision 3.
+- [x] Add feature checks for summary-only, detailed-only, mixed sources, currency mismatches and versioned import correction.
+- [x] Validate the unchanged file in a complete mock analysis and verify the live local Copperline and HarvestMart screens in Chrome.
+- [x] Pass 201 SQLite, 10 MariaDB, 38 Vitest and 29 office tests, PHP and frontend checks, and the production build.
+- [ ] Owner approval for a new live analysis or a release commit.
+
 ## V1 final release validation (16 December 2026)
 
 - [x] Record the owner's external HarvestMart rating of 90/100 and preserve the V1 analytical benchmark.

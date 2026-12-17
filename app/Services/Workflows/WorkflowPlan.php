@@ -60,7 +60,10 @@ final class WorkflowPlan
         if ($needsChecks && in_array($coverageAction, $recommendations, true)) {
             $recommendations = [$coverageAction, ...array_values(array_diff($recommendations, [$coverageAction]))];
         }
-        $materialIds = ['investigate_receipt_decline', 'investigate_unit_cost', 'investigate_loss_sales'];
+        if (($intel['contribution_alert'] ?? null) !== null) {
+            $recommendations = array_values(array_unique(['investigate_contribution_loss', ...$recommendations]));
+        }
+        $materialIds = ['investigate_contribution_loss', 'investigate_receipt_decline', 'investigate_unit_cost', 'investigate_loss_sales'];
         $investigations = array_values(array_intersect($materialIds, $recommendations));
         $recommendations = [...$investigations, ...array_values(array_diff($recommendations, $investigations))];
 
@@ -229,6 +232,9 @@ final class WorkflowPlan
                 'health_assessment' => $intel['health'] ?? [],
                 'data_quality' => $dataQuality,
                 'financial_analysis' => $this->buildFinancialNarrative($planning, $intel, $quality),
+                'summary_performance' => $intel['summary_performance'] ?? null,
+                'transaction_dimensions' => $intel['transaction_dimensions'] ?? [],
+                'contribution_alert' => $intel['contribution_alert'] ?? null,
                 'sales_intelligence' => $this->buildSalesIntelligence($intel, $quality, $diagnostics),
                 'product_intelligence' => $intel['products'] ?? ['supported' => false],
                 'marketing_strategies' => $marketingStrategies,
@@ -440,11 +446,30 @@ final class WorkflowPlan
             $metrics[] = [
                 'name' => 'Net revenue',
                 'value' => $cur.' '.$this->fmt($fin['net_revenue']),
-                'meaning' => 'Total recorded sales after line discounts (before deducting cost of goods sold or operating overhead).',
+                'meaning' => 'Recorded sales after reported discounts and refunds, before cost of goods sold and operating expenses.',
                 'implication' => ($fin['gross_sales'] ?? null) !== null && ($fin['discount_rate_pct'] ?? null) !== null
                     ? sprintf('Gross sales before discounts totaled %s %s with an average discount rate of %s%%.', $cur, $this->fmt($fin['gross_sales']), $fin['discount_rate_pct'])
                     : 'Establishes the top-line sales baseline for this reporting scope.',
                 'next_step' => 'Review net revenue alongside gross profit weekly so promotional discounts do not hide margin erosion.',
+            ];
+        }
+
+        if (($fin['credit_notes'] ?? 0) > 0) {
+            $metrics[] = [
+                'name' => 'Credit notes and signed returns',
+                'value' => number_format($fin['credit_notes']).' · '.$cur.' '.$this->fmt($fin['signed_credit_net']),
+                'meaning' => 'Credit notes reverse reported sales and are already included in net revenue and net cost.',
+                'implication' => 'Purchase counts and average sale value use sales documents. Separate source invoice references are shown only when supplied.',
+                'next_step' => 'Track credit amounts and reasons using the original documents.',
+            ];
+        }
+        if (($fin['shipping'] ?? null) !== null) {
+            $metrics[] = [
+                'name' => 'Shipping and fulfillment',
+                'value' => $cur.' '.$this->fmt($fin['shipping']),
+                'meaning' => 'Reported fulfillment expenses include those attached to credit notes.',
+                'implication' => 'Gross profit excludes these shipping expenses.',
+                'next_step' => 'Review fulfillment expenses alongside product profitability.',
             ];
         }
 
@@ -500,7 +525,7 @@ final class WorkflowPlan
                     $this->fmt($leakage['discount_cost']),
                     $leakage['discount_rate_pct'] ?? 'n/a',
                 ),
-                'meaning' => 'Recorded discounts are the gap between gross sales and net revenue. They are a direct profit leakage only where the same units would otherwise have sold at full price; this dataset cannot prove that counterfactual.',
+                'meaning' => 'Recorded discounts reduce gross sales. Returns and refunds are separate adjustments where supplied. A discount is a direct loss only if those units would otherwise have sold at full price.',
                 'implication' => $topDiscount !== null
                     ? sprintf('%s carries the largest recorded discount (%s %s). Review whether the depth was planned and whether volume or basket size actually rose.', (string) ($topDiscount['name'] ?? 'The top item'), $cur, $this->fmt($topDiscount['discounts'] ?? null))
                     : 'No product-level discount concentration is available in this dataset.',
@@ -1606,7 +1631,7 @@ final class WorkflowPlan
         $topProfit = $prod['top_by_profit'][0] ?? null;
         $topProfitName = $topProfit !== null ? $topProfit['name'] : $leadName;
         if (str_starts_with($id, 'investigate_')) {
-            return $this->investigation($id, $intel['trading'] ?? [], $cur);
+            return $this->investigation($id, [...($intel['trading'] ?? []), 'contribution_alert' => $intel['contribution_alert'] ?? null], $cur);
         }
 
         return match ($id) {
@@ -1971,7 +1996,20 @@ final class WorkflowPlan
             && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
             && (float) $row['after']['gross_margin_pct'] < (float) $row['before']['gross_margin_pct']) ?? [];
         $loss = $trading['loss_making_sales'][0] ?? [];
+        $contribution = $trading['contribution_alert'] ?? [];
+        $observed = $contribution['observed'] ?? [];
         [$title, $category, $baseline, $owner, $steps, $metric, $support] = match ($id) {
+            'investigate_contribution_loss' => [
+                'Review contribution profitability for '.($contribution['channel'] ?? 'the affected channel'), 'Contribution profitability',
+                sprintf('%s reported %s %s contribution profit. The preceding year reported %s %s. Net revenue was %s %s, versus %s %s. Discounts, fulfillment and marketing were %s %s, %s %s and %s %s. These are observed costs and revenue movements.',
+                    $contribution['period'], $currency, $observed['contribution_profit'], $currency, $contribution['prior']['contribution_profit'] ?? 'unavailable',
+                    $currency, $observed['net_revenue'], $currency, $contribution['prior']['net_revenue'] ?? 'unavailable',
+                    $currency, $observed['discounts'] ?? 'unavailable', $currency, $observed['shipping'] ?? 'unavailable', $currency, $observed['marketing'] ?? 'unavailable'),
+                'Finance and channel leads',
+                ['Reconcile monthly discounts, refunds, marketing invoices and fulfillment charges against channel totals.', 'Compare the latest closed comparable months before changing spend. If the loss persists, test one discount or fulfillment change with a matched comparison period.', 'Review contribution after each closed month. Use marketing spend and sales together as observed figures until a controlled test supports attribution.'],
+                'Channel contribution profit in the affected period. Proposed target for a pilot: positive incremental contribution after measured costs.',
+                ['summary.contribution_loss', 'summary.shipping', 'summary.marketing', 'sales.discount_cost'],
+            ],
             'investigate_receipt_decline' => [
                 'Investigate the decline in average receipt value', 'Sales performance',
                 sprintf('Comparable 90-day receipt value moved from %s %s to %s %s across %s and %s recorded receipts.',
@@ -2017,7 +2055,9 @@ final class WorkflowPlan
             'risk' => 'Different coverage, pack sizes or operating conditions can distort the comparison.',
             'risk_mitigation' => 'Confirm source completeness and compare like-for-like records before acting.',
             'dependencies' => 'Verify affected source records before any pilot. Obtain owner approval for changes in spend or prices.',
-            'decision_rule' => 'Stop if source checks contradict the finding or the test reduces gross profit. Continue while evidence is consistent. Scale only after a repeated gross-profit improvement and owner approval.',
+            'decision_rule' => $id === 'investigate_contribution_loss'
+                ? 'Stop or revise the pilot if incremental contribution is zero or negative, or source coverage is incomplete. Expand only after a repeat improvement in a comparable closed month and owner approval.'
+                : 'Stop if source checks contradict the finding or the test reduces gross profit. Continue while evidence is consistent. Scale only after a repeated gross-profit improvement and owner approval.',
             'review_schedule' => 'Review at day 7 and after each comparable week during a pilot.',
             'data_limitations' => 'Recorded sales show observed financial changes. Confirm the cause with the original source records.',
         ];

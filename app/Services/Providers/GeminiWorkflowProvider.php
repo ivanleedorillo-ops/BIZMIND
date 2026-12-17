@@ -35,6 +35,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             'task_revision' => $request->revision,
             'options' => (object) $request->options,
             'evidence' => (object) $request->evidence,
+            'dataset_capabilities' => $request->capabilities,
         ], JSON_THROW_ON_ERROR);
 
         if (strlen($userPayload) > self::MAX_USER_CHARS) {

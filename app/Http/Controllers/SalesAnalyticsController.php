@@ -37,6 +37,10 @@ class SalesAnalyticsController extends Controller
 
         $group = $filters['group'] ?? null;
         $source = $request->has('source') ? ($filters['source'] ?? null) : $defaultSource;
+        $minimum = $this->analytics->minimumSummaryGroup($business, $source);
+        if ($minimum !== null && ($group === null || array_search($group, SalesWindow::GROUPS, true) < array_search($minimum, SalesWindow::GROUPS, true))) {
+            $group = $minimum;
+        }
         $preset = $filters['preset'] ?? null;
         $resolved = $preset === null ? null : $this->scope->resolve($business, $preset, $filters['from'] ?? null, $filters['to'] ?? null, $source);
         $window = isset($resolved['from'], $resolved['to'])
@@ -80,6 +84,7 @@ class SalesAnalyticsController extends Controller
                 'data' => $snapshot->metrics_and_provenance,
             ],
             'availableRange' => $this->analytics->availableDateRange($business, $snapshot->source_system),
+            'minimumGroup' => $this->analytics->minimumSummaryGroup($business, $snapshot->source_system),
             'canConfirmCoverage' => Gate::allows('update', $business),
             'latestCalculation' => SalesAnalytics::VERSION,
             'availableSources' => $sources,

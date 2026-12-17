@@ -14,6 +14,12 @@ import {
     TrendingUp,
     Wallet,
 } from 'lucide-react';
+import { SummaryPerformance } from '@/components/summary-performance';
+import {
+    DocumentPerformance,
+    type DocumentDimensions,
+} from '@/components/document-performance';
+import type { SummaryPerformanceData } from '@/components/summary-performance';
 import type { FormEvent } from 'react';
 import { useMemo, useState } from 'react';
 import AnalyticsChart from '@/components/businesses/analytics-chart';
@@ -64,10 +70,12 @@ type UnconfirmedImport = {
     reporting_frequency: string | null;
     recorded_start: string | null;
     recorded_end: string | null;
+    coverage_end_before_partial?: string | null;
     recorded_periods: number | null;
     confirm_url: string;
 };
 type CoverageIntelligence = {
+    simulated_data?: boolean;
     status:
         | 'confirmed'
         | 'awaiting_confirmation'
@@ -108,7 +116,12 @@ type Snapshot = {
     group: string;
     source: string | null;
     data: {
-        summary: Metrics;
+        summary_performance?: SummaryPerformanceData | null;
+        transaction_dimensions?: DocumentDimensions;
+        summary: Metrics & {
+            credit_notes?: number | null;
+            signed_credit_net?: string | null;
+        };
         days: number;
         current_coverage: number;
         coverage?: CoverageIntelligence;
@@ -170,6 +183,7 @@ type Props = {
     business: { name: string; url: string };
     snapshot: Snapshot;
     availableRange?: { min: string | null; max: string | null };
+    minimumGroup?: string | null;
     canConfirmCoverage?: boolean;
     latestCalculation: number;
     availableSources: string[];
@@ -211,12 +225,14 @@ function Filters({
     url,
     embedded,
     availableRange,
+    minimumGroup,
 }: {
     snapshot: Snapshot;
     sources: string[];
     url: string;
     embedded?: boolean;
     availableRange?: { min: string | null; max: string | null };
+    minimumGroup?: string | null;
 }) {
     const form = useForm({
         from: snapshot.from,
@@ -333,11 +349,24 @@ function Filters({
                             form.setData('group', event.target.value)
                         }
                     >
-                        <option value="day">Day</option>
-                        <option value="week">Week</option>
-                        <option value="month">Month</option>
-                        <option value="quarter">Quarter</option>
-                        <option value="year">Year</option>
+                        {['day', 'week', 'month', 'quarter', 'year']
+                            .slice(
+                                Math.max(
+                                    0,
+                                    [
+                                        'day',
+                                        'week',
+                                        'month',
+                                        'quarter',
+                                        'year',
+                                    ].indexOf(minimumGroup ?? 'day'),
+                                ),
+                            )
+                            .map((group) => (
+                                <option key={group} value={group}>
+                                    {group[0].toUpperCase() + group.slice(1)}
+                                </option>
+                            ))}
                     </select>
                     <InputError message={form.errors.group} />
                 </div>
@@ -416,7 +445,10 @@ function CoverageIntelligencePanel({
     const confirmForm = useForm({
         decision: 'complete' as 'complete' | 'partial' | 'unsure',
         coverage_start: activeImport?.recorded_start ?? snapshot.from,
-        coverage_end: activeImport?.recorded_end ?? snapshot.to,
+        coverage_end:
+            activeImport?.coverage_end_before_partial ??
+            activeImport?.recorded_end ??
+            snapshot.to,
         confirmed_zero_dates_text: '',
     });
 
@@ -427,7 +459,10 @@ function CoverageIntelligencePanel({
             confirmForm.setData({
                 ...confirmForm.data,
                 coverage_start: found.recorded_start ?? snapshot.from,
-                coverage_end: found.recorded_end ?? snapshot.to,
+                coverage_end:
+                    found.coverage_end_before_partial ??
+                    found.recorded_end ??
+                    snapshot.to,
             });
         }
     }
@@ -644,6 +679,14 @@ function CoverageIntelligencePanel({
                                 . Confirming increments dataset revision and
                                 unlocks official revenue growth & forecasts.
                             </p>
+                            {activeImport.coverage_end_before_partial && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    The file includes an incomplete period.
+                                    Complete coverage can end on{' '}
+                                    {activeImport.coverage_end_before_partial}{' '}
+                                    or earlier.
+                                </p>
+                            )}
                         </div>
                         <Button
                             type="button"
@@ -732,7 +775,15 @@ function CoverageIntelligencePanel({
                     </div>
 
                     {confirmForm.data.decision === 'complete' && (
-                        <details className="rounded-sm border bg-muted/20 p-3 text-xs">
+                        <details
+                            className="rounded-sm border bg-muted/20 p-3 text-xs"
+                            open={
+                                Boolean(
+                                    confirmForm.errors.coverage_start ||
+                                    confirmForm.errors.coverage_end,
+                                ) || undefined
+                            }
+                        >
                             <summary className="cursor-pointer font-medium">
                                 Advanced coverage dates & confirmed zero-sales
                                 days (optional)
@@ -768,6 +819,10 @@ function CoverageIntelligencePanel({
                                         id="cov-end"
                                         type="date"
                                         required
+                                        max={
+                                            activeImport.coverage_end_before_partial ??
+                                            undefined
+                                        }
                                         value={confirmForm.data.coverage_end}
                                         onChange={(e) =>
                                             confirmForm.setData(
@@ -1182,6 +1237,7 @@ export default function Analytics({
     business,
     snapshot,
     availableRange,
+    minimumGroup,
     canConfirmCoverage = false,
     latestCalculation,
     availableSources,
@@ -1332,6 +1388,7 @@ export default function Analytics({
                 url={analyticsUrl}
                 embedded={embedded}
                 availableRange={availableRange}
+                minimumGroup={minimumGroup}
             />
             <CoverageIntelligencePanel
                 key={`cov-${snapshot.id}-${snapshot.revision}`}
@@ -1339,6 +1396,21 @@ export default function Analytics({
                 snapshotUrl={snapshotUrl}
                 canConfirmCoverage={canConfirmCoverage}
                 embedded={embedded}
+            />
+            {snapshot.data.coverage?.simulated_data && (
+                <p className="pixel-callout pixel-callout-warning text-sm">
+                    This analysis includes simulated or sample sales data.
+                </p>
+            )}
+            <SummaryPerformance
+                data={snapshot.data.summary_performance}
+                currency={snapshot.currency}
+            />
+            <DocumentPerformance
+                dimensions={snapshot.data.transaction_dimensions}
+                currency={snapshot.currency}
+                creditNotes={snapshot.data.summary.credit_notes}
+                signedCreditNet={snapshot.data.summary.signed_credit_net}
             />
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {metrics.map(({ label, value, note, Icon, tone, badge }) => (

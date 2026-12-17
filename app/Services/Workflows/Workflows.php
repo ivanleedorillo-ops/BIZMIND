@@ -66,6 +66,9 @@ final class Workflows
             abort_if($diagnostic && (! $owner->is_platform_admin || $inputImportId !== null), 403);
             if ($inputImportId !== null) {
                 $input = $business->imports()->findOrFail($inputImportId);
+                if ($input->superseded_revision !== null) {
+                    throw ValidationException::withMessages(['input_import' => 'This import was replaced by a corrected revision. Select the current sales source or corrected import.']);
+                }
                 if ($input->status !== ImportStatus::Committed || $input->source_system === null) {
                     throw ValidationException::withMessages(['input_import' => 'Commit the file before sending it to the Data Engineer.']);
                 }

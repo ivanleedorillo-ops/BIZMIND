@@ -118,7 +118,7 @@ export type MonthlyPoint = {
     revenue: string;
     gross_profit: string | null;
     gross_margin_pct: string | null;
-    active_days: number;
+    active_days: number | null;
     lines: number;
 };
 
@@ -130,6 +130,7 @@ export type WeeklyPoint = {
 
 export type FinancialMetrics = {
     gross_sales: string | null;
+    returns_refunds?: string | null;
     discounts: string | null;
     discount_rate_pct: string | null;
     net_revenue: string | null;
@@ -718,6 +719,10 @@ export type ConsultancyReport = {
     health_assessment: HealthDimension[];
     data_quality: DataQualitySection;
     financial_analysis: FinancialAnalysisSection;
+    summary_performance?:
+        | import('@/components/summary-performance').SummaryPerformanceData
+        | null;
+    transaction_dimensions?: import('@/components/document-performance').DocumentDimensions;
     sales_intelligence: SalesIntelligenceSection;
     product_intelligence: ProductIntelligenceSection;
     marketing_strategies: MarketingCampaign[];
@@ -743,6 +748,7 @@ export type Plan = {
         items: Record<string, Evidence>;
         quality: {
             confirmed_days: number;
+            simulated_data?: boolean;
             recorded_days?: number;
             recorded_pct?: number;
             confirmed_pct?: number;

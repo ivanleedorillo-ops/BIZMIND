@@ -42,6 +42,7 @@ final class SummaryDatasetImporter
         string $decimalMark = '.',
         ?int $wideYear = null,
         ?DataImport $commitImport = null,
+        ?int $replacingImport = null,
     ): array {
         $errors = [];
         $errorCount = 0;
@@ -62,6 +63,7 @@ final class SummaryDatasetImporter
         $maxDate = null;
         $hasUndatedRows = false;
         $currency = $business->currency_code;
+        $asOf = now($business->timezone)->toDateString();
 
         $wideMonths = $profile['wide_month_columns'] ?? [];
         $resolvedYear = $wideYear ?? (int) now()->year;
@@ -85,7 +87,7 @@ final class SummaryDatasetImporter
 
             try {
                 if ($datasetType === DatasetClassifier::TYPE_WIDE_FORMAT) {
-                    $unpivoted = $this->extractWideRow($row, $cells, $mapping, $wideMonths, $resolvedYear, $decimalMark, $source, $currency);
+                    $unpivoted = $this->extractWideRow($row, $cells, $mapping, $wideMonths, $resolvedYear, $decimalMark, $source, $currency, $asOf);
                     foreach ($unpivoted as $item) {
                         $records[] = $item;
                         $totalNetRevenue = $totalNetRevenue->plus(BigDecimal::of($item['net_revenue']));
@@ -99,7 +101,7 @@ final class SummaryDatasetImporter
                         }
                     }
                 } else {
-                    $item = $this->extractSummaryRow($row, $cells, $datasetType, $mapping, $dateFormat, $decimalMark, $source, $currency);
+                    $item = $this->extractSummaryRow($row, $cells, $datasetType, $mapping, $dateFormat, $decimalMark, $source, $currency, $asOf);
                     $records[] = $item;
                     $totalNetRevenue = $totalNetRevenue->plus(BigDecimal::of($item['net_revenue']));
                     if ($item['total_cost'] !== null) {
@@ -118,13 +120,35 @@ final class SummaryDatasetImporter
             }
         }
 
+        $this->validateReportingGrain($records, $addError);
+        if ($minDate !== null && $maxDate !== null && $business->salesSummaries()
+            ->where('source_system', strtolower($source))
+            ->where('period_start', '<=', $maxDate)->where('period_end', '>=', $minDate)
+            ->whereNotIn('granularity', array_unique(array_column($records, 'granularity')))
+            ->when($replacingImport !== null, fn ($query) => $query->where('data_import_id', '!=', $replacingImport))
+            ->whereHas('dataImport', fn ($query) => $query->whereNull('superseded_revision'))
+            ->exists()) {
+            $addError(1, 'The selected source has overlapping sales at another reporting grain. Use nonoverlapping periods or identify an independently reported source.');
+        }
+
         // Deduplicate against existing business summaries for this source using canonical fingerprints
         // (independent of column order or row order!)
         $fingerprints = array_column($records, 'record_fingerprint');
         $existing = [];
         foreach (array_chunk($fingerprints, 250) as $chunk) {
-            foreach ($business->salesSummaries()->where('source_system', strtolower($source))->whereIn('record_fingerprint', $chunk)->pluck('record_fingerprint') as $fp) {
+            foreach ($business->salesSummaries()->where('source_system', strtolower($source))->whereIn('record_fingerprint', $chunk)
+                ->when($replacingImport !== null, fn ($query) => $query->where('data_import_id', '!=', $replacingImport))
+                ->whereHas('dataImport', fn ($query) => $query->whereNull('superseded_revision'))->pluck('record_fingerprint') as $fp) {
                 $existing[(string) $fp] = true;
+            }
+        }
+        $occupiedGrains = [];
+        $grains = array_values(array_unique(array_filter(array_column($records, 'grain_fingerprint'))));
+        foreach (array_chunk($grains, 250) as $chunk) {
+            foreach ($business->salesSummaries()->whereIn('grain_fingerprint', $chunk)
+                ->when($replacingImport !== null, fn ($query) => $query->where('data_import_id', '!=', $replacingImport))
+                ->whereHas('dataImport', fn ($query) => $query->whereNull('superseded_revision'))->pluck('grain_fingerprint') as $grain) {
+                $occupiedGrains[$grain] = true;
             }
         }
 
@@ -132,8 +156,13 @@ final class SummaryDatasetImporter
         $newRecords = [];
         $duplicateCount = 0;
         $sample = [];
+        $firstPartialPeriod = null;
 
         foreach ($records as $record) {
+            if ($record['reporting_period_status'] === 'partial') {
+                $start = $record['period_start'];
+                $firstPartialPeriod = $firstPartialPeriod === null ? $start : min($firstPartialPeriod, $start);
+            }
             $fp = $record['record_fingerprint'];
             if (isset($existing[$fp]) || isset($seenInFile[$fp])) {
                 $duplicateCount++;
@@ -141,6 +170,15 @@ final class SummaryDatasetImporter
                 continue;
             }
             $seenInFile[$fp] = true;
+            $grain = $record['grain_fingerprint'] ?? null;
+            if ($grain !== null && isset($occupiedGrains[$grain])) {
+                $addError($record['source_row_number'], 'This source already has different figures at the same reporting period and dimensions. Use a corrected revision or a genuinely independent source.');
+
+                continue;
+            }
+            if ($grain !== null) {
+                $occupiedGrains[$grain] = true;
+            }
             $newRecords[] = $record;
             if (count($sample) < 12) {
                 $periodDisplay = $record['period_start'] !== null
@@ -220,6 +258,7 @@ final class SummaryDatasetImporter
             'total_gross_margin_pct' => $totalGrossMargin,
             'date_min' => $minDate,
             'date_max' => $maxDate,
+            'first_partial_period' => $firstPartialPeriod,
             'is_undated' => $hasUndatedRows && $minDate === null,
             'overlap_warning' => $overlapWarning,
             'dataset_type' => $datasetType,
@@ -246,6 +285,7 @@ final class SummaryDatasetImporter
         string $decimalMark,
         string $source,
         string $businessCurrency,
+        string $asOf,
     ): array {
         $get = static fn (string $f) => ($mapping[$f] ?? null) === null ? '' : trim((string) ($cells[$mapping[$f]] ?? ''));
 
@@ -272,25 +312,25 @@ final class SummaryDatasetImporter
             $granularity = 'daily';
         } elseif ($datasetType === DatasetClassifier::TYPE_MONTHLY_SUMMARY) {
             $rawPeriod = $get('period') !== '' ? $get('period') : $get('sale_date');
-            $period = ValueNormalizer::parseMonthPeriod($rawPeriod);
+            $period = ValueNormalizer::parseReportingPeriod($rawPeriod);
             if ($period === null) {
-                throw new InvalidArgumentException('Could not recognize the monthly period value "'.$rawPeriod.'".');
+                throw new InvalidArgumentException('Use YYYY-Www, YYYY-MM, YYYY-Qn or YYYY for reporting period "'.$rawPeriod.'".');
             }
             $periodStart = $period['start'];
             $periodEnd = $period['end'];
-            $granularity = 'monthly';
+            $granularity = $period['grain'];
         } else {
             // TYPE_PRODUCT_SUMMARY: dates & monthly periods are strictly OPTIONAL
             $rawPeriod = $get('period');
             $rawDate = $get('sale_date');
             if ($rawPeriod !== '') {
-                $period = ValueNormalizer::parseMonthPeriod($rawPeriod);
+                $period = ValueNormalizer::parseReportingPeriod($rawPeriod);
                 if ($period === null) {
                     throw new InvalidArgumentException('Could not recognize the period value "'.$rawPeriod.'".');
                 }
                 $periodStart = $period['start'];
                 $periodEnd = $period['end'];
-                $granularity = 'monthly';
+                $granularity = $period['grain'];
             } elseif ($rawDate !== '') {
                 $date = ValueNormalizer::parseDate($rawDate, $dateFormat, true);
                 $periodStart = $date;
@@ -319,44 +359,54 @@ final class SummaryDatasetImporter
         $units = $get('quantity') !== ''
             ? ValueNormalizer::parseDecimal($get('quantity'), 'Units sold', 10, 3, $decimalMark, false)
             : null;
-        $discount = $get('line_discount') !== ''
-            ? ValueNormalizer::parseDecimal($get('line_discount'), 'Discount', 12, 4, $decimalMark, true)
-            : null;
+        $channel = $get('sales_channel') !== '' ? mb_substr($get('sales_channel'), 0, 120) : null;
+        $orders = $get('reported_orders');
+        if ($orders !== '' && preg_match('/\A\d{1,12}\z/', $orders) !== 1) {
+            throw new InvalidArgumentException('Reported order count must be a non-negative whole number.');
+        }
+        $orders = $orders === '' ? null : (int) $orders;
 
-        // Parse revenue (net revenue directly, or derived from units × unit_price - discount)
-        if ($get('revenue') !== '') {
-            $netRevenue = ValueNormalizer::parseDecimal($get('revenue'), 'Revenue', 12, 4, $decimalMark, true);
-            $grossRevenue = $discount !== null
-                ? BigDecimal::of($netRevenue)->plus(BigDecimal::of($discount))->toScale(4, RoundingMode::HalfUp)->__toString()
-                : $netRevenue;
-        } elseif ($units !== null && $get('unit_price') !== '') {
-            $price = ValueNormalizer::parseDecimal($get('unit_price'), 'Unit price', 10, 4, $decimalMark, true);
-            $gross = BigDecimal::of($units)->multipliedBy(BigDecimal::of($price));
-            $grossRevenue = $gross->toScale(4, RoundingMode::HalfUp)->__toString();
-            if ($discount !== null && BigDecimal::of($discount)->isGreaterThan($gross)) {
-                throw new InvalidArgumentException('Discount cannot exceed gross revenue.');
+        $money = function (string $field, string $label, bool $signed = false) use ($get, $decimalMark, $businessCurrency): ?string {
+            $raw = $get($field);
+
+            return $raw === '' ? null : $this->parseMoney($raw, $label, $decimalMark, $businessCurrency, $signed);
+        };
+        $discount = $money('line_discount', 'Discount');
+        $refunds = $money('returns_refunds', 'Returns and refunds');
+        $grossRevenue = $money('gross_revenue', 'Gross revenue');
+        $netRevenue = $money('revenue', 'Net revenue', true);
+        if ($get('discount_percent') !== '') {
+            if ($grossRevenue === null) {
+                throw new InvalidArgumentException('A percentage discount needs an explicit gross revenue amount.');
             }
-            $netRevenue = $discount !== null
-                ? $gross->minus(BigDecimal::of($discount))->toScale(4, RoundingMode::HalfUp)->__toString()
-                : $grossRevenue;
-        } else {
-            throw new InvalidArgumentException('Summary row is missing a valid revenue or quantity × price amount.');
+            $rate = ValueNormalizer::parsePercent($get('discount_percent'), $decimalMark);
+            $derived = BigDecimal::of($grossRevenue)->multipliedBy($rate)->dividedBy(100, 4, RoundingMode::HalfUp);
+            if ($discount !== null && $derived->minus($discount)->abs()->isGreaterThan('0.01')) {
+                throw new InvalidArgumentException('The discount amount and percentage do not reconcile.');
+            }
+            $discount ??= (string) $derived;
+        }
+        $deductions = BigDecimal::of($discount ?? '0')->plus($refunds ?? '0');
+
+        if ($netRevenue === null) {
+            if ($grossRevenue !== null && ($discount === null || $refunds === null)) {
+                throw new InvalidArgumentException('Supply net revenue or both discounts and returns/refunds to calculate it from gross revenue. Use zero only for deductions reported as zero.');
+            }
+            if ($grossRevenue === null && $units !== null && $get('unit_price') !== '') {
+                $grossRevenue = (string) BigDecimal::of($units)->multipliedBy($money('unit_price', 'Unit price'))->toScale(4, RoundingMode::HalfUp);
+            }
+            if ($grossRevenue === null) {
+                throw new InvalidArgumentException('Summary row is missing a revenue amount or quantity and unit price.');
+            }
+            $netRevenue = (string) BigDecimal::of($grossRevenue)->minus($deductions)->toScale(4);
+        } elseif ($grossRevenue !== null && $discount !== null && $refunds !== null
+            && ! BigDecimal::of($grossRevenue)->minus($deductions)->isEqualTo($netRevenue)) {
+            throw new InvalidArgumentException('Gross revenue less discounts and refunds does not reconcile to the reported net revenue.');
         }
 
-        // Financial cost resolution: strictly separate aggregate total_cost (COGS) from per-unit unit_cost!
-        $rawTotalCost = $get('total_cost');
-        $rawUnitCost = $get('unit_cost');
-        $rawGrossProfit = $get('gross_profit');
-
-        $parsedTotalCost = $rawTotalCost !== ''
-            ? ValueNormalizer::parseDecimal($rawTotalCost, 'Total cost / COGS', 12, 4, $decimalMark, true)
-            : null;
-        $parsedUnitCost = $rawUnitCost !== ''
-            ? ValueNormalizer::parseDecimal($rawUnitCost, 'Unit cost', 12, 4, $decimalMark, true)
-            : null;
-        $parsedGrossProfit = $rawGrossProfit !== ''
-            ? ValueNormalizer::parseDecimal($rawGrossProfit, 'Gross profit', 12, 4, $decimalMark, true)
-            : null;
+        $parsedTotalCost = $money('total_cost', 'Total cost / COGS');
+        $parsedUnitCost = $money('unit_cost', 'Unit cost');
+        $parsedGrossProfit = $money('gross_profit', 'Gross profit', true);
 
         $resolvedTotalCost = null;
         if ($parsedTotalCost !== null && $parsedUnitCost !== null && $units !== null && BigDecimal::of($units)->isPositive()) {
@@ -395,6 +445,11 @@ final class SummaryDatasetImporter
             $resolvedTotalCost = $netDec->minus($gpDec)->toScale(4, RoundingMode::HalfUp)->__toString();
         }
 
+        if ($parsedGrossProfit !== null && $resolvedTotalCost !== null
+            && ! BigDecimal::of($netRevenue)->minus($resolvedTotalCost)->isEqualTo($parsedGrossProfit)) {
+            throw new InvalidArgumentException('Net revenue less COGS does not reconcile to reported gross profit.');
+        }
+
         // Compute deterministic BigDecimal profitability & per-unit averages
         $netDec = BigDecimal::of($netRevenue);
         $grossProfit = null;
@@ -404,6 +459,39 @@ final class SummaryDatasetImporter
             $grossProfit = $gpDec->toScale(4, RoundingMode::HalfUp)->__toString();
             if ($netDec->isPositive()) {
                 $grossMarginPct = $gpDec->multipliedBy(100)->dividedBy($netDec, 2, RoundingMode::HalfUp)->__toString();
+            }
+        }
+
+        $reported = [];
+        foreach (SummaryFinancialFields::MONEY as $field) {
+            $reported[$field] = $money($field, SummaryFinancialFields::LABELS[$field], true);
+        }
+        foreach (['reported_gross_pct', 'contribution_pct'] as $field) {
+            $raw = $get($field);
+            $reported[$field] = $raw === '' ? null : ValueNormalizer::parseDecimal(
+                rtrim($raw, ' %'), SummaryFinancialFields::LABELS[$field], 8, 4, $decimalMark, true,
+            );
+        }
+        foreach (['store', 'region'] as $field) {
+            $reported[$field] = $get($field) === '' ? null : mb_substr($get($field), 0, 120);
+        }
+        $reported = array_filter($reported, static fn ($value) => $value !== null);
+        if ($grossProfit !== null && isset($reported['shipping'], $reported['marketing'])) {
+            $contribution = BigDecimal::of($grossProfit)->minus($reported['shipping'])->minus($reported['marketing']);
+            if (isset($reported['contribution_profit']) && ! $contribution->isEqualTo($reported['contribution_profit'])) {
+                throw new InvalidArgumentException('Gross profit less shipping and marketing does not reconcile to contribution profit. Check whether the source uses other expenses in its definition.');
+            }
+            $reported['contribution_profit'] ??= (string) $contribution;
+        }
+        if ($netDec->isPositive()) {
+            foreach (['reported_gross_pct' => $grossProfit, 'contribution_pct' => $reported['contribution_profit'] ?? null] as $field => $profit) {
+                if (! isset($reported[$field]) || $profit === null) {
+                    continue;
+                }
+                $rate = BigDecimal::of($profit)->multipliedBy(100)->dividedBy($netDec, 6, RoundingMode::HalfUp);
+                if ($rate->minus($reported[$field])->abs()->isGreaterThan('0.01')) {
+                    throw new InvalidArgumentException(SummaryFinancialFields::LABELS[$field].' does not reconcile to profit divided by net revenue.');
+                }
             }
         }
 
@@ -417,8 +505,8 @@ final class SummaryDatasetImporter
             }
         }
 
-        // Canonical row-order and column-order independent fingerprint for deduplication
-        $fingerprint = hash('sha256', json_encode([
+        // Keep the old fingerprint for legacy shapes and distinguish the full grain of dimensional reports.
+        $identity = [
             $datasetType,
             $granularity,
             $periodStart ?? 'undated',
@@ -427,7 +515,21 @@ final class SummaryDatasetImporter
             $units ?? '',
             $netRevenue,
             $resolvedTotalCost ?? '',
-        ], JSON_THROW_ON_ERROR));
+        ];
+        if ($channel !== null || $orders !== null || $refunds !== null || isset($mapping['gross_revenue'])) {
+            $identity[] = [$categoryLabel, $channel, $orders, $grossRevenue, $discount, $refunds];
+        }
+        if ($reported !== []) {
+            $identity[] = $reported;
+        }
+        $fingerprint = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR));
+        $dimensions = [$channel, $categoryLabel, $productLabel, $reported['store'] ?? null, $reported['region'] ?? null];
+        $grain = $periodStart !== null && array_filter($dimensions, static fn ($value) => $value !== null) !== []
+            ? hash('sha256', json_encode([strtolower($source), $periodStart, $periodEnd, array_map(static fn ($value) => mb_strtolower(trim($value ?? '')), $dimensions)], JSON_THROW_ON_ERROR))
+            : null;
+        if (in_array($granularity, ['weekly', 'monthly', 'quarterly', 'annual'], true) && $periodEnd >= $asOf) {
+            $reportingStatus = 'partial';
+        }
 
         return [
             'source_system' => strtolower($source),
@@ -439,6 +541,10 @@ final class SummaryDatasetImporter
             'product_id' => null,
             'product_label' => $productLabel,
             'category_label' => $categoryLabel,
+            'sales_channel' => $channel,
+            'reported_orders' => $orders,
+            'returns_refunds' => $refunds,
+            'reported_financials' => $reported === [] ? null : json_encode($reported, JSON_THROW_ON_ERROR),
             'currency_code' => $businessCurrency,
             'units_sold' => $units,
             'gross_revenue' => $grossRevenue,
@@ -451,7 +557,69 @@ final class SummaryDatasetImporter
             'avg_unit_cost' => $avgUnitCost,
             'source_row_number' => $row,
             'record_fingerprint' => $fingerprint,
+            'grain_fingerprint' => $grain,
         ];
+    }
+
+    private function validateReportingGrain(array $records, callable $addError): void
+    {
+        $grains = [];
+        $periods = [];
+        foreach ($records as $record) {
+            if ($record['period_start'] === null) {
+                continue;
+            }
+            $grains[$record['granularity']] = true;
+            $reported = $record['reported_financials'] === null ? [] : json_decode($record['reported_financials'], true, flags: JSON_THROW_ON_ERROR);
+            $dimensions = array_map(static function ($value): ?string {
+                $key = mb_strtolower(trim($value ?? ''));
+
+                return $key === '' || preg_match('/\A(?:total|subtotal|grand total|all(?: channels| categories| products| stores| regions)?)\z/', $key) === 1 ? null : $key;
+            }, [$record['sales_channel'] ?? null, $record['category_label'], $record['product_label'], $reported['store'] ?? null, $reported['region'] ?? null]);
+            $key = $record['period_start'].'/'.$record['period_end'];
+            $periods[$key][json_encode($dimensions, JSON_THROW_ON_ERROR)] = [$dimensions, $record['source_row_number']];
+        }
+        if (count($grains) > 1) {
+            $addError(1, 'The file mixes reporting grains. Export one reporting grain per source to prevent overlapping totals.');
+
+            return;
+        }
+        foreach ($periods as $groups) {
+            $shapes = [];
+            foreach ($groups as [$dimensions, $row]) {
+                $shape = 0;
+                foreach ($dimensions as $bit => $label) {
+                    if ($label !== null) {
+                        $shape |= 1 << $bit;
+                    }
+                }
+                $shapes[$shape] ??= $row;
+            }
+            foreach ($shapes as $shape => $row) {
+                foreach (array_keys($shapes) as $other) {
+                    $common = $shape & $other;
+                    if ($common !== $shape && $common !== $other) {
+                        $addError($row, 'This period mixes different dimensional views, such as separate channel and category totals. Export one breakdown without overlapping group totals.');
+                        break 2;
+                    }
+                }
+            }
+            foreach ($groups as [$dimensions, $row]) {
+                $keys = array_keys(array_filter($dimensions, static fn ($value) => $value !== null));
+                for ($mask = 0; $mask < (1 << count($keys)) - 1; $mask++) {
+                    $coarser = array_fill(0, count($dimensions), null);
+                    foreach ($keys as $bit => $index) {
+                        if ($mask & (1 << $bit)) {
+                            $coarser[$index] = $dimensions[$index];
+                        }
+                    }
+                    if (isset($groups[json_encode($coarser, JSON_THROW_ON_ERROR)])) {
+                        $addError($row, 'This row overlaps a subtotal or coarser row in the same period. Export a single set of nonoverlapping detail groups.');
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -471,6 +639,7 @@ final class SummaryDatasetImporter
         string $decimalMark,
         string $source,
         string $businessCurrency,
+        string $asOf,
     ): array {
         $prodIdx = $mapping['product_name'] ?? $mapping['sku'] ?? 0;
         $productLabel = mb_substr(preg_replace('/\s+/u', ' ', trim((string) ($cells[$prodIdx] ?? ''))) ?? '', 0, 120);
@@ -488,7 +657,7 @@ final class SummaryDatasetImporter
             if ($rawVal === '') {
                 continue;
             }
-            $netRevenue = ValueNormalizer::parseDecimal($rawVal, $mCol['header'], 12, 4, $decimalMark, true);
+            $netRevenue = $this->parseMoney($rawVal, $mCol['header'], $decimalMark, $businessCurrency, true);
             $year = $mCol['year'] ?? $defaultYear;
             $start = CarbonImmutable::create($year, (int) $mCol['month'], 1, 0, 0, 0, 'UTC');
             $periodStart = $start->toDateString();
@@ -502,7 +671,7 @@ final class SummaryDatasetImporter
                 'source_system' => strtolower($source),
                 'dataset_type' => DatasetClassifier::TYPE_WIDE_FORMAT,
                 'granularity' => 'monthly',
-                'reporting_period_status' => 'dated',
+                'reporting_period_status' => $periodEnd >= $asOf ? 'partial' : 'dated',
                 'period_start' => $periodStart,
                 'period_end' => $periodEnd,
                 'product_id' => null,
@@ -510,7 +679,7 @@ final class SummaryDatasetImporter
                 'category_label' => $categoryLabel,
                 'currency_code' => $businessCurrency,
                 'units_sold' => null,
-                'gross_revenue' => $netRevenue,
+                'gross_revenue' => null,
                 'discount_amount' => null,
                 'net_revenue' => $netRevenue,
                 'total_cost' => null,
@@ -518,11 +687,27 @@ final class SummaryDatasetImporter
                 'gross_margin_pct' => null,
                 'avg_unit_revenue' => null,
                 'avg_unit_cost' => null,
+                'reported_financials' => null,
+                'grain_fingerprint' => null,
                 'source_row_number' => $row,
                 'record_fingerprint' => $fingerprint,
             ];
         }
 
         return $out;
+    }
+
+    private function parseMoney(string $raw, string $label, string $decimalMark, string $currency, bool $signed = false): string
+    {
+        $amount = ValueNormalizer::stripCurrency($raw);
+        if ($amount['currency'] !== null && $amount['currency'] !== $currency) {
+            throw new InvalidArgumentException($label.' must use the business currency '.$currency.'.');
+        }
+        $value = $amount['value'];
+        if ($signed && str_starts_with($value, '-')) {
+            return (string) BigDecimal::of(ValueNormalizer::parseDecimal(substr($value, 1), $label, 12, 4, $decimalMark))->negated();
+        }
+
+        return ValueNormalizer::parseDecimal($value, $label, 12, 4, $decimalMark);
     }
 }

@@ -11,6 +11,7 @@ class SalesSummary extends Model
         'business_id', 'data_import_id', 'source_system', 'dataset_type', 'granularity',
         'reporting_period_status', 'period_start', 'period_end', 'product_id', 'product_label',
         'category_label', 'currency_code', 'units_sold', 'gross_revenue', 'discount_amount',
+        'sales_channel', 'reported_orders', 'returns_refunds', 'reported_financials',
         'net_revenue', 'total_cost', 'gross_profit', 'gross_margin_pct', 'avg_unit_revenue',
         'avg_unit_cost', 'source_row_number', 'record_fingerprint',
     ];
@@ -22,6 +23,9 @@ class SalesSummary extends Model
             'units_sold' => 'decimal:3',
             'gross_revenue' => 'decimal:4',
             'discount_amount' => 'decimal:4',
+            'reported_orders' => 'integer',
+            'returns_refunds' => 'decimal:4',
+            'reported_financials' => 'array',
             'net_revenue' => 'decimal:4',
             'total_cost' => 'decimal:4',
             'gross_profit' => 'decimal:4',

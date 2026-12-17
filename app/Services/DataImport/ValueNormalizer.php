@@ -31,6 +31,38 @@ final class ValueNormalizer
         'VND' => 'VND',
     ];
 
+    public static function headerCurrency(string $header): ?string
+    {
+        if (preg_match('/(?:[_\s(\[-])([A-Z]{3})[)\]]?\z/i', trim($header), $match) !== 1) {
+            return null;
+        }
+        $code = strtoupper($match[1]);
+
+        return in_array($code, [...array_values(self::CURRENCY_SYMBOLS), 'AUD', 'CAD', 'CHF', 'CNY', 'HKD', 'IDR', 'INR', 'KRW', 'NZD', 'THB', 'TWD'], true) ? $code : null;
+    }
+
+    public static function financialHeaderName(string $header): string
+    {
+        return self::headerCurrency($header) === null
+            ? $header
+            : (string) preg_replace('/(?:[_\s(\[-])[A-Z]{3}[)\]]?\z/i', '', trim($header));
+    }
+
+    /** @return list<string> */
+    public static function mappedMoneyCurrencies(array $headers, array $mapping): array
+    {
+        $codes = [];
+        foreach (['revenue', 'gross_revenue', 'line_discount', 'returns_refunds', 'total_cost', 'unit_cost', 'unit_price', 'gross_profit', ...SummaryFinancialFields::MONEY] as $field) {
+            $header = $headers[$mapping[$field] ?? -1] ?? '';
+            $code = self::headerCurrency($header);
+            if ($code !== null) {
+                $codes[$code] = $code;
+            }
+        }
+
+        return array_values($codes);
+    }
+
     public const WRITTEN_DATE_FORMATS = [
         'F j, Y',
         'M j, Y',
@@ -124,6 +156,36 @@ final class ValueNormalizer
      *
      * @return array{start: string, end: string}|null
      */
+    public static function parseReportingPeriod(string $raw): ?array
+    {
+        $value = strtoupper(trim($raw));
+        if (preg_match('/\A(19\d{2}|2\d{3})(?:[- ]?(Q[1-4]|W\d{2}))?\z/', $value, $match) === 1) {
+            $year = (int) $match[1];
+            $token = $match[2] ?? '';
+            $start = CarbonImmutable::create($year, 1, 1, 0, 0, 0, 'UTC');
+            if (str_starts_with($token, 'W')) {
+                $start = $start->setISODate($year, (int) substr($token, 1), 1);
+                if ($start->format('o-\WW') !== $year.'-'.$token) {
+                    return null;
+                }
+                $end = $start->addDays(6);
+                $grain = 'weekly';
+            } elseif (str_starts_with($token, 'Q')) {
+                $start = $start->addMonths(((int) substr($token, 1) - 1) * 3);
+                $end = $start->addMonths(3)->subDay();
+                $grain = 'quarterly';
+            } else {
+                $end = $start->endOfYear();
+                $grain = 'annual';
+            }
+
+            return ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'grain' => $grain];
+        }
+        $month = self::parseMonthPeriod($raw);
+
+        return $month === null ? null : [...$month, 'grain' => 'monthly'];
+    }
+
     public static function parseMonthPeriod(string $raw, ?int $defaultYear = null): ?array
     {
         $clean = trim(preg_replace('/\s+/u', ' ', $raw) ?? $raw);
@@ -246,6 +308,29 @@ final class ValueNormalizer
         }
 
         return (string) (int) $m[1].'.'.str_pad($m[2] ?? '', $scale, '0');
+    }
+
+    public static function parseLedgerDecimal(string $raw, string $label, int $wholeDigits, int $scale, string $decimalMark, ?string $currency = null): string
+    {
+        $value = trim($raw);
+        $negative = str_starts_with($value, '-');
+        if ($negative) {
+            $value = trim(substr($value, 1));
+        }
+        if ($currency !== null) {
+            $stripped = self::stripCurrency($value);
+            if ($stripped['currency'] !== null && $stripped['currency'] !== $currency) {
+                throw new InvalidArgumentException($label.' must use '.$currency.'.');
+            }
+            $value = $stripped['value'];
+            if (! $negative && str_starts_with($value, '-')) {
+                $negative = true;
+                $value = trim(substr($value, 1));
+            }
+        }
+        $decimal = self::parseDecimal($value, $label, $wholeDigits, $scale, $decimalMark, $currency !== null);
+
+        return $negative ? (string) BigDecimal::of($decimal)->negated() : $decimal;
     }
 
     /**

@@ -14,6 +14,7 @@ class SaleLine extends Model
     protected $fillable = [
         'business_id', 'product_id', 'external_line_id', 'source_row_number',
         'quantity', 'unit_price', 'line_discount', 'unit_cost',
+        'reported_gross', 'reported_cogs', 'shipping',
     ];
 
     protected function casts(): array
@@ -23,6 +24,9 @@ class SaleLine extends Model
             'unit_price' => 'decimal:4',
             'line_discount' => 'decimal:4',
             'unit_cost' => 'decimal:4',
+            'reported_gross' => 'decimal:4',
+            'reported_cogs' => 'decimal:4',
+            'shipping' => 'decimal:4',
         ];
     }
 

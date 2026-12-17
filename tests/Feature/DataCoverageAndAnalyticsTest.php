@@ -324,6 +324,7 @@ class DataCoverageAndAnalyticsTest extends TestCase
 
     public function test_monthly_summary_dataset_enables_adaptive_monthly_forecast_and_multi_agent_workflow(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 10:00:00', 'UTC'));
         [$business, $owner] = $this->makeBusiness('USD', 'UTC');
 
         // 12 consecutive months of growing monthly summaries (1000, 1100, ..., 2100)
@@ -375,6 +376,7 @@ class DataCoverageAndAnalyticsTest extends TestCase
 
     public function test_short_monthly_summary_honestly_reports_insufficient_history(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2027-01-02 10:00:00', 'UTC'));
         [$business, $owner] = $this->makeBusiness('USD', 'UTC');
         $csv = "Month,Revenue\n2026-09,1000\n2026-10,1200\n2026-11,1300\n2026-12,1400\n";
         app(SalesImports::class)->smartImport($business, $owner, UploadedFile::fake()->createWithContent('short-months.csv', $csv), allowAi: false);

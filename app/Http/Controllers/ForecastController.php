@@ -48,9 +48,11 @@ class ForecastController extends Controller
         $undatedOnly = $this->analytics->isUndatedProductSummaryOnly($business, $source);
         $monthlyOnly = $this->analytics->isMonthlySummaryOnly($business, $source);
         if ($undatedOnly) {
-            $forecast = $this->forecasts->loadUndatedUnavailable($business, $source, $sources);
-        } elseif ($monthlyOnly && $basis !== 'confirmed') {
+            $forecast = $this->forecasts->loadUnavailable($business, $source, $sources);
+        } elseif ($monthlyOnly) {
             $forecast = $this->forecasts->loadMonthlySummary($business, $source, $sources);
+        } elseif (in_array($this->analytics->minimumSummaryGroup($business, $source), ['month', 'quarter', 'year'], true)) {
+            $forecast = $this->forecasts->loadUnavailable($business, $source, $sources, undated: false);
         } elseif ($basis === 'recorded') {
             if ($recordedSource === null) {
                 throw ValidationException::withMessages(['source' => 'Choose one sales source for a recorded-sales estimate.']);
@@ -105,10 +107,10 @@ class ForecastController extends Controller
             ];
         }
 
-        $monthlyConfirmed = $forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC
+        $monthlyConfirmed = RevenueForecasts::isMonthly($forecast->forecast_spec_key)
             && (bool) ($forecast->forecast_and_evaluation['confirmed_complete'] ?? false);
         $recorded = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
-            || ($forecast->forecast_spec_key === RevenueForecasts::MONTHLY_SPEC && ! $monthlyConfirmed);
+            || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! $monthlyConfirmed);
         $filters = ['source' => $snapshot->source_system, 'basis' => 'recorded'];
         $recordedUrl = $snapshot->source_system !== null || count($sources) === 1
             ? ($office ? OfficeLinks::panel($business, 'forecast', $filters)
@@ -127,6 +129,7 @@ class ForecastController extends Controller
                 'currency' => $snapshot->currency_code, 'timezone' => $snapshot->business_timezone,
                 'cutoff' => $forecast->cutoff_date, 'horizon' => $forecast->horizon_weeks,
                 'source' => $snapshot->source_system,
+                'simulatedData' => (bool) ($snapshot->metrics_and_provenance['coverage']['simulated_data'] ?? false),
                 'basis' => $recorded ? 'recorded' : 'confirmed',
                 'data' => $forecast->forecast_and_evaluation,
                 'review' => $this->calendar->describe($business, $forecast),

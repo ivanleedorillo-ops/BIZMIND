@@ -17,5 +17,6 @@ final readonly class WorkflowRequest
         public int $revision,
         public array $evidence,
         public array $options,
+        public array $capabilities = [],
     ) {}
 }

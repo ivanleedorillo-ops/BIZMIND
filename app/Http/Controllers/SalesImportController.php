@@ -62,6 +62,7 @@ class SalesImportController extends Controller
                     'id' => $import->id,
                     'name' => $import->original_name,
                     'status' => $import->status->value,
+                    'simulated' => $import->isSimulated(),
                     'dataset_type' => $import->dataset_type ?? DatasetClassifier::TYPE_DETAILED,
                     'dataset_label' => DatasetClassifier::LABELS[$import->dataset_type ?? DatasetClassifier::TYPE_DETAILED] ?? 'Detailed sales transactions',
                     'quality_score' => $import->ingestion_metadata['quality']['score'] ?? null,
@@ -69,6 +70,7 @@ class SalesImportController extends Controller
                     'created' => $import->created_at?->toIso8601String(),
                     'source' => $import->source_system,
                     'revision' => $import->committed_revision,
+                    'superseded_revision' => $import->superseded_revision,
                     'new_sales' => $import->qualityReport?->validation_summary['new_sales'] ?? null,
                     'url' => $office ? OfficeLinks::panel($business, 'data', ['import' => $import->id])
                         : route('businesses.imports.show', [$business, $import]),
@@ -132,6 +134,7 @@ class SalesImportController extends Controller
             'has_header' => ['nullable', 'boolean'],
             'smart_mode' => ['nullable', 'boolean'],
             'auto_analyze' => ['nullable', 'boolean'],
+            'simulated' => ['nullable', 'boolean'],
         ], [
             'file.extensions' => 'Choose a CSV, TSV, PSV, or delimited text export.',
             'file.uploaded' => $uploadError,
@@ -146,6 +149,7 @@ class SalesImportController extends Controller
             'encoding' => $data['encoding'] ?? null,
             'skip_rows' => $data['skip_rows'] ?? 0,
             'has_header' => $request->boolean('has_header', true),
+            'simulated' => $request->boolean('simulated'),
         ], fn ($value) => $value !== null);
 
         $smartMode = $request->boolean('smart_mode', false);
@@ -236,6 +240,8 @@ class SalesImportController extends Controller
             'business' => ['name' => $business->name, 'currency' => $business->currency_code],
             'importRecord' => [
                 'name' => $import->original_name,
+                'simulated' => $import->isSimulated(),
+                'superseded_revision' => $import->superseded_revision,
                 'status' => $import->status->value,
                 'dataset_type' => $datasetType,
                 'dataset_label' => DatasetClassifier::LABELS[$datasetType] ?? 'Detailed sales transactions',
@@ -250,6 +256,9 @@ class SalesImportController extends Controller
                 'reporting_frequency' => $import->reporting_frequency,
                 'recorded_start' => $import->recorded_start,
                 'recorded_end' => $import->recorded_end,
+                'coverage_end_before_partial' => $import->status === ImportStatus::Committed
+                    ? $this->coverage->coverageEndBeforePartial($import)
+                    : null,
                 'recorded_periods' => $import->recorded_periods,
                 'confirmed_zero_dates' => $import->confirmed_zero_dates ?? [],
                 'coverage_confirmed_at' => $import->coverage_confirmed_at?->toIso8601String(),
@@ -297,6 +306,7 @@ class SalesImportController extends Controller
             'report' => $report,
             'rejectedUrl' => $hasErrors ? route('businesses.imports.rejected', [$business, $import]) : null,
             'confirmCoverageUrl' => $import->status === ImportStatus::Committed
+                && $import->superseded_revision === null
                 && $canConfirmCoverage
                 && $import->reporting_frequency !== 'undated'
                 && $import->completeness_status !== DataCoverageIntelligence::COMPLETENESS_UNDATED
@@ -309,9 +319,10 @@ class SalesImportController extends Controller
                 && ($import->coverage_start === null || $canConfirmCoverage) ? route('businesses.imports.commit', ['business' => $business, 'import' => $import, 'office' => $office ? 1 : null]) : null,
             'previewToken' => $canEdit ? $import->preview_token : null,
             'historyUrl' => $office ? OfficeLinks::panel($business, 'data') : route('businesses.imports.index', $business),
-            'salesUrl' => $office ? OfficeLinks::panel($business, 'sales') : route('businesses.sales.index', $business),
+            'salesUrl' => $office ? OfficeLinks::panel($business, 'sales', ['source' => $import->source_system, 'revision' => $import->superseded_revision === null ? null : $import->superseded_revision - 1])
+                : route('businesses.sales.index', ['business' => $business, 'source' => $import->source_system, 'revision' => $import->superseded_revision === null ? null : $import->superseded_revision - 1]),
             'analyticsUrl' => $office ? OfficeLinks::panel($business, 'analytics', ['source' => $import->source_system]) : route('businesses.analytics.index', ['business' => $business, 'source' => $import->source_system]),
-            'analyzeFileUrl' => $import->status === ImportStatus::Committed && Gate::allows('runAnalysis', $business)
+            'analyzeFileUrl' => $import->status === ImportStatus::Committed && $import->superseded_revision === null && Gate::allows('runAnalysis', $business)
                 ? route('businesses.workflows.store', ['business' => $business, 'office' => $office ? 1 : null, 'input_import' => $import->id]) : null,
             'analysisUrl' => $office && $import->status === ImportStatus::Committed
                 ? OfficeLinks::panel($business, 'runs', ['source' => $import->source_system]) : null,
@@ -355,7 +366,8 @@ class SalesImportController extends Controller
             $rules['confirm_coverage'] = ['accepted'];
         }
 
-        $hasRevenue = $request->filled('mapping.revenue');
+        $hasGrossRevenue = $request->filled('mapping.gross_revenue');
+        $hasRevenue = $hasGrossRevenue || $request->filled('mapping.revenue');
         $hasProductName = $request->filled('mapping.product_name');
         $hasSku = $request->filled('mapping.sku');
         $hasPeriod = $request->filled('mapping.period');
@@ -374,12 +386,12 @@ class SalesImportController extends Controller
                     default => true,
                 };
             } elseif ($datasetType === DatasetClassifier::TYPE_DAILY_SUMMARY) {
-                $required = $field === 'sale_date' || ($field === 'revenue' && ! ($hasQuantity && $hasUnitPrice));
+                $required = $field === 'sale_date' || ($field === 'revenue' && ! $hasGrossRevenue && ! ($hasQuantity && $hasUnitPrice));
             } elseif ($datasetType === DatasetClassifier::TYPE_MONTHLY_SUMMARY) {
-                $required = ($field === 'period' && ! $hasDate) || ($field === 'revenue' && ! ($hasQuantity && $hasUnitPrice));
+                $required = ($field === 'period' && ! $hasDate) || ($field === 'revenue' && ! $hasGrossRevenue && ! ($hasQuantity && $hasUnitPrice));
             } elseif ($datasetType === DatasetClassifier::TYPE_PRODUCT_SUMMARY) {
                 $required = ($field === 'product_name' && ! $hasSku)
-                    || ($field === 'revenue' && ! ($hasQuantity && $hasUnitPrice));
+                    || ($field === 'revenue' && ! $hasGrossRevenue && ! ($hasQuantity && $hasUnitPrice));
             }
             $rules['mapping.'.$field] = [
                 $required ? 'required' : 'nullable',

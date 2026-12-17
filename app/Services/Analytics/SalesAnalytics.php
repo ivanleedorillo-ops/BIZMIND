@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class SalesAnalytics
 {
-    public const VERSION = 4;
+    public const VERSION = 8;
 
     public function __construct(
         private SalesCoverage $coverage,
@@ -29,9 +29,12 @@ final class SalesAnalytics
     /** @return Builder<DataImport> */
     public function committedImports(Business $business, ?string $source = null, ?int $revision = null): Builder
     {
+        $revision ??= $business->data_revision;
+
         return $business->imports()->getQuery()
             ->where('status', ImportStatus::Committed->value)
-            ->where('committed_revision', '<=', $revision ?? $business->data_revision)
+            ->where('committed_revision', '<=', $revision)
+            ->where(fn (Builder $imports) => $imports->whereNull('superseded_revision')->orWhere('superseded_revision', '>', $revision))
             ->when($source !== null, fn (Builder $imports) => $imports->where('source_system', $source));
     }
 
@@ -84,6 +87,18 @@ final class SalesAnalytics
             ->select('granularity')->distinct()->pluck('granularity')->all();
 
         return $granularities === ['monthly'];
+    }
+
+    public function minimumSummaryGroup(Business $business, ?string $source): ?string
+    {
+        $grains = $this->committedSummaries($business, $source)->whereNotNull('period_start')->distinct()->pluck('granularity')->all();
+        foreach (['annual' => 'year', 'quarterly' => 'quarter', 'monthly' => 'month', 'weekly' => 'week'] as $grain => $group) {
+            if (in_array($grain, $grains, true)) {
+                return $group;
+            }
+        }
+
+        return null;
     }
 
     /** @return array{min: string|null, max: string|null} */
@@ -140,7 +155,7 @@ final class SalesAnalytics
         $allImports = $this->committedImports($business, $window->source)->get([
             'id', 'original_name', 'source_system', 'file_hash', 'committed_revision',
             'coverage_start', 'coverage_end', 'recorded_start', 'recorded_end', 'recorded_periods',
-            'dataset_type', 'completeness_status', 'reporting_frequency', 'confirmed_zero_dates', 'ingestion_metadata',
+            'dataset_type', 'completeness_status', 'reporting_frequency', 'confirmed_zero_dates', 'ingestion_metadata', 'column_mapping',
         ]);
         $coverageImports = $allImports->filter(static fn (DataImport $import): bool => (
             $import->coverage_start !== null
@@ -156,20 +171,25 @@ final class SalesAnalytics
         $recordedDates = [];
         $conflictingDates = [];
 
-        $saleCounts = (clone $sales)->toBase()->selectRaw('business_date, data_import_id, source_system, COUNT(*) AS sale_count')
+        $saleCounts = (clone $sales)->toBase()->selectRaw(
+            'business_date, data_import_id, source_system, COUNT(*) AS document_count, SUM(CASE WHEN document_kind = ? THEN 1 ELSE 0 END) AS credit_count',
+            [Sale::CREDIT_NOTE],
+        )
             ->groupBy('business_date', 'data_import_id', 'source_system')->cursor();
         foreach ($saleCounts as $saleCount) {
             $date = (string) $saleCount->business_date;
             $day = $daily[$date] ??= new SalesTotals;
-            $day->transactions += (int) $saleCount->sale_count;
+            $day->transactions += (int) $saleCount->document_count - (int) $saleCount->credit_count;
+            $day->creditNotes += (int) $saleCount->credit_count;
             $sourceIds[(int) $saleCount->data_import_id] = true;
             $detailedDates[$date][(string) $saleCount->source_system] = true;
             $recordedDates[$date] = true;
         }
 
         $products = $categories = [];
+        $documentDimensions = ['channel' => [], 'region' => []];
         $lines = DB::table('transaction_items as item')
-            ->joinSub((clone $sales)->select(['id', 'business_date'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
+            ->joinSub((clone $sales)->select(['id', 'business_date', 'document_kind', 'sales_channel', 'region'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
             ->join('products as product', function ($join) {
                 $join->on('product.id', '=', 'item.product_id')->on('product.business_id', '=', 'item.business_id');
             })
@@ -179,21 +199,26 @@ final class SalesAnalytics
             ->where('item.business_id', $business->id)
             ->select([
                 'item.id as item_id', 'selected_sale.business_date', 'item.quantity', 'item.unit_price', 'item.line_discount', 'item.unit_cost',
+                'item.reported_gross', 'item.reported_cogs', 'item.shipping', 'selected_sale.document_kind', 'selected_sale.sales_channel', 'selected_sale.region',
                 'product.id as product_id', 'product.sku', 'product.name as product_name', 'category.id as category_id', 'category.name as category_name',
             ])->lazyById(500, 'item.id', 'item_id');
 
         foreach ($lines as $line) {
             $date = (string) $line->business_date;
             $quantity = $this->decimal($line->quantity, 3);
-            $revenue = $quantity->multipliedBy($this->decimal($line->unit_price, 4))
-                ->minus($this->decimal($line->line_discount, 4))->toScale($scale, RoundingMode::HalfUp);
-            $cost = $line->unit_cost === null ? null : $quantity->multipliedBy($this->decimal($line->unit_cost, 4))
-                ->toScale($scale, RoundingMode::HalfUp);
-            ($daily[$date] ??= new SalesTotals)->record($revenue, $cost, $quantity);
+            ['net' => $revenue, 'cost' => $cost] = TransactionAmounts::calculate($line, $scale);
+            $shipping = $line->shipping === null ? null : $this->decimal($line->shipping, 4);
+            $credit = $line->document_kind === Sale::CREDIT_NOTE;
+            ($daily[$date] ??= new SalesTotals)->record($revenue, $cost, $quantity, $credit, $shipping);
             $recordedDates[$date] = true;
 
             if ($date < $window->from) {
                 continue;
+            }
+            foreach (['channel' => $line->sales_channel, 'region' => $line->region] as $dimension => $label) {
+                if ($label !== null) {
+                    ($documentDimensions[$dimension][$label] ??= new SalesTotals)->record($revenue, $cost, $quantity, $credit, $shipping);
+                }
             }
 
             $productId = (int) $line->product_id;
@@ -217,6 +242,9 @@ final class SalesAnalytics
         $summaryProducts = [];
         $summaryCategories = [];
         $partialSummary = false;
+        $partialMonths = [];
+        $summaryPerformance = new SummaryPerformance;
+        $hasAggregatedPeriods = false;
         $summaries = $this->committedSummaries($business, $window->source)
             ->whereNotNull('period_start')
             ->whereNotNull('period_end')
@@ -261,9 +289,18 @@ final class SalesAnalytics
             if ($overlapsDetailed) {
                 continue;
             }
+            $hasAggregatedPeriods = $hasAggregatedPeriods || $pStart !== $pEnd;
+            if ($fitsCurrent) {
+                $summaryPerformance->record($summary);
+            }
 
             for ($d = $startNum; $d <= $endNum; $d++) {
-                $recordedDates[SalesWindow::date($d)->toDateString()] = true;
+                if ($summary->reporting_period_status === 'partial') {
+                    $partialMonths[substr($pStart, 0, 7)] = true;
+                    unset($confirmed[$d]);
+                } else {
+                    $recordedDates[SalesWindow::date($d)->toDateString()] = true;
+                }
             }
 
             // Anchor summary totals once without artificially splitting monthly sums into fake daily figures.
@@ -380,6 +417,9 @@ final class SalesAnalytics
             $previousComplete,
             $window->comparisonBasis === 'prior_year_to_date',
         );
+        if ($partialMonths !== []) {
+            $comparison = ['status' => 'incomparable', 'growth_pct' => null, 'reason' => 'comparability', 'note' => 'Growth is withheld because a comparison period includes an incomplete monthly summary.'];
+        }
         $provisional = $comparison['status'] === 'provisional';
         $growthCoverage = [
             'current_recorded_days' => $currentRecorded,
@@ -405,6 +445,9 @@ final class SalesAnalytics
         if ($partialSummary) {
             $coverageIntelligence['warnings'][] = 'Some aggregate rows cross a comparison boundary. Choose complete reporting periods to include those totals.';
         }
+        if ($partialMonths !== []) {
+            $coverageIntelligence['warnings'][] = 'Incomplete monthly summaries contribute their reported amounts. Those months are not treated as confirmed full months.';
+        }
 
         $previousMetrics = $previous->metrics($scale, $previousComplete);
 
@@ -418,6 +461,9 @@ final class SalesAnalytics
                 'name' => $import->original_name,
                 'source' => $import->source_system,
                 'file_hash' => $import->file_hash,
+                'simulated' => $import->isSimulated(),
+                'invoice_export_without_line_ids' => isset($import->column_mapping['document_status'], $import->column_mapping['sale_id'])
+                    && ! isset($import->column_mapping['line_id']),
                 'revision' => $import->committed_revision,
                 'coverage_start' => $import->coverage_start,
                 'coverage_end' => $import->coverage_end,
@@ -429,6 +475,8 @@ final class SalesAnalytics
             ];
         }
         ksort($provenance, SORT_NUMERIC);
+        $coverageIntelligence['simulated_data'] = in_array(true, array_column($provenance, 'simulated'), true);
+        $coverageIntelligence['invoice_export_without_line_ids'] = in_array(true, array_column($provenance, 'invoice_export_without_line_ids'), true);
 
         return [
             'summary' => $current->metrics($scale, $currentComplete),
@@ -454,9 +502,21 @@ final class SalesAnalytics
             'growth_detail' => $comparison['note'],
             'growth_coverage' => $growthCoverage,
             'trend' => $this->trend($groups, $scale),
+            'partial_summary_months' => array_keys($partialMonths),
             'products' => $this->rank($products, $scale),
             'categories' => $this->rank($categories, $scale),
-            'weekday_profile' => $this->weekdayProfile($weekdays, $scale),
+            'weekday_profile' => $this->weekdayProfile($hasAggregatedPeriods ? [] : $weekdays, $scale),
+            'summary_performance' => $summaryPerformance->result($scale),
+            'transaction_dimensions' => array_map(static function (array $groups) use ($scale) {
+                ksort($groups, SORT_NATURAL | SORT_FLAG_CASE);
+                $rows = [];
+                foreach ($groups as $label => $totals) {
+                    $rows[] = ['name' => (string) $label, ...$totals->metrics($scale, false)];
+                }
+
+                return $rows;
+            }, $documentDimensions),
+            'aggregate_periods_present' => $hasAggregatedPeriods,
             'sources' => array_values($provenance),
             'selected_sources' => $sources,
             'undated_summary' => false,
@@ -549,6 +609,7 @@ final class SalesAnalytics
                 'name' => $import->original_name,
                 'source' => $import->source_system,
                 'file_hash' => $import->file_hash,
+                'simulated' => $import->isSimulated(),
                 'revision' => $import->committed_revision,
                 'coverage_start' => null,
                 'coverage_end' => null,
@@ -560,6 +621,7 @@ final class SalesAnalytics
             ];
         }
         ksort($provenance, SORT_NUMERIC);
+        $coverageIntelligence['simulated_data'] = in_array(true, array_column($provenance, 'simulated'), true);
 
         return [
             'summary' => $current->metrics($scale, false),
