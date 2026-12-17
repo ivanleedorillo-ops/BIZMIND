@@ -1,0 +1,35 @@
+{
+    "name": "bizmind-showcase",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Code-driven cinematic motion graphics showcase for BIZMIND (Imagine. Plan. Build.)",
+    "type": "module",
+    "scripts": {
+        "studio": "remotion studio src/index.ts",
+        "typecheck": "tsc --noEmit",
+        "capture": "node scripts/capture-demo-assets.mjs",
+        "sfx": "node scripts/generate-sfx.mjs",
+        "markers": "node scripts/export-markers.mjs",
+        "render:landscape": "node scripts/render-video.mjs landscape",
+        "render:vertical": "node scripts/render-video.mjs vertical",
+        "render:master": "node scripts/render-video.mjs master",
+        "render:all": "node scripts/render-video.mjs all",
+        "qa:stills": "node scripts/render-qa-stills.mjs"
+    },
+    "dependencies": {
+        "@fontsource-variable/instrument-sans": "^5.2.5",
+        "@fontsource/jetbrains-mono": "^5.2.5",
+        "@remotion/cli": "4.0.550",
+        "@remotion/transitions": "4.0.550",
+        "lucide-react": "^0.475.0",
+        "react": "19.2.0",
+        "react-dom": "19.2.0",
+        "remotion": "4.0.550"
+    },
+    "devDependencies": {
+        "@types/node": "^22.13.5",
+        "@types/react": "^19.2.0",
+        "@types/react-dom": "^19.2.0",
+        "typescript": "^5.7.2"
+    }
+}

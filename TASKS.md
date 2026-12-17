@@ -1,5 +1,15 @@
 # BIZMIND tasks
 
+## Code-driven cinematic motion graphics showcase (17 December 2026)
+
+- [x] Audit repository assets, branding, pixel-art character renderer (`office-characters.ts`), and local rendering toolchain (Node 24, Chrome, FFmpeg 9.1).
+- [x] Capture 9 authentic BIZMIND UI and Phaser Pixel AI Headquarters screenshots plus exact deterministic metrics from an isolated temporary SQLite fixture (`HarvestMart Demo`, zero changes to `bizmind_dev`).
+- [x] Build standalone Remotion + React + TypeScript project in `media/bizmind-showcase/` with central editable timing/palette/copy configuration (`showcase.config.ts`) and auto-generated music sync guides (`MUSIC_SYNC_MARKERS.md`, `music-sync-markers.json`).
+- [x] Implement all 10 scenes (`Scene01Hook` through `Scene10Ending`) for both `16:9` Landscape (`1920×1080`) and recomposed `9:16` Vertical (`1080×1920`) with crisp nearest-neighbor pixel art and honest `FUTURE CONCEPT` labeling.
+- [x] Inspect 26 QA keyframes across both aspect ratios, apply 5 visual polish refinements, render both 60 FPS H.264 MP4s (`bizmind-showcase-16x9.mp4`, `bizmind-showcase-9x16.mp4`), and verify with `ffprobe` + full `ffmpeg` bitstream decode checks.
+- [x] Synthesize 15 original 48 kHz Stereo SFX WAV clips and standalone editable master stem (`out/bizmind-showcase-sfx-track.wav`, `-5.6 dBTP`, no music/narration), wire `ShowcaseAudio` into Remotion, and embed AAC 48 kHz SFX into showcase studio MP4s.
+- [x] Integrate silent web-optimized showcase video (`public/videos/bizmind-showcase-16x9-web.mp4` + `.webm`, zero audio track) and custom branded poster (`public/images/bizmind-showcase-poster.webp`) into `landing.tsx` below Hero and above How It Works via deferred-loading accessible `ShowcaseVideoPlayer`, verified with Vitest and multi-viewport Light/Dark Headless Chrome QA.
+
 ## Detailed invoices and credit notes (17 December 2026)
 
 - [x] Reproduce the Clifton classification, invalid sign and summary deduplication failures.

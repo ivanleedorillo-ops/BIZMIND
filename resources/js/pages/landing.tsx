@@ -18,6 +18,7 @@ import {
     PixelWorkforceGroup,
     WORKFORCE_AGENTS,
 } from '@/components/pixel-workforce';
+import { ShowcaseVideoPlayer } from '@/components/showcase-video-player';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { ContextualHelp } from '@/components/tour';
 import { Button } from '@/components/ui/button';
@@ -86,6 +87,12 @@ export default function Landing() {
                         aria-label="Primary actions"
                         className="flex items-center gap-2"
                     >
+                        <a
+                            href="#showcase"
+                            className="hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground sm:inline-block"
+                        >
+                            Preview
+                        </a>
                         <a
                             href="#workforce"
                             className="hidden rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground sm:inline-block"
@@ -195,6 +202,50 @@ export default function Landing() {
                                 </span>
                             </figcaption>
                         </figure>
+                    </div>
+                </section>
+
+                {/* Motion Graphics Showcase — Directly Below Hero, Above How It Works */}
+                <section
+                    id="showcase"
+                    aria-labelledby="showcase-heading"
+                    className="mx-auto max-w-7xl px-5 pt-10 md:px-10 md:pt-14"
+                >
+                    <div className="pixel-panel space-y-5 p-5 md:p-7">
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                            <div className="max-w-2xl">
+                                <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+                                    Product Showcase
+                                </p>
+                                <h2
+                                    id="showcase-heading"
+                                    className="mt-1.5 text-2xl font-semibold tracking-tight md:text-3xl"
+                                >
+                                    Imagine. Plan. Build.
+                                </h2>
+                                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground md:text-base">
+                                    Discover what we&apos;re building and the
+                                    vision behind BIZMIND.
+                                </p>
+                            </div>
+                            <span className="inline-flex items-center gap-2 rounded-full border bg-secondary/70 px-3 py-1 text-xs font-medium text-muted-foreground">
+                                <span
+                                    aria-hidden="true"
+                                    className="size-1.5 rounded-full bg-primary"
+                                />
+                                Currently in development.
+                            </span>
+                        </div>
+
+                        <ShowcaseVideoPlayer
+                            mp4Src="/videos/bizmind-showcase-16x9-web.mp4"
+                            webmSrc="/videos/bizmind-showcase-16x9-web.webm"
+                            posterSrc="/images/bizmind-showcase-poster.webp"
+                            posterAlt="BIZMIND — Imagine. Plan. Build. motion graphics showcase preview featuring the pixel-art AI Headquarters"
+                            title="BIZMIND — Imagine. Plan. Build."
+                            durationLabel="1:12"
+                            hasAudio={false}
+                        />
                     </div>
                 </section>
 

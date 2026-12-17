@@ -1,0 +1,605 @@
+{
+    "fps": 60,
+    "playbackSpeed": 1,
+    "totalFrames": 4362,
+    "totalSeconds": 72.7,
+    "recommendedGenres": [
+        "Cinematic orchestral",
+        "Modern electronic / tech minimalism",
+        "Motivational instrumental",
+        "Ambient / atmospheric",
+        "Phonk / high-energy percussion (drop at 00:01.55 or 00:15.55)",
+        "Synthwave / lo-fi / hip-hop instrumentals"
+    ],
+    "scenes": [
+        {
+            "code": "01",
+            "id": "scene01_hook",
+            "title": "The Hook",
+            "energy": "impact",
+            "startSec": 0,
+            "endSec": 4,
+            "durationSec": 4,
+            "startFrame": 0,
+            "durationFrames": 240
+        },
+        {
+            "code": "02",
+            "id": "scene02_imagine",
+            "title": "Imagine",
+            "energy": "building",
+            "startSec": 3.8,
+            "endSec": 9.8,
+            "durationSec": 6,
+            "startFrame": 228,
+            "durationFrames": 360
+        },
+        {
+            "code": "03",
+            "id": "scene03_plan",
+            "title": "Plan",
+            "energy": "structured",
+            "startSec": 9.55,
+            "endSec": 15.55,
+            "durationSec": 6,
+            "startFrame": 573,
+            "durationFrames": 360
+        },
+        {
+            "code": "04",
+            "id": "scene04_build",
+            "title": "Build",
+            "energy": "kinetic",
+            "startSec": 15.3,
+            "endSec": 22.3,
+            "durationSec": 7,
+            "startFrame": 918,
+            "durationFrames": 420
+        },
+        {
+            "code": "05",
+            "id": "scene05_meet_bizmind",
+            "title": "Meet BIZMIND",
+            "energy": "cinematic",
+            "startSec": 22.05,
+            "endSec": 29.05,
+            "durationSec": 7,
+            "startFrame": 1323,
+            "durationFrames": 420
+        },
+        {
+            "code": "06",
+            "id": "scene06_data_to_insights",
+            "title": "From Data to Insights",
+            "energy": "focused",
+            "startSec": 28.8,
+            "endSec": 37.8,
+            "durationSec": 9,
+            "startFrame": 1728,
+            "durationFrames": 540
+        },
+        {
+            "code": "07",
+            "id": "scene07_workforce",
+            "title": "A Collaborative AI Workforce",
+            "energy": "kinetic",
+            "startSec": 37.55,
+            "endSec": 45.55,
+            "durationSec": 8,
+            "startFrame": 2253,
+            "durationFrames": 480
+        },
+        {
+            "code": "08",
+            "id": "scene08_future",
+            "title": "The Future of BIZMIND",
+            "energy": "visionary",
+            "startSec": 45.3,
+            "endSec": 59.3,
+            "durationSec": 14,
+            "startFrame": 2718,
+            "durationFrames": 840
+        },
+        {
+            "code": "09",
+            "id": "scene09_still_building",
+            "title": "Still Building",
+            "energy": "reflective",
+            "startSec": 59,
+            "endSec": 65,
+            "durationSec": 6,
+            "startFrame": 3540,
+            "durationFrames": 360
+        },
+        {
+            "code": "10",
+            "id": "scene10_ending",
+            "title": "The Signature Ending",
+            "energy": "finale",
+            "startSec": 64.7,
+            "endSec": 72.7,
+            "durationSec": 8,
+            "startFrame": 3882,
+            "durationFrames": 480
+        }
+    ],
+    "markers": [
+        {
+            "timeSec": 0,
+            "timecode": "00:00.00",
+            "frame": 0,
+            "scene": "01 — The Hook",
+            "cueType": "scene-start",
+            "energy": "impact",
+            "label": "Scene 01 Start (The Hook)"
+        },
+        {
+            "timeSec": 0.15,
+            "timecode": "00:00.15",
+            "frame": 9,
+            "scene": "01 — The Hook",
+            "cueType": "hit",
+            "energy": "impact",
+            "label": "Kinetic hook headline punch-in"
+        },
+        {
+            "timeSec": 1.6,
+            "timecode": "00:01.60",
+            "frame": 96,
+            "scene": "01 — The Hook",
+            "cueType": "cut",
+            "energy": "impact",
+            "label": "Rapid multi-frame flash montage (Data / Charts / Agents / HQ)"
+        },
+        {
+            "timeSec": 3.4,
+            "timecode": "00:03.40",
+            "frame": 204,
+            "scene": "01 — The Hook",
+            "cueType": "hit",
+            "energy": "impact",
+            "label": "Impact wipe into IMAGINE"
+        },
+        {
+            "timeSec": 3.8,
+            "timecode": "00:03.80",
+            "frame": 228,
+            "scene": "02 — Imagine",
+            "cueType": "scene-start",
+            "energy": "building",
+            "label": "Scene 02 Start (Imagine)"
+        },
+        {
+            "timeSec": 4,
+            "timecode": "00:04.00",
+            "frame": 240,
+            "scene": "02 — Imagine",
+            "cueType": "hit",
+            "energy": "building",
+            "label": "IMAGINE hero word reveal"
+        },
+        {
+            "timeSec": 5.6,
+            "timecode": "00:05.60",
+            "frame": 336,
+            "scene": "02 — Imagine",
+            "cueType": "swell",
+            "energy": "building",
+            "label": "Scattered data & pixel blocks converge into UI blueprint"
+        },
+        {
+            "timeSec": 8.1,
+            "timecode": "00:08.10",
+            "frame": 486,
+            "scene": "02 — Imagine",
+            "cueType": "reveal",
+            "energy": "building",
+            "label": "Supporting line: EVERY SYSTEM BEGINS WITH AN IDEA."
+        },
+        {
+            "timeSec": 9.55,
+            "timecode": "00:09.55",
+            "frame": 573,
+            "scene": "03 — Plan",
+            "cueType": "scene-start",
+            "energy": "structured",
+            "label": "Scene 03 Start (Plan)"
+        },
+        {
+            "timeSec": 9.75,
+            "timecode": "00:09.75",
+            "frame": 585,
+            "scene": "03 — Plan",
+            "cueType": "hit",
+            "energy": "structured",
+            "label": "PLAN hero word reveal"
+        },
+        {
+            "timeSec": 10.75,
+            "timecode": "00:10.75",
+            "frame": 645,
+            "scene": "03 — Plan",
+            "cueType": "reveal",
+            "energy": "structured",
+            "label": "5-stage intelligence pipeline locks into grid"
+        },
+        {
+            "timeSec": 12.35,
+            "timecode": "00:12.35",
+            "frame": 741,
+            "scene": "03 — Plan",
+            "cueType": "swell",
+            "energy": "structured",
+            "label": "Data pulse travels through all 5 stages & 5 agents"
+        },
+        {
+            "timeSec": 14.05,
+            "timecode": "00:14.05",
+            "frame": 843,
+            "scene": "03 — Plan",
+            "cueType": "reveal",
+            "energy": "structured",
+            "label": "Supporting line: TURNING COMPLEXITY INTO DIRECTION."
+        },
+        {
+            "timeSec": 15.3,
+            "timecode": "00:15.30",
+            "frame": 918,
+            "scene": "04 — Build",
+            "cueType": "scene-start",
+            "energy": "kinetic",
+            "label": "Scene 04 Start (Build)"
+        },
+        {
+            "timeSec": 15.5,
+            "timecode": "00:15.50",
+            "frame": 930,
+            "scene": "04 — Build",
+            "cueType": "hit",
+            "energy": "kinetic",
+            "label": "BUILD hero word reveal"
+        },
+        {
+            "timeSec": 16.6,
+            "timecode": "00:16.60",
+            "frame": 996,
+            "scene": "04 — Build",
+            "cueType": "cut",
+            "energy": "kinetic",
+            "label": "Real BIZMIND screens cascade into 3D editorial depth"
+        },
+        {
+            "timeSec": 18.9,
+            "timecode": "00:18.90",
+            "frame": 1134,
+            "scene": "04 — Build",
+            "cueType": "hit",
+            "energy": "kinetic",
+            "label": "AI Headquarters + Analytics + Report lock-in"
+        },
+        {
+            "timeSec": 20.4,
+            "timecode": "00:20.40",
+            "frame": 1224,
+            "scene": "04 — Build",
+            "cueType": "reveal",
+            "energy": "kinetic",
+            "label": "BIZMIND connected-grid monogram reveal"
+        },
+        {
+            "timeSec": 22.05,
+            "timecode": "00:22.05",
+            "frame": 1323,
+            "scene": "05 — Meet BIZMIND",
+            "cueType": "scene-start",
+            "energy": "cinematic",
+            "label": "Scene 05 Start (Meet BIZMIND)"
+        },
+        {
+            "timeSec": 22.3,
+            "timecode": "00:22.30",
+            "frame": 1338,
+            "scene": "05 — Meet BIZMIND",
+            "cueType": "hit",
+            "energy": "cinematic",
+            "label": "BIZMIND / AN AI-POWERED BUSINESS STRATEGIST title"
+        },
+        {
+            "timeSec": 23.85,
+            "timecode": "00:23.85",
+            "frame": 1431,
+            "scene": "05 — Meet BIZMIND",
+            "cueType": "swell",
+            "energy": "cinematic",
+            "label": "Cinematic camera glide across live Pixel AI Headquarters"
+        },
+        {
+            "timeSec": 26.25,
+            "timecode": "00:26.25",
+            "frame": 1575,
+            "scene": "05 — Meet BIZMIND",
+            "cueType": "reveal",
+            "energy": "cinematic",
+            "label": "Focus on Conference Room & 5 animated specialists"
+        },
+        {
+            "timeSec": 27.55,
+            "timecode": "00:27.55",
+            "frame": 1653,
+            "scene": "05 — Meet BIZMIND",
+            "cueType": "reveal",
+            "energy": "cinematic",
+            "label": "INTELLIGENCE AT WORK. callout"
+        },
+        {
+            "timeSec": 28.8,
+            "timecode": "00:28.80",
+            "frame": 1728,
+            "scene": "06 — From Data to Insights",
+            "cueType": "scene-start",
+            "energy": "focused",
+            "label": "Scene 06 Start (From Data to Insights)"
+        },
+        {
+            "timeSec": 29.1,
+            "timecode": "00:29.10",
+            "frame": 1746,
+            "scene": "06 — From Data to Insights",
+            "cueType": "hit",
+            "energy": "focused",
+            "label": "CSV sales file enters Mira normalization pipeline"
+        },
+        {
+            "timeSec": 31,
+            "timecode": "00:31.00",
+            "frame": 1860,
+            "scene": "06 — From Data to Insights",
+            "cueType": "swell",
+            "energy": "focused",
+            "label": "Dynamic Revenue & Gross Profit bars animate from HarvestMart Demo"
+        },
+        {
+            "timeSec": 33.6,
+            "timecode": "00:33.60",
+            "frame": 2016,
+            "scene": "06 — From Data to Insights",
+            "cueType": "cut",
+            "energy": "focused",
+            "label": "Confirmed Weekly Forecast band & Report slide reveal"
+        },
+        {
+            "timeSec": 35.2,
+            "timecode": "00:35.20",
+            "frame": 2112,
+            "scene": "06 — From Data to Insights",
+            "cueType": "hit",
+            "energy": "focused",
+            "label": "MORE THAN NUMBERS."
+        },
+        {
+            "timeSec": 36.4,
+            "timecode": "00:36.40",
+            "frame": 2184,
+            "scene": "06 — From Data to Insights",
+            "cueType": "hit",
+            "energy": "focused",
+            "label": "UNDERSTAND YOUR BUSINESS."
+        },
+        {
+            "timeSec": 37.55,
+            "timecode": "00:37.55",
+            "frame": 2253,
+            "scene": "07 — A Collaborative AI Workforce",
+            "cueType": "scene-start",
+            "energy": "kinetic",
+            "label": "Scene 07 Start (A Collaborative AI Workforce)"
+        },
+        {
+            "timeSec": 37.85,
+            "timecode": "00:37.85",
+            "frame": 2271,
+            "scene": "07 — A Collaborative AI Workforce",
+            "cueType": "reveal",
+            "energy": "kinetic",
+            "label": "All 5 authentic pixel specialists stage in sequence"
+        },
+        {
+            "timeSec": 39.05,
+            "timecode": "00:39.05",
+            "frame": 2343,
+            "scene": "07 — A Collaborative AI Workforce",
+            "cueType": "swell",
+            "energy": "kinetic",
+            "label": "Mira -> Jon & Lina -> Amara Review -> Dev Strategic Plan handoffs"
+        },
+        {
+            "timeSec": 42.15,
+            "timecode": "00:42.15",
+            "frame": 2529,
+            "scene": "07 — A Collaborative AI Workforce",
+            "cueType": "hit",
+            "energy": "kinetic",
+            "label": "Verified outputs merge into published Strategic Report"
+        },
+        {
+            "timeSec": 42.95,
+            "timecode": "00:42.95",
+            "frame": 2577,
+            "scene": "07 — A Collaborative AI Workforce",
+            "cueType": "hit",
+            "energy": "kinetic",
+            "label": "ONE SYSTEM. / MULTIPLE INTELLIGENCES. / ONE SHARED OBJECTIVE."
+        },
+        {
+            "timeSec": 45.3,
+            "timecode": "00:45.30",
+            "frame": 2718,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "scene-start",
+            "energy": "visionary",
+            "label": "Scene 08 Start (The Future of BIZMIND)"
+        },
+        {
+            "timeSec": 45.5,
+            "timecode": "00:45.50",
+            "frame": 2730,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "hit",
+            "energy": "visionary",
+            "label": "WHAT COULD BIZMIND BECOME? + FUTURE CONCEPT badge"
+        },
+        {
+            "timeSec": 47.5,
+            "timecode": "00:47.50",
+            "frame": 2850,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "cut",
+            "energy": "visionary",
+            "label": "Chapter 1: UNDERSTAND MORE. (Universal CSV/PDF/Image ingestion)"
+        },
+        {
+            "timeSec": 49.8,
+            "timecode": "00:49.80",
+            "frame": 2988,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "cut",
+            "energy": "visionary",
+            "label": "Chapter 2: RESEARCH SMARTER. (Market, trends & expanded teams)"
+        },
+        {
+            "timeSec": 52.1,
+            "timecode": "00:52.10",
+            "frame": 3126,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "cut",
+            "energy": "visionary",
+            "label": "Chapter 3: ANALYZE DEEPER. (Predictive seasonality, risk & scenarios)"
+        },
+        {
+            "timeSec": 54.4,
+            "timecode": "00:54.40",
+            "frame": 3264,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "cut",
+            "energy": "visionary",
+            "label": "Chapter 4: PLAN BETTER. (Segmentation, retention & reliable support)"
+        },
+        {
+            "timeSec": 56.7,
+            "timecode": "00:56.70",
+            "frame": 3402,
+            "scene": "08 — The Future of BIZMIND",
+            "cueType": "cut",
+            "energy": "visionary",
+            "label": "Chapter 5: CONNECT EVERYTHING. (Live DB sync & living HQ)"
+        },
+        {
+            "timeSec": 59,
+            "timecode": "00:59.00",
+            "frame": 3540,
+            "scene": "09 — Still Building",
+            "cueType": "scene-start",
+            "energy": "reflective",
+            "label": "Scene 09 Start (Still Building)"
+        },
+        {
+            "timeSec": 59.3,
+            "timecode": "00:59.30",
+            "frame": 3558,
+            "scene": "09 — Still Building",
+            "cueType": "swell",
+            "energy": "reflective",
+            "label": "Slow grounded montage: code, tests, UI iterations"
+        },
+        {
+            "timeSec": 60,
+            "timecode": "01:00.00",
+            "frame": 3600,
+            "scene": "09 — Still Building",
+            "cueType": "reveal",
+            "energy": "reflective",
+            "label": "STILL LEARNING."
+        },
+        {
+            "timeSec": 61.2,
+            "timecode": "01:01.20",
+            "frame": 3672,
+            "scene": "09 — Still Building",
+            "cueType": "reveal",
+            "energy": "reflective",
+            "label": "STILL IMPROVING."
+        },
+        {
+            "timeSec": 62.4,
+            "timecode": "01:02.40",
+            "frame": 3744,
+            "scene": "09 — Still Building",
+            "cueType": "hit",
+            "energy": "reflective",
+            "label": "STILL BUILDING."
+        },
+        {
+            "timeSec": 63.6,
+            "timecode": "01:03.60",
+            "frame": 3816,
+            "scene": "09 — Still Building",
+            "cueType": "reveal",
+            "energy": "reflective",
+            "label": "THE JOURNEY IS JUST BEGINNING."
+        },
+        {
+            "timeSec": 64.7,
+            "timecode": "01:04.70",
+            "frame": 3882,
+            "scene": "10 — The Signature Ending",
+            "cueType": "scene-start",
+            "energy": "finale",
+            "label": "Scene 10 Start (The Signature Ending)"
+        },
+        {
+            "timeSec": 64.95,
+            "timecode": "01:04.95",
+            "frame": 3897,
+            "scene": "10 — The Signature Ending",
+            "cueType": "hit",
+            "energy": "finale",
+            "label": "Individual kinetic reveal: IMAGINE."
+        },
+        {
+            "timeSec": 66.05,
+            "timecode": "01:06.05",
+            "frame": 3963,
+            "scene": "10 — The Signature Ending",
+            "cueType": "hit",
+            "energy": "finale",
+            "label": "Individual kinetic reveal: PLAN."
+        },
+        {
+            "timeSec": 67.15,
+            "timecode": "01:07.15",
+            "frame": 4029,
+            "scene": "10 — The Signature Ending",
+            "cueType": "hit",
+            "energy": "finale",
+            "label": "Individual kinetic reveal: BUILD."
+        },
+        {
+            "timeSec": 68.4,
+            "timecode": "01:08.40",
+            "frame": 4104,
+            "scene": "10 — The Signature Ending",
+            "cueType": "hit",
+            "energy": "finale",
+            "label": "Final lockup: BIZMIND mark + IMAGINE. PLAN. BUILD."
+        },
+        {
+            "timeSec": 70.2,
+            "timecode": "01:10.20",
+            "frame": 4212,
+            "scene": "10 — The Signature Ending",
+            "cueType": "hold",
+            "energy": "finale",
+            "label": "2.5s clean final brand hold (Currently in development.)"
+        }
+    ]
+}

@@ -1,0 +1,172 @@
+{
+    "businessName": "HarvestMart Demo",
+    "currency": "PHP",
+    "datasetLabel": "Synthetic 12-Month Retail Demo",
+    "period": "2025-12-01 to 2026-11-30",
+    "receipts": 876,
+    "lineCount": 960,
+    "netRevenue": "713601.55",
+    "grossProfit": "150884.55",
+    "grossMargin": "21.14",
+    "confirmedDays": 365,
+    "totalDays": 365,
+    "monthlySeries": [
+        {
+            "month": "2025-12",
+            "revenue": 80473,
+            "grossProfit": 16462
+        },
+        {
+            "month": "2026-01",
+            "revenue": 59846.7,
+            "grossProfit": 13601.7
+        },
+        {
+            "month": "2026-02",
+            "revenue": 57354.7,
+            "grossProfit": 12965.7
+        },
+        {
+            "month": "2026-03",
+            "revenue": 58388.1,
+            "grossProfit": 12910.1
+        },
+        {
+            "month": "2026-04",
+            "revenue": 67674.75,
+            "grossProfit": 15648.75
+        },
+        {
+            "month": "2026-05",
+            "revenue": 65940.6,
+            "grossProfit": 14461.6
+        },
+        {
+            "month": "2026-06",
+            "revenue": 66553.6,
+            "grossProfit": 18045.6
+        },
+        {
+            "month": "2026-07",
+            "revenue": 64860.7,
+            "grossProfit": 12532.7
+        },
+        {
+            "month": "2026-08",
+            "revenue": 67422.9,
+            "grossProfit": 10794.9
+        },
+        {
+            "month": "2026-09",
+            "revenue": 40421.1,
+            "grossProfit": 7220.1
+        },
+        {
+            "month": "2026-10",
+            "revenue": 42760.6,
+            "grossProfit": 8437.6
+        },
+        {
+            "month": "2026-11",
+            "revenue": 41904.8,
+            "grossProfit": 7803.8
+        }
+    ],
+    "topProducts": [
+        {
+            "name": "Rice 5kg",
+            "revenue": 195349,
+            "grossProfit": 18537,
+            "marginPct": 9.49
+        },
+        {
+            "name": "Laundry Detergent 1kg",
+            "revenue": 105248.25,
+            "grossProfit": 19232.25,
+            "marginPct": 18.27
+        },
+        {
+            "name": "Cooking Oil 1L",
+            "revenue": 79028,
+            "grossProfit": 17868,
+            "marginPct": 22.61
+        },
+        {
+            "name": "Coffee 100g",
+            "revenue": 66276,
+            "grossProfit": 24676,
+            "marginPct": 37.23
+        },
+        {
+            "name": "Eggs 12pcs",
+            "revenue": 57528,
+            "grossProfit": 11468,
+            "marginPct": 19.93
+        }
+    ],
+    "forecast": {
+        "status": "ready",
+        "modelLabel": "Four-week moving average",
+        "eligibleWeeks": 52,
+        "recentHistory": [
+            {
+                "label": "2026-10-11",
+                "value": 9237.5
+            },
+            {
+                "label": "2026-10-18",
+                "value": 10261.55
+            },
+            {
+                "label": "2026-10-25",
+                "value": 9042.3
+            },
+            {
+                "label": "2026-11-01",
+                "value": 11681.15
+            },
+            {
+                "label": "2026-11-08",
+                "value": 10014
+            },
+            {
+                "label": "2026-11-15",
+                "value": 10092
+            },
+            {
+                "label": "2026-11-22",
+                "value": 8856.55
+            },
+            {
+                "label": "2026-11-29",
+                "value": 9577.25
+            }
+        ],
+        "projection": [
+            {
+                "label": "2026-12-06",
+                "value": 9634.95,
+                "lower": 4819.77,
+                "upper": 12514.06
+            },
+            {
+                "label": "2026-12-13",
+                "value": 9634.95,
+                "lower": 6827,
+                "upper": 12763.46
+            },
+            {
+                "label": "2026-12-20",
+                "value": 9634.95,
+                "lower": 6980.97,
+                "upper": 13579.26
+            },
+            {
+                "label": "2026-12-27",
+                "value": 9634.95,
+                "lower": 1518.02,
+                "upper": 13846.76
+            }
+        ]
+    }
+}
