@@ -1,6 +1,6 @@
 # BIZMIND deployment runbook
 
-Use the loopback installation for the capstone demo. The Linux configuration is a candidate for a private staging deployment after the owner selects a host and domain. The tested runtimes and release status are in the [environment record](ENVIRONMENT.md) and [project state](PROJECT_STATE.md).
+Use the loopback installation for local development and demonstration. The Linux configuration is a candidate for a private staging deployment after the maintainer selects a host and domain. The tested runtimes and release status are in the [environment record](ENVIRONMENT.md) and [project state](PROJECT_STATE.md).
 
 ## Windows loopback setup
 
@@ -37,7 +37,7 @@ Use the loopback installation for the capstone demo. The Linux configuration is 
 | Queue              | Supervise `php artisan queue:work database --queue=workflows --sleep=1 --tries=1 --timeout=45`. Use PHP CLI with PCNTL on Linux and maintain a retry visibility window longer than the worker timeout. The app’s current `retry_after` is 90 seconds.                                                                                                                                                   |
 | Scheduler          | Run `php artisan schedule:run` once each minute. The current schedule checks recovery for due workflow jobs.                                                                                                                                                                                                                                                                                            |
 | Headquarters       | Optional Reverb on a private listener. Give Reverb its own credentials, allow the approved dashboard hostname, and proxy the WebSocket `/app/` path over TLS. For a same-host proxy, set `BIZMIND_HQ_SOCKET_HOST` to the public hostname, `BIZMIND_HQ_SOCKET_PORT=443` and `BIZMIND_HQ_SOCKET_SCHEME=https`. The backend can keep `REVERB_HOST=127.0.0.1`, `REVERB_PORT=8080` and `REVERB_SCHEME=http`. |
-| Email and AI       | Configure approved SMTP for account verification and password resets. Keep `BIZMIND_OPENAI_LIVE_ENABLED=false` for the capstone environment.                                                                                                                                                                                                                                                            |
+| Email and AI       | Configure approved SMTP for account verification and password resets. Keep `BIZMIND_OPENAI_LIVE_ENABLED=false` for default local environments until live spend limits are configured.                                                                                                                                                                                                                   |
 
 Review the exact host settings before provisioning. [Laravel deployment guide](https://laravel.com/docs/13.x/deployment) · [Laravel Reverb guide](https://laravel.com/docs/13.x/reverb) · [Laravel worker deployment](https://laravel.com/docs/13.x/queues#queue-workers-and-deployment)
 

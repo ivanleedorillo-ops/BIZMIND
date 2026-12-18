@@ -13,7 +13,7 @@ Small business owners need reliable guidance from records that may have gaps, in
 | Five-agent workflow       | Feasible with a bounded workflow       | Mock provider first. Validate replay, cost controls and evidence semantics before live evaluation. The five-role design has a measurable cost and latency tradeoff.                    |
 | External AI               | Feasible, conditional                  | Requires authorized credentials, budget, provider availability, provider data-handling review and a synthetic live test. Deterministic modules and mock demonstration can run offline. |
 | Live isometric HQ         | Feasible at modest scope               | A single scene with five stations and an accessible activity view is viable. Sprite detail and broad animation coverage carry extra asset and testing cost.                            |
-| Capstone evaluation       | Feasible with data and reviewer access | Requires approved datasets and evaluation protocol. Multi-agent benefit is a research question.                                                                                        |
+| Software evaluation       | Feasible with data and reviewer access | Requires approved datasets and evaluation protocol. Multi-agent benefit is an empirical evaluation question.                                                                           |
 
 ## MVP scope and completion gate
 
@@ -45,7 +45,7 @@ Add Excel import, richer industry extensions, customer retention and campaign ev
 | 08A           | Core reporting and MVP acceptance                  | Stored report, report history, supporting evidence, scoped staff/viewer invitation flow and complete MVP walkthrough              |
 | 06B, 07B, 08B | Advanced release                                   | Additional adapters and hybrid assignments, extended HQ interactions, scheduling and PDF export, prioritized after MVP validation |
 | 09            | Testing and optimization                           | Evaluation across target business types, performance checks, security verification and UAT                                        |
-| 10            | Documentation and deployment                       | Reproducible setup and restore, research results, defense materials and demo guide                                                |
+| 10            | Documentation and deployment                       | Reproducible setup and restore, evaluation results, system diagrams and demo guide                                                |
 
 Budget enforcement and idempotency enter in Phase 05 ahead of external calls. Automated scheduling and PDF export enter after the MVP gate. Tests run within each milestone as well as in Phase 09.
 

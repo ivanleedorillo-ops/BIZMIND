@@ -1,5 +1,51 @@
 # Changelog
 
+All notable changes to BIZMIND are documented in this file based on verified repository history and release records.
+
+## Unreleased · V1.6.2 advanced strategic intelligence, historical context, and forecast reliability (2026-12-18)
+
+- Upgraded deterministic analytics to `SalesAnalytics::VERSION = 11` and fixed leap-year confirmed coverage comparisons so 2025 vs. leap-year 2024 comparisons report `confirmed` across both `full_window` and `12m` horizons with explicit unequal calendar-length disclosure.
+- Established canonical 7-scope reporting separation (`primary`, `previous`, `history`, `forecast_training`, `forecast_validation`, `forecast_projection`, `latest_actuals`), separated within-window half-split product momentum from annual YoY drivers, and updated seasonality disclosures to distinguish primary window days from multi-year committed history.
+- Added strictly cutoff-capped (`<= $to`) multi-year observed unit-cost pressure analysis (`TradingIntelligence`), annual channel/category trajectories with honest `newly_observed` zero-baseline handling, regional/channel shipping hotspots with non-carrier-data caveats, and explicit-denominator credit-note exposure with peak-year tracking and non-causal disclaimers (`CustomerIntelligence`).
+- Upgraded weekly rolling-origin forecasting (`weekly-net-revenue-v2` / `weekly-recorded-sales-v2`) with three strictly causal candidates (`recent_moving_average`, `damped_trend`, `regime_aware_ses`), causal structural-change detection, and separated conditional operating scenarios.
+- Expanded `StrategicReportValidator` to 17 deterministic checks, removed currency-specific `"dollars"` wording on non-USD reports, aligned fulfillment and revenue KPI units, added partial-period metadata columns to `bizmind-period-profitability.csv`, and surfaced separately labeled historical account context on selected-period Sales Overview.
+- Prepared BIZMIND for public open-source release under Apache License 2.0 (`LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`, updated `composer.json` and `package.json` metadata), rebuilt `README.md`, added `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, root `SECURITY.md`, and `.github/` templates, removed legacy `docs/defense/` presentation binaries, renamed `docs/DEFENSE_DIAGRAMS.md` to `docs/SYSTEM_DIAGRAMS.md`, and relocated `BIZMIND_PIXEL_OFFICE_REALTIME_MASTER_PROMPT.md` to `docs/development/`.
+
+## 2026-12-18 · V1.6.1 analysis run lifecycle, management UI redesign, and safe deletion
+
+- Added full analysis run lifecycle management: pending cancellation with lease/usage settlement, execution-generation fencing for stale queue deliveries, single compatible stage continuation, confirmed idempotent restarts, and reversible archival/restoration.
+- Redesigned Analysis Details (`workflows/show.tsx`) and Analysis Runs History (`workflows/index.tsx`) into a compact commercial BI layout with authentic pixel portraits, structured chronological timelines, collapsible technical details, and Radix confirmation dialogs.
+- Added owner-only safe permanent deletion (`DELETE /businesses/{business}/workflows/{workflow}`) for settled failed or cancelled runs while preserving platform/tenant spend rollups and audit entries (`2026_12_18_000200_add_workflow_deletion_usage_retention`).
+
+## 2026-12-18 · V1.6 strategic intelligence and report quality
+
+- Preserved selected primary reporting periods while separately pinning multi-year historical context through the selected end date (`SalesAnalytics::VERSION = 10`).
+- Added scale-aware cost and campaign materiality, owner-only private source-identifier resolution, recent scenario baselines, paired weekly rolling-origin training window comparisons, evidence-driven channel playbooks, and full roadmap/KPI coverage validation.
+
+## 2026-12-17 · V1.5 customer intelligence, workflow failure recovery, and credit-note support
+
+- Added detailed invoice and signed credit-note ledger support (`2026_12_17_002000_support_signed_sales_documents`), reconciling signed returns separately from completed purchase counts.
+- Added optional source-scoped, privacy-safe customer intelligence (`2026_12_17_002100_add_scoped_customer_intelligence`), annual revenue drivers, operating-model verification, and source-aware forecast freshness.
+- Pinned calculation versions independently of dataset revisions (`2026_12_17_002200_pin_workflow_calculation_version`) and added bounded provider retry classification and compatible failed-stage resume (`2026_12_17_002300_add_workflow_recovery_metadata`).
+- Added the code-driven Remotion motion graphics showcase (`media/bizmind-showcase/`) and integrated a deferred-loading silent web video player (`ShowcaseVideoPlayer`) into the public landing page.
+
+## 2026-12-16 · V1.3–V1.4 multi-horizon diagnostics, summary records, and V1 stabilization
+
+- Added selectable analysis period presets (`auto`, `7d`, `30d`, `90d`, `6m`, `12m`, `ytd`, `all`, `custom`) with immutable workflow scope persistence (`2026_12_16_001600_add_analysis_scope_to_workflows`) and strict coverage-comparability growth guards.
+- Added centralized `StrategicDiagnostics` (multi-horizon comparisons, volume vs. price/mix driver decomposition, discount/margin leakage with hypothetical recovery ceilings, partial-period safeguards, and forecast freshness).
+- Expanded Sales Records, Product Catalog, and monthly forecasting to support summarized sales datasets, declared shipping/marketing/contribution fields, versioned import corrections, and simulated-data provenance declarations.
+- Hardened report rendering with textual evidence support and isolated React error boundaries, and improved encoding/discount normalization across CSV fixtures.
+
+## 2026-12-15 · V1.2 universal CSV ingestion, coverage intelligence, and consultancy reports
+
+- Upgraded Mira into an adaptive Universal CSV Ingestion pipeline (`CsvFileInspector`, `DatasetClassifier`, `MiraSemanticMapper`, `ValueNormalizer`, `DataQualityAssessor`, `SummaryDatasetImporter`) supporting detailed transactions, auto-ID sales lines, daily/monthly/product/wide summaries, and saved format profiles.
+- Added `DataCoverageIntelligence` with retroactive completeness confirmation, recorded vs. confirmed coverage separation, and provisional growth/forecasting.
+- Added the 20-section strategic consultancy report (`WorkflowPlan` v3.0) with Executive Overview, Comprehensive Report, and Action Plan & Roadmap viewing and A4 print modes, plus Google Gemini live provider integration (`GeminiWorkflowProvider`) and original BIZMIND brand identity and office UI polish.
+
+## 2026-12-14 · Headquarters V1.1.4 single-page workspace and real-time synchronization
+
+- Transformed AI Headquarters into a unified single-page desktop workspace with compact horizontal navigation, authentic code-rendered pixel-art characters (`office-characters.ts`), original background music, collision/depth-sorting overhaul, and real-time workflow choreography.
+
 ## 2026-12-13 · Headquarters V1.1.3 architecture and sample
 
 - Replaced wall panels with painted walls, grouped rear windows and hinged oak doors. Corrected foreground wall depth in Full mode.
@@ -39,10 +85,10 @@
 - Expanded AI Headquarters with simulated personalities, adjustable needs, activities, conversations and new interactive rooms.
 - Added a business-level office entry point. Real task states interrupt simulation while observed workflow replay retains its own playback mode.
 
-## 2026-12-12 · Phase 10 capstone and deployment package
+## 2026-12-12 · Phase 10 documentation and deployment package
 
 - Added the deployment and recovery runbooks and verified an isolated database, private-file and encrypted-credential restore with synthetic records.
-- Added defense diagrams, a presentation with speaker notes, a PDF, the AI Office replay and the final demo guide.
+- Added system architecture/data-flow diagrams and the local demonstration guide (early academic slide/video artifacts were later removed during open-source repository cleanup).
 
 ## 2026-12-12 · Phase 09 verification and optimization
 

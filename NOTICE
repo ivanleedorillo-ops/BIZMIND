@@ -1,0 +1,19 @@
+BIZMIND — AI-Powered Business Intelligence & Strategic Decision Support
+Copyright 2026 Ivan Lee DOrillo
+
+This product includes original software and assets developed for BIZMIND
+(https://github.com/ivanleedorillo-ops/BIZMIND), licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+Apache License 2.0 applies solely to BIZMIND's original code and original
+assets and does not supersede or modify the licenses of any third-party
+software, libraries, fonts, or tooling referenced or installed by this
+repository.
+
+This project was originally bootstrapped from the Laravel React Starter Kit
+(https://github.com/laravel/react-starter-kit), Copyright (c) Taylor Otwell
+and Laravel LLC, licensed under the MIT License.
+
+For complete third-party dependency, font, asset, and optional showcase
+tooling license notices (including the Remotion License applicable to
+media/bizmind-showcase/), see THIRD_PARTY_LICENSES.md.

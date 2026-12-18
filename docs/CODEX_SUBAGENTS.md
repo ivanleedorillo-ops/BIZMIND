@@ -24,7 +24,7 @@ Each block is a standalone TOML file under `.codex/agents/`, named for the `name
 
 ```toml
 name = "research_planner"
-description = "Review sources, capstone requirements and independent planning questions."
+description = "Review sources, project requirements and independent planning questions."
 model = "gpt-6-luna"
 model_reasoning_effort = "low"
 developer_instructions = """

@@ -110,3 +110,12 @@ npm.cmd run qa:stills
 - Both rendered MP4 files include **subtle, balanced original sound effects only** (cinematic typography impacts, smooth air whooshes, tactile digital UI clicks, warm pixel-inspired workforce chimes, future concept risers, escalating `IMAGINE. PLAN. BUILD.` hits, and a bespoke `BIZMIND` logo reveal signature) peaked cleanly around **`-5.6 dBTP`** with **zero background music and zero voice-over**.
 - The full SFX mix is also preserved as a **separate editable 48 kHz Stereo PCM stem** at `out/bizmind-showcase-sfx-track.wav`, alongside all 15 individual clips in `public/audio/sfx/` and editable cue timings in `src/config/sfx.config.ts`.
 - Drop any orchestral, electronic, motivational, ambient, phonk, synthwave, lo-fi, or hip-hop instrumental track underneath in DaVinci Resolve, Premiere Pro, CapCut, or Final Cut Pro using [MUSIC_SYNC_MARKERS.md](MUSIC_SYNC_MARKERS.md).
+
+---
+
+## Licensing & Third-Party Notice
+
+- **First-party showcase source code, scripts, and synthesized SFX** in this directory are original BIZMIND works licensed under the **Apache License, Version 2.0** (see [../../LICENSE](../../LICENSE)).
+- **Remotion (`remotion` and `@remotion/*`)** is **not** licensed under Apache 2.0. It is governed by the **Remotion License** (source-available, non-OSI — see [remotion.dev/license](https://www.remotion.dev/license)), which is free for individuals, non-profits, and for-profit organizations with **3 or fewer employees**, and requires a paid **Remotion Company License** for larger for-profit organizations installing or running Remotion to render videos.
+- **Bundled fonts** (`Instrument Sans`, `JetBrains Mono`) are licensed under **SIL Open Font License 1.1 (`OFL-1.1`)**.
+- The core BIZMIND web application has **zero** dependency on Remotion or this directory. For complete details, see [../../THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md).

@@ -1,12 +1,11 @@
-# BIZMIND capstone demo
+# BIZMIND demo guide
 
-## Before presenting
+## Before demonstrating
 
 Open the local app and verify that the Laravel server, database and workflow worker are running. Start Reverb for live updates if configured. Sign in as a verified owner and prepare a fresh synthetic demo business. Keep an existing mock report open in a separate tab as a fallback. [Local services](DEPLOYMENT.md#windows-loopback-setup)
 
-- Defense presentation [PowerPoint](defense/BIZMIND-Capstone-Defense.pptx) · [PDF](defense/BIZMIND-Capstone-Defense.pdf)
-- [Recorded AI Office replay](defense/AI-Office-Replay.mp4)
 - [Step-by-step CSV import](CSV_IMPORT_DEMO.md)
+- [System diagrams](SYSTEM_DIAGRAMS.md)
 
 ## Run the demo in seven minutes
 
@@ -31,4 +30,4 @@ All four CSVs contain synthetic data. The fixture files use SGD. The built-in **
 | [Restaurant](../tests/Fixtures/Sales/synthetic-restaurant.csv)           | Two sales, three lines, SGD 17.70 net revenue and SGD 10.35 gross profit. Includes a quoted comma in a product name.                                         |
 | [E-commerce](../tests/Fixtures/Sales/synthetic-ecommerce.csv)            | Two sales, three lines and SGD 125.00 net revenue. Includes a zero-priced bundle item and a line discount.                                                   |
 
-The short fixtures are also useful for showing the explicit insufficient-history forecast. The replay video came from a separate synthetic run and is suitable for a demo when a live office tab is unavailable. [Measured results and limitations](TESTING.md#phase-09-verification)
+The short fixtures are also useful for showing the explicit insufficient-history forecast. [Measured results and limitations](TESTING.md#phase-09-verification)

@@ -1,13 +1,21 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/react-starter-kit",
+    "name": "ivanleedorillo-ops/bizmind",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "BIZMIND — AI-Powered Business Intelligence & Strategic Decision Support with a living pixel-art AI workforce.",
     "keywords": [
+        "bizmind",
+        "business-intelligence",
+        "analytics",
+        "forecasting",
+        "ai-agents",
         "laravel",
-        "framework"
+        "react",
+        "typescript",
+        "phaser",
+        "open-source"
     ],
-    "license": "MIT",
+    "license": "Apache-2.0",
     "require": {
         "php": "^8.3",
         "brick/math": "^1.0",

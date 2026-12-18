@@ -1,6 +1,6 @@
-# BIZMIND defense diagrams
+# BIZMIND system diagrams
 
-These diagrams describe the implemented prototype. The [architecture](ARCHITECTURE.md#overall-system-architecture-diagram) shows the Laravel, MariaDB and Reverb boundaries. The [schema](DATABASE_SCHEMA.md) includes detailed entity relationships and tenant keys.
+These diagrams describe the implemented system architecture and data flows. The [architecture](ARCHITECTURE.md#overall-system-architecture-diagram) shows the Laravel, MariaDB and Reverb boundaries. The [schema](DATABASE_SCHEMA.md) includes detailed entity relationships and tenant keys.
 
 ## Use cases
 

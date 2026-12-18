@@ -101,4 +101,4 @@ docs/                             Design, research and operational records
 README.md  AGENTS.md  TASKS.md  CHANGELOG.md
 ```
 
-Phaser loads on demand. The [database schema](DATABASE_SCHEMA.md), [runtime agent workflow](AGENT_SPECIFICATIONS.md), [API documentation](API_DOCUMENTATION.md) and [defense diagrams](DEFENSE_DIAGRAMS.md) define the application boundaries in detail.
+Phaser loads on demand. The [database schema](DATABASE_SCHEMA.md), [runtime agent workflow](AGENT_SPECIFICATIONS.md), [API documentation](API_DOCUMENTATION.md) and [system diagrams](SYSTEM_DIAGRAMS.md) define the application boundaries in detail.
