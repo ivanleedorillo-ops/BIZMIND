@@ -359,8 +359,11 @@ function HeadquartersView({
         () => buildStageBeats(events, snapshot),
         [events, snapshot],
     );
-    const workflowTerminalError =
-        snapshot?.status === 'failed' || snapshot?.status === 'cancelled';
+    const workflowTerminalError = [
+        'failed',
+        'cancelled',
+        'cancelling',
+    ].includes(snapshot?.status ?? '');
 
     // Activate choreographed live office presentation whenever a new run begins
     useEffect(() => {
@@ -375,6 +378,7 @@ function HeadquartersView({
             'reviewing',
         ].includes(snapshot?.status ?? workflow?.status ?? '');
         const startedRecently = switchedRun ? consumeWorkflowStarted() : false;
+        if ((snapshot?.generation ?? 1) > 1) return;
         if (
             (switchedRun &&
                 (activeNow || startedRecently || justStartedRef.current)) ||
@@ -387,7 +391,13 @@ function HeadquartersView({
             beatSettledAtRef.current = null;
             beatIdRef.current = null;
         }
-    }, [workflow?.id, workflow?.status, snapshot?.status, startSignal]);
+    }, [
+        workflow?.id,
+        workflow?.status,
+        snapshot?.status,
+        snapshot?.generation,
+        startSignal,
+    ]);
 
     // Stop visual presentation immediately on real failure or cancellation
     useEffect(() => {
@@ -869,22 +879,24 @@ function HeadquartersView({
                         </Button>
                     ) : null}
 
-                    {workspace?.cancelUrl && currentRun?.active && (
-                        <Button
-                            asChild
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2.5 text-xs"
-                        >
-                            <Link
-                                as="button"
-                                method="post"
-                                href={workspace.cancelUrl}
+                    {workspace?.cancelUrl &&
+                        currentRun?.active &&
+                        currentRun.status !== 'cancelling' && (
+                            <Button
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5 text-xs"
                             >
-                                Cancel run
-                            </Link>
-                        </Button>
-                    )}
+                                <Link
+                                    as="button"
+                                    method="post"
+                                    href={workspace.cancelUrl}
+                                >
+                                    Cancel run
+                                </Link>
+                            </Button>
+                        )}
 
                     {workspace && (
                         <Button

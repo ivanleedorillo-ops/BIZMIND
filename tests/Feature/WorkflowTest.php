@@ -14,6 +14,7 @@ use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\ImportOptions;
 use App\Services\DataImport\SalesImports;
 use App\Services\Workflows\MockWorkflowProvider;
+use App\Services\Workflows\WorkflowPlan;
 use App\Services\Workflows\WorkflowProvider;
 use App\Services\Workflows\WorkflowProviderResult;
 use App\Services\Workflows\WorkflowRequest;
@@ -25,6 +26,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
@@ -397,6 +399,163 @@ class WorkflowTest extends TestCase
         $this->assertSame('cancelled', $workflow->tasks()->where('role_code', 'A05')->sole()->status);
     }
 
+    public function test_cancelled_history_has_details_and_old_delivery_cannot_claim_a_continued_task(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner);
+        $workflow = $this->start($business);
+        $task = $workflow->tasks()->sole();
+        $old = new RunWorkflowTask($business->id, $workflow->id, $task->id, 1, 1);
+        $cancel = route('businesses.workflows.cancel', [$business, $workflow]);
+        $resume = route('businesses.workflows.resume', [$business, $workflow]);
+        $details = route('businesses.workflows.show', [$business, $workflow]);
+        $this->post($cancel)->assertRedirect($details);
+        $this->post($cancel)->assertRedirect($details);
+        $this->assertSame(1, $workflow->events()->where('type', 'cancellation_requested')->count());
+        $this->assertSame('cancelled', $workflow->fresh()->status);
+        $this->get(route('businesses.headquarters', ['business' => $business, 'panel' => 'runs', 'run' => $workflow->id]))
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('workspace.content.runs.data.0.details_url', $details)->where('followUrl', null));
+        $this->get($details)->assertInertia(fn (AssertableInertia $page) => $page->where('workflow.status', 'cancelled')->where('recovery.url', $resume));
+        $old->handle(app(Workflows::class));
+        $this->assertSame(0, $task->fresh()->attempts);
+        $this->post($resume)->assertRedirect($details);
+        $old->handle(app(Workflows::class));
+        $this->assertSame(0, $task->fresh()->attempts);
+        $this->assertSame(2, $workflow->fresh()->execution_generation);
+        $this->drain($workflow);
+        $this->assertSame('completed', $workflow->fresh()->status);
+        $this->assertSame(1, $business->reports()->count());
+        $this->assertSame(1, $task->fresh()->attempts);
+        $this->post($resume)->assertSessionHasErrors('resume');
+    }
+
+    public function test_legacy_cancelled_run_and_exhausted_continuation_limit_do_not_reactivate(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner);
+        $run = $this->start($business);
+        $engine = app(Workflows::class);
+        $engine->cancel($business, $run, $owner);
+        $cancelledAt = $run->fresh()->cancel_requested_at;
+        $run->update(['cancel_requested_at' => null, 'plan_version' => null]);
+        $url = route('businesses.workflows.resume', [$business, $run]);
+        $this->post($url)->assertSessionHasErrors('resume');
+        $this->get(route('businesses.workflows.show', [$business, $run]))->assertInertia(fn (AssertableInertia $page) => $page->where('recovery.url', null)->where('historyActions.restart.reason', null));
+        $run->update(['cancel_requested_at' => $cancelledAt, 'plan_version' => WorkflowPlan::VERSION]);
+        $this->post($url)->assertSessionHasNoErrors();
+        $engine->cancel($business, $run, $owner);
+        $this->post($url)->assertSessionHasErrors('resume');
+        $this->assertSame('cancelled', $run->fresh()->status);
+        $this->assertSame(2, $run->fresh()->execution_generation);
+        $this->assertDatabaseCount('api_usage_logs', 0);
+    }
+
+    public function test_cancel_during_provider_request_preserves_completed_stages_and_blocks_actions_until_settled(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner);
+        $workflow = $this->start($business);
+        $this->runTask($workflow, $workflow->tasks()->sole());
+        $data = $workflow->tasks()->where('role_code', 'A01')->sole();
+        $sales = $workflow->tasks()->where('role_code', 'A02')->sole();
+        $completed = $data->output;
+        $this->provider(function (WorkflowRequest $request) use ($business, $owner, $workflow): WorkflowProviderResult {
+            app(Workflows::class)->cancel($business, $workflow, $owner);
+            $this->assertSame('cancelling', $workflow->fresh()->status);
+            $this->assertSame('reserved', DB::table('api_usage_logs')->where('ai_workflow_id', $workflow->id)->sole()->status);
+            $this->post(route('businesses.workflows.archive', [$business, $workflow]), ['confirmed' => true])->assertSessionHasErrors('archive');
+            $this->post(route('businesses.workflows.resume', [$business, $workflow]))->assertSessionHasErrors('resume');
+            $this->assertSame('cancelled', $workflow->tasks()->where('role_code', 'A03')->sole()->status);
+
+            return (new MockWorkflowProvider)->run($request);
+        });
+        $this->runTask($workflow, $sales);
+        $this->assertSame('cancelled', $workflow->fresh()->status);
+        $this->assertNull($sales->fresh()->output);
+        $this->assertDatabaseHas('api_usage_logs', ['ai_task_id' => $sales->id, 'attempt_no' => 1, 'status' => 'settled']);
+        $this->provider(fn (WorkflowRequest $request) => (new MockWorkflowProvider)->run($request));
+        $this->post(route('businesses.workflows.resume', [$business, $workflow]))->assertSessionHasNoErrors();
+        $this->drain($workflow);
+        $this->assertSame('completed', $workflow->fresh()->status);
+        $this->assertSame($completed, $data->fresh()->output);
+        $this->assertSame(1, $data->fresh()->attempts);
+        $this->assertSame(2, $sales->fresh()->attempts);
+        $this->assertSame(1, $business->reports()->count());
+    }
+
+    public function test_worker_recovery_finishes_a_pending_cancellation_without_accepting_late_output(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner);
+        $workflow = $this->start($business);
+        $this->runTask($workflow, $workflow->tasks()->sole());
+        $sales = $workflow->tasks()->where('role_code', 'A02')->sole();
+        $this->provider(function (WorkflowRequest $request) use ($business, $owner, $workflow, $sales): WorkflowProviderResult {
+            app(Workflows::class)->cancel($business, $workflow, $owner);
+            $sales->update(['lease_until' => now()->subSecond()]);
+            app(Workflows::class)->recover();
+            $this->assertSame('cancelled', $workflow->fresh()->status);
+
+            return (new MockWorkflowProvider)->run($request);
+        });
+        $this->runTask($workflow, $sales);
+        $this->assertNull($sales->fresh()->output);
+        $this->assertDatabaseHas('api_usage_logs', ['ai_task_id' => $sales->id, 'status' => 'interrupted']);
+        $this->assertDatabaseCount('strategic_plans', 0);
+        $this->assertSame(0, DB::table('api_usage_logs')->where('status', 'reserved')->count());
+    }
+
+    public function test_archival_restore_and_confirmed_idempotent_restart_preserve_sales_and_history(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner);
+        $workflow = $this->start($business);
+        $this->runTask($workflow, $workflow->tasks()->sole());
+        $sales = $workflow->tasks()->where('role_code', 'A02')->sole();
+        $this->runTask($workflow, $sales);
+        app(Workflows::class)->cancel($business, $workflow, $owner);
+        $salesCount = $business->sales()->count();
+        $usage = DB::table('api_usage_logs')->where('ai_workflow_id', $workflow->id)->get()->toArray();
+        $archiveUrl = route('businesses.workflows.archive', [$business, $workflow]);
+        $restoreUrl = route('businesses.workflows.restore', [$business, $workflow]);
+        $this->post($archiveUrl)->assertSessionHasErrors('confirmed');
+        $viewer = User::factory()->create();
+        $business->members()->create(['user_id' => $viewer->id, 'role' => BusinessRole::Viewer]);
+        $this->actingAs($viewer)->post($archiveUrl, ['confirmed' => true])->assertForbidden();
+        [$other, $otherOwner] = $this->tenant();
+        $this->post(route('businesses.workflows.archive', [$other, $workflow]), ['confirmed' => true])->assertNotFound();
+        $this->post(route('businesses.workflows.restore', [$business, $workflow]))->assertNotFound();
+        $this->post(route('businesses.workflows.restart', [$other, $workflow]), ['confirmed' => true, 'confirmation' => str_repeat('a', 64), 'key' => (string) Str::uuid()])->assertNotFound();
+        $this->actingAs($owner)->post($archiveUrl, ['confirmed' => true])->assertRedirect();
+        $this->get(route('businesses.workflows.index', $business))->assertInertia(fn (AssertableInertia $page) => $page->has('runs.data', 0));
+        $this->get(route('businesses.workflows.index', ['business' => $business, 'archived' => 1]))->assertInertia(fn (AssertableInertia $page) => $page->where('runs.data.0.id', $workflow->id));
+        $this->post($restoreUrl)->assertRedirect();
+        $this->assertNull($workflow->fresh()->archived_at);
+        $this->assertEquals($usage, DB::table('api_usage_logs')->where('ai_workflow_id', $workflow->id)->get()->toArray());
+        $preview = app(Workflows::class)->historyActions($business->fresh(), $workflow->fresh(), true)['restart'];
+        $business->increment('data_revision');
+        $this->post(route('businesses.workflows.resume', [$business, $workflow]))->assertSessionHasErrors('resume');
+        $key = (string) Str::uuid();
+        $payload = ['confirmed' => true, 'confirmation' => $preview['confirmation'], 'key' => $key];
+        $this->post($preview['url'], $payload)->assertSessionHasErrors('restart');
+        $preview = app(Workflows::class)->historyActions($business->fresh(), $workflow->fresh(), true)['restart'];
+        $payload['confirmation'] = $preview['confirmation'];
+        $this->post($preview['url'], $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $fresh = $business->workflows()->latest('id')->firstOrFail();
+        $this->assertNotSame($workflow->id, $fresh->id);
+        $this->assertSame($workflow->id, $fresh->restarted_from_id);
+        $this->post($preview['url'], $payload)->assertRedirect(route('businesses.workflows.show', [$business, $fresh]));
+        $this->assertSame(2, $business->workflows()->count());
+        $this->drain($fresh);
+        $this->assertSame($salesCount, $business->sales()->count());
+        $this->assertSame('cancelled', $workflow->fresh()->status);
+        $this->assertSame(1, $business->reports()->count());
+        $this->post($preview['url'], $payload)->assertRedirect(route('businesses.workflows.show', [$business, $fresh]));
+        $this->assertSame(2, $business->workflows()->count());
+        $this->assertDatabaseHas('audit_logs', ['business_id' => $business->id, 'actor_user_id' => $owner->id, 'action' => 'workflow.archived']);
+        $this->assertDatabaseHas('audit_logs', ['business_id' => $business->id, 'actor_user_id' => $owner->id, 'action' => 'workflow.restarted']);
+    }
+
     /** @return array{Business, User} */
     private function tenant(): array
     {
@@ -453,7 +612,7 @@ class WorkflowTest extends TestCase
 
     private function runTask(AiWorkflow $workflow, AiTask $task): void
     {
-        (new RunWorkflowTask($workflow->business_id, $workflow->id, $task->id))->handle(app(Workflows::class));
+        (new RunWorkflowTask($workflow->business_id, $workflow->id, $task->id, $workflow->fresh()->execution_generation, $task->fresh()->attempts + 1))->handle(app(Workflows::class));
     }
 
     /** @param Closure(WorkflowRequest): WorkflowProviderResult $run */

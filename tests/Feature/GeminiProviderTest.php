@@ -186,7 +186,7 @@ class GeminiProviderTest extends TestCase
 
         $task = $workflow->tasks()->sole();
         $this->travel(11)->seconds();
-        (new RunWorkflowTask($business->id, $workflow->id, $task->id))->handle(app(Workflows::class));
+        (new RunWorkflowTask($business->id, $workflow->id, $task->id, $workflow->fresh()->execution_generation, $task->fresh()->attempts + 1))->handle(app(Workflows::class));
 
         $this->assertSame('failed', $workflow->refresh()->status);
         $this->assertSame('provider_auth', $workflow->failure_code);
@@ -239,7 +239,7 @@ class GeminiProviderTest extends TestCase
         $this->travel(11)->seconds();
         $engine = app(Workflows::class);
         $task = $run->tasks()->where('status', 'waiting')->sole();
-        (new RunWorkflowTask($business->id, $run->id, $task->id))->handle($engine);
+        (new RunWorkflowTask($business->id, $run->id, $task->id, $run->fresh()->execution_generation, $task->fresh()->attempts + 1))->handle($engine);
         $this->assertSame('waiting', $task->refresh()->status);
         $this->assertSame(2, $task->attempts);
         $this->travel(15)->seconds();
@@ -249,7 +249,7 @@ class GeminiProviderTest extends TestCase
             if ($task === null) {
                 break;
             }
-            (new RunWorkflowTask($business->id, $run->id, $task->id))->handle($engine);
+            (new RunWorkflowTask($business->id, $run->id, $task->id, $run->fresh()->execution_generation, $task->fresh()->attempts + 1))->handle($engine);
         }
 
         $this->assertSame('completed', $run->refresh()->status);
@@ -328,13 +328,15 @@ class GeminiProviderTest extends TestCase
         $this->drain($run);
         $task = $run->tasks()->where('role_code', WorkflowRole::Sales->value)->sole();
         $this->assertSame(now()->addSeconds(19)->timestamp, $task->available_at->timestamp);
-        $job = new RunWorkflowTask($business->id, $run->id, $task->id);
+        $job = new RunWorkflowTask($business->id, $run->id, $task->id, $run->fresh()->execution_generation, $task->fresh()->attempts + 1);
         $job->handle(app(Workflows::class));
         $this->assertSame(1, $task->refresh()->attempts);
         $this->travel(19)->seconds();
         $job->handle(app(Workflows::class));
         $this->travel(19)->seconds();
         $job->handle(app(Workflows::class));
+        $this->assertSame(2, $task->refresh()->attempts);
+        (new RunWorkflowTask($business->id, $run->id, $task->id, $run->fresh()->execution_generation, 3))->handle(app(Workflows::class));
         $this->assertSame('failed', $run->refresh()->status);
         $this->assertSame(3, $task->refresh()->attempts);
         $job->handle(app(Workflows::class));
@@ -409,7 +411,7 @@ class GeminiProviderTest extends TestCase
             if ($task === null) {
                 return;
             }
-            (new RunWorkflowTask($workflow->business_id, $workflow->id, $task->id))->handle($engine);
+            (new RunWorkflowTask($workflow->business_id, $workflow->id, $task->id, $workflow->fresh()->execution_generation, $task->fresh()->attempts + 1))->handle($engine);
         }
         $this->fail('Gemini workflow exceeded the expected task count.');
     }

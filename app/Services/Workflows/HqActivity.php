@@ -89,6 +89,8 @@ final class HqActivity
 
         return [
             'workflow_id' => $workflow->id,
+            'sequence' => (int) $workflow->events()->max('sequence_no'),
+            'generation' => $workflow->execution_generation,
             'status' => $workflow->status,
             'provider' => $workflow->provider,
             'model' => $workflow->model,

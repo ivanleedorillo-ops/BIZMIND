@@ -155,11 +155,14 @@ class BusinessLifecycleTest extends TestCase
         $this->post(route('businesses.archive', $business))->assertSessionHasErrors('analysis');
         $task->update(['status' => 'running', 'lease_until' => now()->addMinute()]);
         $engine->cancel($business, $workflow, $owner);
+        $this->assertSame('cancelling', $workflow->fresh()->status);
         $this->delete($destroy, ['confirmation' => $business->name])->assertSessionHasErrors('analysis');
         $this->assertModelExists($business);
         Storage::disk('sales_imports')->assertExists($import->private_storage_key);
 
-        $task->update(['status' => 'cancelled', 'lease_until' => null]);
+        $task->update(['lease_until' => now()->subSecond()]);
+        $engine->recover();
+        $this->assertSame('cancelled', $workflow->fresh()->status);
         $this->delete($destroy, ['confirmation' => $business->name])->assertSessionHasNoErrors();
         $engine->run($business->id, $workflow->id, $task->id);
         $engine->recover();

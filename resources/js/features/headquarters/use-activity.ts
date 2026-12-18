@@ -15,6 +15,7 @@ const ACTIVE_WORKFLOW_STATUSES = new Set([
     'running',
     'waiting',
     'reviewing',
+    'cancelling',
 ]);
 const ACTIVE_POLL_MS = 450;
 const LIVE_RECONCILE_MS = 5000;
@@ -53,6 +54,7 @@ export function useActivity(
     const reconcile = useRef<() => void>(() => undefined);
     const connectionRef = useRef(connection);
     const statusRef = useRef(initial?.status ?? '');
+    const sequenceRef = useRef(initial?.sequence ?? 0);
 
     useEffect(() => {
         connectionRef.current = connection;
@@ -67,12 +69,22 @@ export function useActivity(
         endpointRef.current = eventsUrl;
         cursor.current = initialEvents.at(-1)?.sequence ?? 0;
         statusRef.current = initial?.status ?? '';
+        sequenceRef.current = initial?.sequence ?? 0;
         setSnapshot(initial);
         setEvents(initialEvents);
         setFailed(false);
         setUnavailable(false);
         setLatencyMs(null);
         setConnection(socket && initial?.channel ? 'connecting' : 'polling');
+    } else if (initial && (initial.sequence ?? 0) > sequenceRef.current) {
+        sequenceRef.current = initial.sequence ?? 0;
+        statusRef.current = initial.status;
+        cursor.current = Math.max(
+            cursor.current,
+            initialEvents.at(-1)?.sequence ?? 0,
+        );
+        setSnapshot(initial);
+        setEvents((current) => mergeEvents(current, initialEvents));
     }
 
     const channel = snapshot?.channel ?? null;
@@ -124,6 +136,11 @@ export function useActivity(
                         headers: { Accept: 'application/json' },
                         cache: 'no-store',
                     });
+                    if (
+                        controller.signal.aborted ||
+                        endpointRef.current !== endpoint
+                    )
+                        return;
                     if ([401, 403, 404, 419].includes(response.status)) {
                         revoked = true;
                         setUnavailable(true);
@@ -135,7 +152,11 @@ export function useActivity(
                         throw new Error('Activity sync request failed.');
                     const receivedAt = Date.now();
                     const page: EventsPage = await response.json();
-                    if (controller.signal.aborted) return;
+                    if (
+                        controller.signal.aborted ||
+                        endpointRef.current !== endpoint
+                    )
+                        return;
                     const additions = page.events.filter(
                         (event) => event.sequence > cursor.current,
                     );
@@ -155,8 +176,15 @@ export function useActivity(
                     }
                     hasMore = page.has_more && page.next_after > cursor.current;
                     cursor.current = Math.max(page.next_after, cursor.current);
-                    statusRef.current = page.hq.status;
-                    setSnapshot(page.hq);
+                    if (
+                        (page.hq.sequence ?? page.next_after) >=
+                        sequenceRef.current
+                    ) {
+                        sequenceRef.current =
+                            page.hq.sequence ?? page.next_after;
+                        statusRef.current = page.hq.status;
+                        setSnapshot(page.hq);
+                    }
                     setLastSyncedAt(receivedAt);
                     setFailed(false);
                 }

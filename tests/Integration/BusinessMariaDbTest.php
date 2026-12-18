@@ -9,6 +9,7 @@ use App\Models\Business;
 use App\Models\BusinessMember;
 use App\Models\BusinessType;
 use App\Models\User;
+use App\Services\BusinessLifecycle;
 use App\Services\DataImport\ImportOptions;
 use App\Services\DataImport\SalesImports;
 use App\Services\Workflows\Workflows;
@@ -279,6 +280,46 @@ class BusinessMariaDbTest extends TestCase
         Storage::disk('sales_imports')->assertExists($other->imports()->sole()->private_storage_key);
     }
 
+    public function test_mariadb_cancelled_run_uses_generation_fencing_and_retains_archived_audit_records(): void
+    {
+        Queue::fake();
+        Storage::fake('sales_imports');
+        $member = BusinessMember::factory()->create(['role' => BusinessRole::Owner]);
+        $business = $member->business;
+        $this->actingAs($member->user);
+        $imports = app(SalesImports::class);
+        $file = new UploadedFile(base_path('tests/Fixtures/Sales/synthetic-retail.csv'), 'synthetic-retail.csv', 'text/csv', null, true);
+        $import = $imports->stage($business, $member->user, $file);
+        $imports->preview($business, $import, new ImportOptions('synthetic', array_flip(array_keys(ImportOptions::FIELDS)), true, null, null));
+        $imports->commit($business, $import, $member->user, $import->refresh()->preview_token);
+        $engine = app(Workflows::class);
+        $run = $engine->start($business, $member->user, 'mock');
+        $task = $run->tasks()->sole();
+        $old = new RunWorkflowTask($business->id, $run->id, $task->id, 1, 1);
+        $engine->cancel($business, $run, $member->user);
+        $engine->archive($business, $run, $member->user);
+        $this->assertNotNull($run->fresh()->archived_at);
+        $engine->archive($business, $run, $member->user, restore: true);
+        $engine->resume($business, $run, $member->user);
+        $old->handle($engine);
+        $this->assertSame(0, $task->fresh()->attempts);
+        for ($step = 0; $step < 20; $step++) {
+            $next = $run->tasks()->where('status', 'queued')->orderBy('id')->first();
+            if ($next === null) {
+                break;
+            }
+            $job = new RunWorkflowTask($business->id, $run->id, $next->id, 2, $next->attempts + 1);
+            $job->handle($engine);
+            $job->handle($engine);
+        }
+        $this->assertSame('completed', $run->fresh()->status);
+        $this->assertSame(1, $business->reports()->count());
+        $this->assertSame(1, $task->fresh()->attempts);
+        $this->assertSame(2, $business->sales()->count());
+        $this->assertDatabaseHas('audit_logs', ['business_id' => $business->id, 'action' => 'workflow.archived']);
+        $this->assertDatabaseHas('audit_logs', ['business_id' => $business->id, 'action' => 'workflow.resumed']);
+    }
+
     public function test_mariadb_accepts_an_invitation_once_in_the_correct_tenant(): void
     {
         $owner = BusinessMember::factory()->create(['role' => BusinessRole::Owner]);
@@ -296,5 +337,54 @@ class BusinessMariaDbTest extends TestCase
         $this->assertSame($recipient->id, $invitation->refresh()->accepted_by);
         $this->postJson($accept, ['invitation_token' => $token])->assertUnprocessable();
         $this->assertSame(2, $business->members()->count());
+    }
+
+    public function test_mariadb_deletes_settled_cancelled_run_preserving_usage_rollup_and_subsequent_business_purge(): void
+    {
+        Storage::fake('sales_imports');
+        Queue::fake();
+        $member = BusinessMember::factory()->create(['role' => BusinessRole::Owner]);
+        $business = $member->business;
+        $this->actingAs($member->user);
+        $imports = app(SalesImports::class);
+        $file = new UploadedFile(base_path('tests/Fixtures/Sales/synthetic-retail.csv'), 'synthetic-retail.csv', 'text/csv', null, true);
+        $import = $imports->stage($business, $member->user, $file);
+        $imports->preview($business, $import, new ImportOptions('synthetic', array_flip(array_keys(ImportOptions::FIELDS)), true, null, null));
+        $imports->commit($business, $import, $member->user, $import->refresh()->preview_token);
+
+        $engine = app(Workflows::class);
+        $run = $engine->start($business, $member->user, 'mock');
+        $first = $run->tasks()->sole();
+        (new RunWorkflowTask($business->id, $run->id, $first->id, 1, 1))->handle($engine);
+        $salesTask = $run->tasks()->where('role_code', 'A02')->sole();
+        (new RunWorkflowTask($business->id, $run->id, $salesTask->id, 1, 1))->handle($engine);
+        $engine->cancel($business, $run, $member->user);
+
+        $expectedUsage = (int) DB::table('api_usage_logs')->where('ai_workflow_id', $run->id)->sum('accounted_microusd');
+        $this->assertGreaterThan(0, $expectedUsage);
+
+        $engine->delete($business, $run->fresh(), $member->user);
+
+        $this->assertDatabaseMissing('ai_workflows', ['id' => $run->id]);
+        $this->assertDatabaseMissing('ai_tasks', ['ai_workflow_id' => $run->id]);
+        $this->assertDatabaseMissing('ai_workflow_events', ['ai_workflow_id' => $run->id]);
+        $this->assertDatabaseMissing('api_usage_logs', ['ai_workflow_id' => $run->id]);
+        $this->assertDatabaseHas('platform_usage_rollups', [
+            'business_id' => $business->id,
+            'ai_workflow_id' => $run->id,
+            'accounted_microusd' => $expectedUsage,
+        ]);
+        $this->assertDatabaseHas('audit_logs', ['business_id' => $business->id, 'action' => 'workflow.deleted']);
+        $this->assertSame(2, $business->sales()->count());
+        $this->assertDatabaseHas('data_imports', ['id' => $import->id]);
+
+        // Ensure subsequent full business deletion anonymizes preserved workflow rollups without FK error or double counting
+        app(BusinessLifecycle::class)->deletePermanently($business, $member->user, $business->name);
+        $this->assertDatabaseMissing('businesses', ['id' => $business->id]);
+        $this->assertDatabaseHas('platform_usage_rollups', [
+            'business_id' => null,
+            'ai_workflow_id' => null,
+            'accounted_microusd' => $expectedUsage,
+        ]);
     }
 }

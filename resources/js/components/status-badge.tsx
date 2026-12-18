@@ -44,6 +44,8 @@ const statusToneMap: Record<string, Tone> = {
     failed: 'danger',
     error: 'danger',
     cancelled: 'neutral',
+    cancelling: 'warning',
+    archived: 'neutral',
     viewer: 'neutral',
     idle: 'neutral',
     mock: 'neutral',

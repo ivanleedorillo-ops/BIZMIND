@@ -448,6 +448,13 @@ export function resolveNextStep(
     const { guide, links, uploadUrl } = workspace;
     const currentPlan = workflow && workflow.revision === guide.latestRevision;
 
+    if (workflow?.status === 'cancelling') {
+        return {
+            title: 'Cancellation requested',
+            detail: 'Waiting for the executing task and provider usage to settle.',
+            action: null,
+        };
+    }
     if (workflow?.active) {
         return {
             title:

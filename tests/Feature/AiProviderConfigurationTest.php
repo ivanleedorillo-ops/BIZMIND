@@ -294,7 +294,7 @@ class AiProviderConfigurationTest extends TestCase
         $this->assertDatabaseHas('api_usage_logs', ['attempt_no' => 1, 'error_code' => 'rate_limited', 'accounted_microusd' => 0]);
         $task = $workflow->tasks()->sole();
         $engine = app(Workflows::class);
-        $job = new RunWorkflowTask($business->id, $workflow->id, $task->id);
+        $job = new RunWorkflowTask($business->id, $workflow->id, $task->id, $workflow->fresh()->execution_generation, $task->fresh()->attempts + 1);
         $job->handle($engine);
         Http::assertSentCount(2);
         $this->travel(11)->seconds();

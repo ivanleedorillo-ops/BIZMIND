@@ -28,6 +28,8 @@ export type Task = {
 };
 
 export type Snapshot = {
+    sequence?: number;
+    generation?: number;
     workflow_id?: number;
     status: string;
     provider?: 'mock' | 'openai' | 'gemini';
@@ -95,6 +97,11 @@ export function agentState(role: RoleCode, snapshot: Snapshot): State {
         (candidate) => candidate.role_code === role,
     );
     if (!task) return 'idle';
+    if (
+        ['cancelling', 'cancelled'].includes(snapshot.status) &&
+        ['queued', 'waiting', 'running'].includes(task.status)
+    )
+        return 'cancelled';
     switch (task.status) {
         case 'queued':
             return 'queued';

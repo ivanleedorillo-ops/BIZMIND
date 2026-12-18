@@ -36,7 +36,7 @@ final class WorkflowBudget
         $time = CarbonImmutable::now('UTC');
         $run = DB::table('api_usage_logs')->where('business_id', $workflow->business_id)->where('ai_workflow_id', $workflow->id);
         $platform = $this->platformUsage($workflow->provider, $time->startOfMonth());
-        $tenant = DB::table('api_usage_logs')->where('provider', $workflow->provider)->where('business_id', $workflow->business_id);
+        $tenant = $this->tenantUsage($workflow->provider, $workflow->business_id, $time->startOfMonth());
         $maxInput = $workflow->provider === 'gemini' ? GeminiModels::MAX_INPUT : OpenAiModels::MAX_INPUT;
         $isFreeTier = $workflow->provider === 'gemini' && ($workflow->provider_settings['free_tier'] ?? false) === true;
         $reserve = $isFreeTier ? 0 : $this->estimate($workflow, $maxInput, $this->maxOutput($workflow));
@@ -71,16 +71,48 @@ final class WorkflowBudget
         return DB::query()->fromSub($live->unionAll($removed), 'platform_usage');
     }
 
-    public function preservePlatformUsage(int $businessId): void
+    public function tenantUsage(string $provider, int $businessId, DateTimeInterface $since): Builder
+    {
+        $live = DB::table('api_usage_logs')->where('provider', $provider)->where('business_id', $businessId)->where('created_at', '>=', $since)
+            ->select('created_at', 'status', 'error_code', 'accounted_microusd')->selectRaw('1 AS attempts');
+        $removed = DB::table('platform_usage_rollups')->where('provider', $provider)->where('business_id', $businessId)->where('created_at', '>=', $since)
+            ->select('created_at', 'status', 'error_code', 'accounted_microusd', 'attempts');
+
+        return DB::query()->fromSub($live->unionAll($removed), 'tenant_usage');
+    }
+
+    public function preserveWorkflowUsage(AiWorkflow $workflow): void
     {
         // The caller holds the budget lock through deletion of the detailed records.
-        $aggregate = DB::table('api_usage_logs')->where('business_id', $businessId)
-            ->select('provider', 'created_at', 'status', 'error_code')
-            ->selectRaw('COUNT(*) AS attempts, SUM(accounted_microusd) AS accounted_microusd')
-            ->groupBy('provider', 'created_at', 'status', 'error_code');
+        $aggregate = DB::table('api_usage_logs')
+            ->where('business_id', $workflow->business_id)
+            ->where('ai_workflow_id', $workflow->id)
+            ->select('business_id', 'ai_workflow_id', 'provider', 'model', 'created_at', 'status', 'error_code')
+            ->selectRaw('COUNT(*) AS attempts, SUM(accounted_microusd) AS accounted_microusd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens')
+            ->groupBy('business_id', 'ai_workflow_id', 'provider', 'model', 'created_at', 'status', 'error_code');
 
         DB::table('platform_usage_rollups')->insertUsing(
-            ['provider', 'created_at', 'status', 'error_code', 'attempts', 'accounted_microusd'],
+            ['business_id', 'ai_workflow_id', 'provider', 'model', 'created_at', 'status', 'error_code', 'attempts', 'accounted_microusd', 'input_tokens', 'output_tokens'],
+            $aggregate,
+        );
+    }
+
+    public function preservePlatformUsage(int $businessId): void
+    {
+        // Anonymize any previously preserved per-workflow rollups for this business before
+        // rolling up remaining active usage logs so totals are preserved without double counting.
+        DB::table('platform_usage_rollups')
+            ->where('business_id', $businessId)
+            ->update(['business_id' => null, 'ai_workflow_id' => null]);
+
+        // The caller holds the budget lock through deletion of the detailed records.
+        $aggregate = DB::table('api_usage_logs')->where('business_id', $businessId)
+            ->select('provider', 'model', 'created_at', 'status', 'error_code')
+            ->selectRaw('COUNT(*) AS attempts, SUM(accounted_microusd) AS accounted_microusd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens')
+            ->groupBy('provider', 'model', 'created_at', 'status', 'error_code');
+
+        DB::table('platform_usage_rollups')->insertUsing(
+            ['provider', 'model', 'created_at', 'status', 'error_code', 'attempts', 'accounted_microusd', 'input_tokens', 'output_tokens'],
             $aggregate,
         );
     }
@@ -124,7 +156,7 @@ final class WorkflowBudget
             && $result->outputTokens !== null && $result->outputTokens >= 0 && $result->outputTokens <= 2_000_000;
     }
 
-    public function settle(AiWorkflow $workflow, AiTask $task, WorkflowProviderResult $result, ?string $failure): void
+    public function settle(AiWorkflow $workflow, AiTask $task, WorkflowProviderResult $result, ?string $failure, bool $late = false): void
     {
         $update = ['status' => 'unknown', 'settled_at' => CarbonImmutable::now('UTC'), 'error_code' => $failure, 'provider_request_id' => $result->requestId,
             'http_status' => $result->httpStatus, 'finish_reason' => $result->finishReason, 'retry_after_seconds' => $result->retryAfter];
@@ -134,7 +166,7 @@ final class WorkflowBudget
                 'accounted_microusd' => $this->estimate($workflow, $result->inputTokens ?? 0, $result->outputTokens ?? 0),
             ]);
         }
-        $this->entry($task)->update($update);
+        $this->entry($task, $late ? ['reserved', 'unknown'] : ['reserved'])->update($update);
     }
 
     public function interrupt(AiTask $task): void
@@ -151,12 +183,12 @@ final class WorkflowBudget
         ]);
     }
 
-    private function entry(AiTask $task): Builder
+    private function entry(AiTask $task, array $statuses = ['reserved']): Builder
     {
         return DB::table('api_usage_logs')->where([
             'business_id' => $task->business_id, 'ai_workflow_id' => $task->ai_workflow_id,
-            'ai_task_id' => $task->id, 'attempt_no' => $task->attempts, 'status' => 'reserved',
-        ]);
+            'ai_task_id' => $task->id, 'attempt_no' => $task->attempts,
+        ])->whereIn('status', $statuses);
     }
 
     private function maxOutput(AiWorkflow $workflow): int

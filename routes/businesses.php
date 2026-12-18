@@ -49,6 +49,10 @@ Route::middleware(['auth', 'verified'])->scopeBindings()->group(function () {
             Route::post('workflows', [WorkflowController::class, 'store'])->name('workflows.store');
             Route::post('workflows/{workflow}/cancel', [WorkflowController::class, 'cancel'])->name('workflows.cancel');
             Route::post('workflows/{workflow}/resume', [WorkflowController::class, 'resume'])->name('workflows.resume');
+            Route::post('workflows/{workflow}/restart', [WorkflowController::class, 'restart'])->name('workflows.restart');
+            Route::post('workflows/{workflow}/archive', [WorkflowController::class, 'archive'])->name('workflows.archive');
+            Route::post('workflows/{workflow}/restore', [WorkflowController::class, 'restore'])->name('workflows.restore');
+            Route::delete('workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('workflows.destroy');
         });
         Route::get('catalog', [CatalogController::class, 'index'])->name('catalog');
         Route::post('products', [CatalogController::class, 'saveProduct'])->name('products.store');

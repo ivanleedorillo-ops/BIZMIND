@@ -1,5 +1,14 @@
 export type WorkflowMode = 'mock' | 'openai' | 'gemini';
 
+export type WorkflowRowActions = {
+    cancel_url: string | null;
+    archive_url: string | null;
+    restore_url: string | null;
+    delete_url: string | null;
+    delete_reason: string | null;
+    report_url: string | null;
+};
+
 export type WorkflowSummary = {
     id: number;
     source?: string | null;
@@ -25,6 +34,15 @@ export type WorkflowSummary = {
     finished_at_ms?: number | null;
     url: string;
     details_url?: string;
+    archived_at?: string | null;
+    cancel_requested_at?: string | null;
+    resumed_at?: string | null;
+    calculation_version?: number | null;
+    workflow_version?: string | null;
+    plan_version?: string | null;
+    execution_generation?: number | null;
+    restarted_from_id?: number | null;
+    actions?: WorkflowRowActions;
 };
 
 export type WorkflowBusiness = {
@@ -48,6 +66,10 @@ const labels: Record<string, string> = {
     workflow_resumed: 'Analysis resumed',
     workflow_failed: 'Analysis failed',
     workflow_cancelled: 'Analysis cancelled',
+    cancellation_requested: 'Cancellation requested',
+    task_cancelled: 'Task stopped',
+    workflow_archived: 'Analysis archived',
+    workflow_restored: 'Analysis restored',
 };
 
 const errors: Record<string, string> = {
@@ -67,6 +89,8 @@ const errors: Record<string, string> = {
         'The report could not be published because its financial calculations did not reconcile. Review the source sales and costs before starting another run.',
     worker_interrupted: 'The queue worker stopped before finishing the task.',
     rate_limited: 'The provider reported a rate limit.',
+    provider_rate_limited: 'The provider reported a rate limit.',
+    cancelled_by_owner: 'Cancelled by business owner.',
     timeout: 'The provider reported a timeout.',
     usage_unknown: 'The provider attempt ended with unknown usage.',
     provider_refused: 'The provider declined to complete the task.',
@@ -104,7 +128,8 @@ export function workflowError(code: string): string {
     return errors[code] ?? 'The analysis could not proceed.';
 }
 
-export function workflowTime(value: string): string {
+export function workflowTime(value: string | null | undefined): string {
+    if (!value || Number.isNaN(Date.parse(value))) return 'Unavailable';
     return new Intl.DateTimeFormat(undefined, {
         dateStyle: 'medium',
         timeStyle: 'short',

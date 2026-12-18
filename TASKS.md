@@ -1,5 +1,25 @@
 # BIZMIND tasks
 
+## V1.6.1 analysis management UI/UX redesign and safe permanent deletion (18 December 2026)
+
+- [x] Redesign Analysis Details (`workflows/show.tsx`) into a compact commercial BI layout with 5-metric summary strip, unified status/action panel, 5-agent workforce progress (`PixelAgentPortrait`), chronological activity timeline, and collapsible Advanced Technical Details.
+- [x] Replace native `window.confirm` prompts and permanent restart walls with reusable Radix modals (`DeleteWorkflowDialog`, `RestartWorkflowDialog`, `ConfirmWorkflowActionDialog`).
+- [x] Implement owner-only safe permanent deletion (`DELETE /businesses/{business}/workflows/{workflow}`) for settled failed/cancelled runs (including archived) with additive usage rollup retention (`2026_12_18_000200`) and durable `workflow.deleted` audit logs.
+- [x] Redesign Analysis Runs History (`workflows/index.tsx` standalone and embedded in AI Headquarters) with Active/Archived counts, search, status filter, and contextual row actions menus.
+- [x] Pass 228 SQLite tests, 12 MariaDB tests, 46 Vitest tests, 29 office tests, Pint on changed PHP files, `vp check`, `tsc --noEmit`, `vp build`, and multi-viewport Light/Dark headless Chrome QA with before/after screenshots.
+- [ ] Owner retests redesigned Analysis Details, Analysis Runs filters/menu, and permanent deletion locally.
+
+## V1.6.1 analysis run lifecycle (18 December 2026)
+
+- [x] Reproduce selected cancelled row navigation in Chrome and inspect the actual lifecycle and queue contracts.
+- [x] Open universal details from history, record pending cancellation, settle usage and fence outdated queue deliveries.
+- [x] Extend compatible failed-stage recovery to cancelled runs and preserve validated output and single-report publication.
+- [x] Add explicitly confirmed, idempotent restart and reversible archived history with owner authorization, usage and audit retention.
+- [x] Synchronize Headquarters lifecycle events and run selection. Verify stale jobs, owner checks, legacy metadata, interruption recovery and financial integrity.
+- [x] Pass 224 SQLite, 11 MariaDB, 43 Vitest and 29 office tests, changed PHP style, TypeScript, frontend checks and production build.
+- [x] Pass Chrome cancellation/continuation, archive/restore and incompatible/restart journeys, and reverify report modes, JSON and PDFs. Apply the additive migration and restart the workflow worker and schedule recovery.
+- [ ] Owner retests the lifecycle locally. Live AI verification remains subject to owner approval.
+
 ## V1.6 final strategic intelligence and report quality (18 December 2026)
 
 - [x] Inspect saved Clifton Runs #99 and #100, reconcile unchanged file totals, and identify the immaterial GBP 0.57 cost recommendation.

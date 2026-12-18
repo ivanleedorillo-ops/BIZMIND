@@ -25,32 +25,87 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class WorkflowController extends Controller
 {
-    public function index(Business $business, ProviderConfiguration $providers, SalesAnalytics $sales): Response
+    public function index(Business $business, ProviderConfiguration $providers, SalesAnalytics $sales, Workflows $workflows): Response
     {
-        return Inertia::render('businesses/workflows/index', $this->runsData($business, $providers, $sales));
+        return Inertia::render('businesses/workflows/index', $this->runsData($business, $providers, $sales, $workflows));
     }
 
-    private function runsData(Business $business, ProviderConfiguration $providers, SalesAnalytics $sales, ?array $office = null): array
+    private function runsData(Business $business, ProviderConfiguration $providers, SalesAnalytics $sales, Workflows $workflows, ?array $office = null): array
     {
         Gate::authorize('view', $business);
-        $query = $office === null ? $business->workflows()->latest('id') : $this->officeWorkflows($business);
-        $runs = $query->simplePaginate(15)->withQueryString()
-            ->through(fn (AiWorkflow $workflow) => $this->summary($business, $workflow, $office !== null));
+        $canRun = Gate::allows('runAnalysis', $business);
+        $archived = request()->boolean('archived');
+        $statusFilter = request()->query('status');
+        $statusFilter = is_string($statusFilter) && in_array($statusFilter, ['active', 'completed', 'failed', 'cancelled'], true) ? $statusFilter : 'all';
+        $search = trim((string) request()->query('q', ''));
+        if (mb_strlen($search) > 80) {
+            $search = mb_substr($search, 0, 80);
+        }
+
+        $baseQuery = $business->workflows()->when($office !== null, fn ($q) => $q->where('purpose', 'analysis'));
+        $activeCount = (clone $baseQuery)->whereNull('archived_at')->count();
+        $archivedCount = (clone $baseQuery)->whereNotNull('archived_at')->count();
+
+        $query = (clone $baseQuery)->latest('id');
+        $archived ? $query->whereNotNull('archived_at') : $query->whereNull('archived_at');
+
+        if ($statusFilter === 'active') {
+            $query->whereIn('status', AiWorkflow::ACTIVE);
+        } elseif ($statusFilter !== 'all') {
+            $query->where('status', $statusFilter);
+        }
+
+        if ($search !== '') {
+            $numeric = ltrim($search, '#');
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
+            $query->where(function ($sub) use ($numeric, $like) {
+                if (ctype_digit($numeric) && $numeric !== '') {
+                    $sub->orWhere('id', (int) $numeric);
+                }
+                $sub->orWhere('provider', 'like', $like)
+                    ->orWhere('model', 'like', $like)
+                    ->orWhere('source_system', 'like', $like)
+                    ->orWhere('analysis_label', 'like', $like)
+                    ->orWhere('status', 'like', $like);
+            });
+        }
+
+        $paginated = $query->simplePaginate(15)->withQueryString();
+        $runIds = $paginated->getCollection()->pluck('id')->all();
+        $reportIds = $runIds === []
+            ? []
+            : $business->reports()->whereIn('ai_workflow_id', $runIds)->pluck('id', 'ai_workflow_id')->all();
+
+        $runs = $paginated->through(fn (AiWorkflow $workflow) => $this->summary($business, $workflow, $office !== null) + [
+            'actions' => $workflows->rowActions(
+                $business,
+                $workflow,
+                $canRun,
+                $office !== null,
+                isset($reportIds[$workflow->id]) ? (int) $reportIds[$workflow->id] : null,
+            ),
+        ]);
 
         return [
             'embedded' => $office !== null,
             'business' => $this->business($business),
             'runs' => $runs,
-            'startUrl' => Gate::allows('runAnalysis', $business) && ($office === null || $office['sources'] !== [])
+            'counts' => ['active' => $activeCount, 'archived' => $archivedCount],
+            'filters' => ['status' => $statusFilter, 'q' => $search],
+            'startUrl' => $canRun && ($office === null || $office['sources'] !== [])
                 ? route('businesses.workflows.store', ['business' => $business, 'office' => $office === null ? null : 1]) : null,
-            'sources' => $office['sources'] ?? [],
+            'sources' => $office['sources'] ?? $sales->sources($business),
             'selectedSource' => $office['source'] ?? null,
+            'archived' => $archived,
+            'historyUrl' => $office === null ? route('businesses.workflows.index', $business) : OfficeLinks::panel($business, 'runs'),
+            'archivedUrl' => $office === null ? route('businesses.workflows.index', ['business' => $business, 'archived' => 1]) : OfficeLinks::panel($business, 'runs', ['archived' => 1]),
             'periods' => AnalysisScope::options(),
             'periodRange' => $sales->availableDateRange($business, $office['source'] ?? null),
             'importUrl' => $office === null ? null : OfficeLinks::panel($business, 'data'),
@@ -108,6 +163,61 @@ class WorkflowController extends Controller
         return to_route('businesses.workflows.show', [$business, $workflow]);
     }
 
+    public function restart(Request $request, Business $business, AiWorkflow $workflow, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $data = $request->validate(['confirmation' => 'required|string|size:64', 'key' => 'required|uuid', 'confirmed' => 'accepted']);
+        $fresh = $workflows->restart($business, $workflow, $request->user(), $data['confirmation'], $data['key']);
+
+        return to_route('businesses.workflows.show', [$business, $fresh]);
+    }
+
+    public function archive(Request $request, Business $business, AiWorkflow $workflow, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $request->validate(['confirmed' => 'accepted']);
+        $workflows->archive($business, $workflow, $request->user());
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Analysis #{$workflow->id} moved to archived runs."]);
+
+        return $request->boolean('office')
+            ? redirect(OfficeLinks::panel($business, 'runs'))
+            : to_route('businesses.workflows.index', $business);
+    }
+
+    public function restore(Request $request, Business $business, AiWorkflow $workflow, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $workflows->archive($business, $workflow, $request->user(), restore: true);
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Analysis #{$workflow->id} restored to active run history."]);
+
+        if ($request->boolean('office')) {
+            return redirect(OfficeLinks::panel($business, 'runs', ['archived' => 1]));
+        }
+
+        return $request->query('from') === 'index'
+            ? to_route('businesses.workflows.index', ['business' => $business, 'archived' => 1])
+            : to_route('businesses.workflows.show', [$business, $workflow]);
+    }
+
+    public function destroy(Request $request, Business $business, AiWorkflow $workflow, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $request->validate(['confirmed' => 'accepted']);
+        $wasArchived = $workflow->archived_at !== null;
+        $workflowId = $workflow->id;
+        $workflows->delete($business, $workflow, $request->user());
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => "Analysis #{$workflowId} was permanently deleted. Sales data and required usage records were preserved.",
+        ]);
+
+        if ($request->boolean('office')) {
+            return redirect(OfficeLinks::panel($business, 'runs', $wasArchived ? ['archived' => 1] : []));
+        }
+
+        return to_route('businesses.workflows.index', $wasArchived ? ['business' => $business, 'archived' => 1] : [$business]);
+    }
+
     public function show(Business $business, AiWorkflow $workflow, WorkflowBudget $budget, HqActivity $hq, Workflows $workflows): Response
     {
         Gate::authorize('view', $business);
@@ -120,11 +230,20 @@ class WorkflowController extends Controller
             'tasks' => $workflow->tasks()->orderBy('id')->get()->map(fn (AiTask $task) => [
                 'id' => $task->id, 'role' => $task->role_code->label(), 'revision' => $task->revision_number,
                 'status' => $task->status, 'attempts' => $task->attempts, 'code' => $task->failure_code,
+                'role_code' => $task->role_code->value,
+                'started_at_ms' => $task->started_at_ms, 'completed_at_ms' => $task->completed_at_ms,
             ]),
             'events' => $workflow->events()->orderBy('sequence_no')->get()->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)),
-            'usage' => $budget->totals($workflow),
+            'usage' => $budget->totals($workflow, includeTokens: true),
+            'providerAttempts' => DB::table('api_usage_logs')->where('business_id', $business->id)->where('ai_workflow_id', $workflow->id)->orderBy('id')
+                ->get(['ai_task_id', 'attempt_no', 'status', 'input_tokens', 'output_tokens', 'error_code', 'http_status', 'finish_reason', 'created_at', 'settled_at'])
+                ->map(fn ($attempt) => [...(array) $attempt,
+                    'created_at' => $attempt->created_at === null ? null : CarbonImmutable::parse($attempt->created_at, 'UTC')->toISOString(),
+                    'settled_at' => $attempt->settled_at === null ? null : CarbonImmutable::parse($attempt->settled_at, 'UTC')->toISOString()]),
             'failureDetails' => $workflows->failureDetails($business, $workflow, $canRun),
-            'cancelUrl' => $workflow->isActive() && $canRun
+            'recovery' => $workflows->recoveryDetails($business, $workflow, $canRun),
+            'historyActions' => $workflows->historyActions($business, $workflow, $canRun),
+            'cancelUrl' => $workflow->canExecute() && $canRun
                 ? route('businesses.workflows.cancel', [$business, $workflow]) : null,
             'reportUrl' => $report === null ? null : route('businesses.reports.show', [$business, $report]),
             'hqUrl' => $hq->enabled() ? route('businesses.workflows.hq', [$business, $workflow]) : null,
@@ -145,6 +264,7 @@ class WorkflowController extends Controller
         HqActivity $hq,
         SalesAnalytics $sales,
         ProviderConfiguration $providers,
+        Workflows $workflows,
         SalesImportController $imports,
         SaleController $records,
         SalesAnalyticsController $analytics,
@@ -165,7 +285,7 @@ class WorkflowController extends Controller
         ]);
         $panel = $filters['panel'] ?? 'data';
         $run = $filters['run'] ?? null;
-        $workflow = $run === null ? $this->officeWorkflows($business)->first() : $this->officeWorkflows($business)->findOrFail($run);
+        $workflow = $run === null ? $this->officeWorkflows($business)->first() : $business->workflows()->where('purpose', 'analysis')->findOrFail($run);
         $sources = $sales->sources($business);
         $latestSource = $sales->committedImports($business)
             ->orderByRaw('CASE WHEN source_system = ? THEN 1 ELSE 0 END', ['synthetic-weekly'])
@@ -184,7 +304,7 @@ class WorkflowController extends Controller
             'sales' => isset($filters['sale'])
                 ? $records->showData($business, $business->sales()->findOrFail($filters['sale']), true)
                 : $records->indexData($request, $business, $sales, true),
-            'runs' => $this->runsData($business, $providers, $sales, ['sources' => $sources, 'source' => $selectedSource]),
+            'runs' => $this->runsData($business, $providers, $sales, $workflows, ['sources' => $sources, 'source' => $selectedSource]),
             'analytics' => isset($filters['snapshot'])
                 ? $analytics->showData($business, $business->analyticsResults()->findOrFail($filters['snapshot']), true)
                 : $analytics->indexData($request, $business, true, $defaultSource),
@@ -247,7 +367,7 @@ class WorkflowController extends Controller
             'uploadMaxKilobytes' => CsvFile::maxUploadKilobytes(),
             'uploadUrl' => $canUpload
                 ? route('businesses.imports.store', ['business' => $business, 'office' => 1]) : null,
-            'cancelUrl' => $workflow?->isActive() && $canRun
+            'cancelUrl' => $workflow?->canExecute() && $canRun
                 ? route('businesses.workflows.cancel', ['business' => $business, 'workflow' => $workflow, 'office' => 1]) : null,
             'latestRunUrl' => $run === null ? null : OfficeLinks::panel($business, 'runs'),
         ];
@@ -267,16 +387,25 @@ class WorkflowController extends Controller
     /** @return HasMany<AiWorkflow, Business> */
     private function officeWorkflows(Business $business): HasMany
     {
-        return $business->workflows()->where('purpose', 'analysis')->latest('id');
+        return $business->workflows()->where('purpose', 'analysis')->whereNull('archived_at')->latest('id');
     }
 
     private function officePage(Business $business, ?AiWorkflow $workflow, HqActivity $hq, bool $follow = false, ?array $workspace = null): Response
     {
+        [$workflow, $snapshot, $events] = DB::transaction(function () use ($business, $workflow, $hq) {
+            if ($workflow === null) {
+                return [null, null, []];
+            }
+            $workflow = $business->workflows()->lockForUpdate()->findOrFail($workflow->id);
+
+            return [$workflow, $hq->snapshot($business, $workflow), $workflow->events()->orderBy('sequence_no')->get()->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider))];
+        }, 3);
+
         return Inertia::render('businesses/workflows/headquarters', [
             'business' => $this->business($business),
             'workflow' => $workflow === null ? null : $this->summary($business, $workflow),
-            'snapshot' => $workflow === null ? null : $hq->snapshot($business, $workflow),
-            'events' => $workflow?->events()->orderBy('sequence_no')->get()->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)) ?? [],
+            'snapshot' => $snapshot,
+            'events' => $events,
             'eventsUrl' => $workflow === null ? null : route('businesses.workflows.events', [$business, $workflow], absolute: false),
             'socket' => $workflow === null ? null : $hq->socket(),
             'followUrl' => $follow ? route('businesses.headquarters.current', $business, absolute: false) : null,
@@ -291,19 +420,23 @@ class WorkflowController extends Controller
         abort_if($includeHq && ! $hq->enabled(), 404);
         $filter = $request->validate(['after' => 'sometimes|integer|min:0|max:4294967295']);
         $after = (int) ($filter['after'] ?? 0);
-        $events = $workflow->events()->where('sequence_no', '>', $after)->orderBy('sequence_no')->limit(101)->get();
-        $page = $events->take(100);
+        $payload = DB::transaction(function () use ($business, $workflow, $after, $includeHq, $hq) {
+            $workflow = $business->workflows()->lockForUpdate()->findOrFail($workflow->id);
+            $events = $workflow->events()->where('sequence_no', '>', $after)->orderBy('sequence_no')->limit(101)->get();
+            $page = $events->take(100);
+            $payload = [
+                'events' => $page->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)),
+                'next_after' => $page->last()->sequence_no ?? $after,
+                'has_more' => $events->count() > 100,
+                'status' => $workflow->status,
+                'server_time_ms' => (int) round(microtime(true) * 1000),
+            ];
+            if ($includeHq) {
+                $payload['hq'] = $hq->snapshot($business, $workflow);
+            }
 
-        $payload = [
-            'events' => $page->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)),
-            'next_after' => $page->last()->sequence_no ?? $after,
-            'has_more' => $events->count() > 100,
-            'status' => $workflow->status,
-            'server_time_ms' => (int) round(microtime(true) * 1000),
-        ];
-        if ($includeHq) {
-            $payload['hq'] = $hq->snapshot($business, $workflow->refresh());
-        }
+            return $payload;
+        }, 3);
 
         return response()->json($payload)->header('Cache-Control', 'no-store, private');
     }
@@ -467,13 +600,21 @@ class WorkflowController extends Controller
             'revision' => $workflow->data_revision, 'review_round' => $workflow->review_round,
             'mode' => $workflow->provider, 'model' => $workflow->model, 'purpose' => $workflow->purpose,
             'failure' => $workflow->failure_code,
+            'archived_at' => $workflow->archived_at?->toISOString(),
+            'cancel_requested_at' => $workflow->cancel_requested_at?->toISOString(),
+            'resumed_at' => $workflow->resumed_at?->toISOString(),
+            'calculation_version' => $workflow->calculation_version,
+            'workflow_version' => $workflow->workflow_version,
+            'plan_version' => $workflow->plan_version,
+            'execution_generation' => $workflow->execution_generation,
+            'restarted_from_id' => $workflow->restarted_from_id,
             'started_at' => $workflow->created_at?->toISOString(),
             'finished_at' => $workflow->finished_at?->toISOString(),
             'started_at_ms' => $workflow->started_at_ms ?? $workflow->created_at?->getTimestampMs(),
             'finished_at_ms' => $workflow->finished_at_ms ?? $workflow->finished_at?->getTimestampMs(),
             'source' => $workflow->source_system,
             'input_import_id' => $workflow->input_import_id,
-            'period' => $workflow->analysis_preset === null ? null : [
+            'period' => $workflow->analysis_preset === null ? ($workflow->evidence['analysis_scope'] ?? null) : [
                 'preset' => $workflow->analysis_preset,
                 'label' => $workflow->analysis_label,
                 'from' => $workflow->analysis_from,
@@ -564,6 +705,11 @@ class WorkflowController extends Controller
             'workflow_completed' => 'Analysis completed and strategic plan published.',
             'workflow_failed' => 'Analysis failed; review diagnostics before retrying.',
             'workflow_cancelled' => 'Analysis cancelled by business owner.',
+            'cancellation_requested' => 'Cancellation requested; settling active work.',
+            'task_cancelled' => 'Stage stopped after cancellation request.',
+            'workflow_resumed' => 'Analysis resumed from saved verified progress.',
+            'workflow_archived' => 'Analysis moved to archived runs.',
+            'workflow_restored' => 'Analysis restored from archived runs.',
             default => $event->type,
         };
     }
