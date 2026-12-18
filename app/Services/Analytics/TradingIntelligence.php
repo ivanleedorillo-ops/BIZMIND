@@ -15,7 +15,7 @@ final class TradingIntelligence
     public function __construct(private SalesAnalytics $analytics) {}
 
     /** @return array<string, mixed> */
-    public function analyze(Business $business, AnalyticsResult $snapshot, array $horizons, int $scale): array
+    public function analyze(Business $business, AnalyticsResult $snapshot, array $horizons, int $scale, ?string $historyFrom = null): array
     {
         $metrics = $snapshot->metrics_and_provenance;
         $coverage = $metrics['coverage'] ?? [];
@@ -25,6 +25,7 @@ final class TradingIntelligence
 
         $from = (string) $snapshot->date_from;
         $to = (string) $snapshot->date_to;
+        $effectiveHistoryFrom = $historyFrom !== null && $historyFrom < $from ? $historyFrom : null;
         $recentStart = CarbonImmutable::parse($to, 'UTC')->startOfMonth()->subMonthsNoOverflow(2)->toDateString();
         $quarter = array_column($horizons, null, 'key')['90d'] ?? null;
         $hasReceiptIds = ! ($coverage['synthetic_transactions'] ?? false)
@@ -33,10 +34,11 @@ final class TradingIntelligence
         $receiptComparison = $hasReceiptIds && in_array($quarter['status'] ?? null, ['confirmed', 'provisional', 'no_change'], true);
         $priorFrom = $receiptComparison ? substr($quarter['previous_period'], 0, 10) : $from;
         $latestFrom = $receiptComparison ? substr($quarter['current_period'], 0, 10) : $from;
+        $queryStart = min($priorFrom, $from, $effectiveHistoryFrom ?? $from);
 
         $sales = $this->analytics->committedSales($business, $snapshot->source_system, $snapshot->data_revision)
             ->where('document_kind', Sale::SALE)
-            ->whereBetween('business_date', [min($priorFrom, $from), $to]);
+            ->whereBetween('business_date', [$queryStart, $to]);
         $lines = DB::table('transaction_items as item')
             ->joinSub($sales->select(['id', 'business_date'])->toBase(), 'sale', 'sale.id', '=', 'item.transaction_id')
             ->join('products as product', fn ($join) => $join->on('product.id', '=', 'item.product_id')->on('product.business_id', '=', 'item.business_id'))
@@ -48,6 +50,7 @@ final class TradingIntelligence
             ])->lazyById(500, 'item.id', 'item_id');
 
         $products = [];
+        $historicalProducts = [];
         $receipts = ['recent' => [], 'prior' => []];
         $knownCostLines = 0;
         foreach ($lines as $line) {
@@ -57,6 +60,26 @@ final class TradingIntelligence
                 continue;
             }
             ['gross' => $gross, 'net' => $net, 'cost' => $cost] = TransactionAmounts::calculate($line, $scale);
+
+            if ($effectiveHistoryFrom !== null && $cost !== null) {
+                $hp = &$historicalProducts[$line->product_id];
+                $hp ??= [
+                    'name' => (string) $line->name, 'sku' => (string) $line->sku,
+                    'all' => $this->emptyTotals(), 'cost_groups' => [], 'by_year' => [],
+                ];
+                $this->add($hp['all'], $date, $quantity, $gross, $net, $cost);
+                $derivedUnitCost = $line->unit_cost !== null
+                    ? $this->decimal($line->unit_cost, 4)->toScale(4, RoundingMode::HalfUp)
+                    : $cost->dividedBy($quantity, 4, RoundingMode::HalfUp);
+                $costKey = (string) $derivedUnitCost;
+                $hp['cost_groups'][$costKey] ??= $this->emptyTotals();
+                $this->add($hp['cost_groups'][$costKey], $date, $quantity, $gross, $net, $cost);
+                $yr = substr($date, 0, 4);
+                $hp['by_year'][$yr] ??= $this->emptyTotals();
+                $this->add($hp['by_year'][$yr], $date, $quantity, $gross, $net, $cost);
+                unset($hp);
+            }
+
             if ($receiptComparison && $date >= $priorFrom) {
                 $side = $date >= $latestFrom ? 'recent' : 'prior';
                 $receipt = &$receipts[$side][$line->transaction_id];
@@ -74,16 +97,22 @@ final class TradingIntelligence
             $product ??= [
                 'name' => (string) $line->name, 'sku' => (string) $line->sku,
                 'recent' => $this->emptyTotals(), 'baseline' => $this->emptyTotals(), 'all' => $this->emptyTotals(),
-                'cost_groups' => [], 'losses' => $this->emptyTotals(), 'affected_receipts' => [], 'zero_profit_lines' => 0,
+                'cost_groups' => [], 'by_year' => [], 'losses' => $this->emptyTotals(), 'affected_receipts' => [], 'zero_profit_lines' => 0,
             ];
             $side = $date >= $recentStart ? 'recent' : 'baseline';
             $this->add($product[$side], $date, $quantity, $gross, $net, $cost);
             $this->add($product['all'], $date, $quantity, $gross, $net, $cost);
             if ($cost !== null && $quantity->isPositive()) {
                 $knownCostLines++;
-                $costKey = (string) $this->decimal($line->unit_cost, 4)->toScale(4);
+                $derivedUnitCost = $line->unit_cost !== null
+                    ? $this->decimal($line->unit_cost, 4)->toScale(4, RoundingMode::HalfUp)
+                    : $cost->dividedBy($quantity, 4, RoundingMode::HalfUp);
+                $costKey = (string) $derivedUnitCost;
                 $product['cost_groups'][$costKey] ??= $this->emptyTotals();
                 $this->add($product['cost_groups'][$costKey], $date, $quantity, $gross, $net, $cost);
+                $yr = substr($date, 0, 4);
+                $product['by_year'][$yr] ??= $this->emptyTotals();
+                $this->add($product['by_year'][$yr], $date, $quantity, $gross, $net, $cost);
                 if ($side === 'recent' && $net->isLessThan($cost)) {
                     $this->add($product['losses'], $date, $quantity, $gross, $net, $cost);
                     $product['affected_receipts'][$line->transaction_id] = true;
@@ -117,12 +146,25 @@ final class TradingIntelligence
         usort($changes, fn ($a, $b) => BigDecimal::of($b['product_revenue'])->compareTo($a['product_revenue']));
         usort($losses, fn ($a, $b) => BigDecimal::of($a['loss']['gross_profit'] ?? '0')->compareTo($b['loss']['gross_profit'] ?? '0'));
 
+        $historicalChanges = [];
+        $historicalPool = $effectiveHistoryFrom !== null ? $historicalProducts : $products;
+        foreach ($historicalPool as $hp) {
+            $hChange = $this->historicalCostChange($hp, $scale);
+            if ($hChange !== null) {
+                $historicalChanges[] = $hChange;
+            }
+        }
+        usort($historicalChanges, fn ($a, $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->abs()->compareTo(BigDecimal::of($a['higher_cost_at_observed_units'])->abs()));
+
         return [
             'supported' => true,
             'known_cost_lines' => $knownCostLines,
             'recent_from' => max($from, $recentStart), 'recent_to' => $to,
             'baseline_from' => $from, 'baseline_to' => $recentStart > $from ? CarbonImmutable::parse($recentStart)->subDay()->toDateString() : null,
             'cost_changes' => array_slice($changes, 0, 10),
+            'historical_cost_scope' => ['from' => $effectiveHistoryFrom ?? $from, 'to' => $to],
+            'historical_cost_changes' => array_slice($historicalChanges, 0, 10),
+            'historical_cost_note' => 'Multi-year unit-cost analysis uses quantity-weighted recorded COGS per unit across non-overlapping dated periods capped at the analysis cutoff. Changes in recorded COGS do not independently prove supplier price inflation without separate verification.',
             'loss_making_sales' => array_slice($losses, 0, 10),
             'receipts' => $receiptComparison ? $this->receiptReport($receipts, $quarter, $scale) : null,
             'note' => 'Loss analysis counts recorded sales lines with known costs in the last three calendar months of the selection. Confirm consistent pack sizes and cost definitions before acting. Receipt counts represent orders.',
@@ -223,6 +265,83 @@ final class TradingIntelligence
             'before' => $this->metrics($before, $scale), 'after' => $this->metrics($after, $scale),
             'prior_period' => $this->metrics($product['baseline'], $scale),
             'recent_period' => $this->metrics($product['recent'], $scale),
+            'higher_cost_at_observed_units' => (string) $change->multipliedBy($after['units'])->toScale($scale, RoundingMode::HalfUp),
+        ];
+    }
+
+    private function historicalCostChange(array $product, int $scale): ?array
+    {
+        // Prefer non-overlapping exact cost regimes with >= 2 repeated lines on both sides;
+        // otherwise compare earliest vs latest calendar-year weighted unit costs (COGS / quantity) with >= 2 lines each.
+        $groups = array_filter($product['cost_groups'] ?? [], static fn (array $g) => $g['lines'] >= 2 && $g['units']->isPositive());
+        $before = $after = null;
+        $beforeCost = $afterCost = null;
+        $method = 'exact_cost_regime';
+
+        if (count($groups) >= 2) {
+            uasort($groups, fn ($a, $b) => strcmp($a['first'], $b['first']));
+            $firstKey = array_key_first($groups);
+            $candBefore = $groups[$firstKey];
+            uasort($groups, fn ($a, $b) => strcmp($b['last'], $a['last']));
+            $lastKey = array_key_first($groups);
+            $candAfter = $groups[$lastKey];
+            if ($candBefore['last'] < $candAfter['first'] && ! BigDecimal::of($firstKey)->isEqualTo($lastKey)) {
+                $before = $candBefore;
+                $after = $candAfter;
+                $beforeCost = BigDecimal::of($firstKey);
+                $afterCost = BigDecimal::of($lastKey);
+            }
+        }
+
+        if ($before === null || $after === null || $beforeCost === null || $afterCost === null) {
+            $years = array_filter($product['by_year'] ?? [], static fn (array $y) => $y['lines'] >= 2 && $y['units']->isPositive() && $y['costed'] === $y['lines']);
+            if (count($years) < 2) {
+                return null;
+            }
+            ksort($years);
+            $firstYear = array_key_first($years);
+            $lastYear = array_key_last($years);
+            if ($firstYear === $lastYear) {
+                return null;
+            }
+            $before = $years[$firstYear];
+            $after = $years[$lastYear];
+            if ($before['last'] >= $after['first']) {
+                return null;
+            }
+            $beforeCost = $before['cost']->dividedBy($before['units'], 4, RoundingMode::HalfUp);
+            $afterCost = $after['cost']->dividedBy($after['units'], 4, RoundingMode::HalfUp);
+            if (! $beforeCost->isPositive() || $beforeCost->isEqualTo($afterCost)) {
+                return null;
+            }
+            $method = 'weighted_annual_unit_cost';
+        }
+
+        $change = $afterCost->minus($beforeCost);
+        $beforeMetrics = $this->metrics($before, $scale);
+        $afterMetrics = $this->metrics($after, $scale);
+        $marginChangePp = $beforeMetrics['gross_margin_pct'] !== null && $afterMetrics['gross_margin_pct'] !== null
+            ? (string) BigDecimal::of($afterMetrics['gross_margin_pct'])->minus($beforeMetrics['gross_margin_pct'])->toScale(2, RoundingMode::HalfUp)
+            : null;
+        $priceChange = $beforeMetrics['realized_price_weighted'] !== null && $afterMetrics['realized_price_weighted'] !== null
+            ? (string) BigDecimal::of($afterMetrics['realized_price_weighted'])->minus($beforeMetrics['realized_price_weighted'])->toScale($scale, RoundingMode::HalfUp)
+            : null;
+
+        return [
+            'name' => $product['name'],
+            'sku' => $product['sku'],
+            'method' => $method,
+            'direction' => $change->isPositive() ? 'increase' : 'decrease',
+            'product_revenue' => (string) $product['all']['net']->toScale($scale, RoundingMode::HalfUp),
+            'earliest_unit_cost' => (string) $beforeCost->toScale(4, RoundingMode::HalfUp),
+            'latest_unit_cost' => (string) $afterCost->toScale(4, RoundingMode::HalfUp),
+            'unit_cost_change' => (string) $change->toScale(4, RoundingMode::HalfUp),
+            'unit_cost_change_pct' => $this->percent($change, $beforeCost),
+            'weighted_unit_cost' => $this->metrics($product['all'], $scale)['unit_cost_weighted'],
+            'margin_change_pp' => $marginChangePp,
+            'realized_price_change' => $priceChange,
+            'before' => $beforeMetrics,
+            'after' => $afterMetrics,
             'higher_cost_at_observed_units' => (string) $change->multipliedBy($after['units'])->toScale($scale, RoundingMode::HalfUp),
         ];
     }

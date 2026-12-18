@@ -8,6 +8,7 @@ use App\Models\DataImport;
 use App\Models\User;
 use App\Services\DataImport\ImportOptions;
 use App\Services\DataImport\SalesImports;
+use App\Services\Forecasting\RevenueForecasts;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -195,7 +196,7 @@ class RevenueForecastTest extends TestCase
             ->where('workspace.content.forecast.data.history.0.confirmed_days', 0)
             ->where('workspace.content.forecast.data.projection.0.from', '2026-06-29')
             ->where('workspace.content.forecast.data.projection.0.value', '20.00'));
-        $estimate = $business->forecasts()->where('forecast_spec_key', 'weekly-recorded-sales-v1')->sole();
+        $estimate = $business->forecasts()->where('forecast_spec_key', RevenueForecasts::RECORDED_SPEC)->sole();
         $this->get(route('businesses.forecasts.show', [$business, $estimate]))
             ->assertInertia(fn (AssertableInertia $page) => $page->where('forecast.basis', 'recorded'));
         $this->get($url.'&basis=confirmed')->assertInertia(fn (AssertableInertia $page) => $page

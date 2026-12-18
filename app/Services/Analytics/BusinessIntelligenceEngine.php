@@ -101,9 +101,9 @@ final class BusinessIntelligenceEngine
 
         // 4. Comparable multi-horizon comparisons derived from the centralized diagnostics
         $comparisons = $this->buildComparisons($metrics, $diagnostics, $from, $to, $isUndated);
-        $trading = $this->trading->analyze($business, $snapshot, $diagnostics['horizons']['items'], $scale);
+        $trading = $this->trading->analyze($business, $snapshot, $diagnostics['horizons']['items'], $scale, $historical['from'] ?? null);
         $businessNet = BigDecimal::of($financials['net_revenue'] ?? '0');
-        $trading['material_cost_pressure'] = collect($trading['cost_changes'] ?? [])->filter(static function (array $row) use ($businessNet): bool {
+        $isMaterialCostPressure = static function (array $row) use ($businessNet): bool {
             $impact = BigDecimal::of($row['higher_cost_at_observed_units']);
 
             return $impact->isPositive() && $businessNet->isPositive()
@@ -112,7 +112,38 @@ final class BusinessIntelligenceEngine
                 && BigDecimal::of($row['after']['gross_margin_pct'])->isLessThan($row['before']['gross_margin_pct'])
                 && $impact->isGreaterThanOrEqualTo($businessNet->multipliedBy('0.00025'))
                 && $impact->isGreaterThanOrEqualTo(BigDecimal::of($row['product_revenue'])->abs()->multipliedBy('0.0025'));
-        })->sort(static fn (array $a, array $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->compareTo($a['higher_cost_at_observed_units']))->first();
+        };
+        $trading['material_cost_pressure'] = collect($trading['cost_changes'] ?? [])
+            ->filter($isMaterialCostPressure)
+            ->sort(static fn (array $a, array $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->compareTo($a['higher_cost_at_observed_units']))
+            ->first();
+        $trading['material_historical_cost_pressure'] = collect($trading['historical_cost_changes'] ?? [])
+            ->filter($isMaterialCostPressure)
+            ->sort(static fn (array $a, array $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->compareTo($a['higher_cost_at_observed_units']))
+            ->values()
+            ->all();
+        $trading['top_historical_cost_pressure'] = $trading['material_historical_cost_pressure'][0] ?? null;
+
+        $primaryShippingRisks = $customers['shipping_risks'] ?? null;
+        $shippingRisks = ($primaryShippingRisks['supported'] ?? false)
+            ? $primaryShippingRisks
+            : ($trajectory['shipping_risks'] ?? $primaryShippingRisks);
+        $primaryCredits = $customers['credit_intelligence'] ?? null;
+        $historicalCredits = $trajectory['credit_intelligence'] ?? null;
+        $activeCredits = ($historicalCredits['supported'] ?? false)
+            ? $historicalCredits
+            : $primaryCredits;
+        $creditIntelligence = $activeCredits !== null ? [
+            ...$activeCredits,
+            'primary' => $primaryCredits,
+            'historical' => $historicalCredits !== $primaryCredits ? $historicalCredits : null,
+        ] : null;
+        $comparisonSource = $trajectory['comparison'] ?? ($customers['comparison'] ?? null);
+        $channelCategoryTrajectories = isset($comparisonSource['trajectories']) ? [
+            'from_year' => $comparisonSource['from_year'],
+            'to_year' => $comparisonSource['to_year'],
+            ...$comparisonSource['trajectories'],
+        ] : null;
 
         // 5. Weekday & Weekend Demand Patterns
         $weekdayAnalysis = $this->buildWeekdayAnalysis($metrics, $raw, $coverage, $scale, $isUndated);
@@ -189,15 +220,31 @@ final class BusinessIntelligenceEngine
                 $trajectory, $from, $to,
             );
 
+        $historyDays = ! $isUndated && isset($trajectory['scope']['from'], $trajectory['scope']['to'])
+            ? SalesWindow::dayNumber((string) $trajectory['scope']['to']) - SalesWindow::dayNumber((string) $trajectory['scope']['from']) + 1
+            : (int) $metrics['days'];
+        $historyYears = isset($trajectory['years']) ? count($trajectory['years']) : 0;
+        $forecastData = $forecast->forecast_and_evaluation;
+        $forecastHoldout = $forecastData['holdout'] ?? [];
+        $forecastProjection = $forecastData['projection'] ?? [];
+        $latestActuals = $this->analytics->latestRecordedDate($business, $source);
+
         return [
             'period' => [
                 'from' => $isUndated ? null : $from,
                 'to' => $isUndated ? null : $to,
                 'days' => $isUndated ? 0 : (int) $metrics['days'],
                 'span_months' => $isUndated ? 0 : count($raw['monthly']),
-                'seasonality_eligible' => ! $isUndated && ($aggregatePeriods
+                'historical_from' => $isUndated ? null : ($trajectory['scope']['from'] ?? $from),
+                'historical_to' => $isUndated ? null : ($trajectory['scope']['to'] ?? $to),
+                'historical_days' => $isUndated ? 0 : $historyDays,
+                'historical_years' => $isUndated ? 0 : $historyYears,
+                'selected_seasonality_eligible' => ! $isUndated && ($aggregatePeriods
                     ? count(array_filter($monthlyPerformance, static fn (array $month) => ! $month['partial'])) >= 24
                     : (int) $metrics['days'] >= 730),
+                'seasonality_eligible' => ! $isUndated && ($aggregatePeriods
+                    ? count(array_filter($monthlyPerformance, static fn (array $month) => ! $month['partial'])) >= 24
+                    : max((int) $metrics['days'], $historyDays) >= 730),
                 'is_undated' => $isUndated,
                 'optional_reporting_period' => $inputImport?->ingestion_metadata['optional_reporting_period'] ?? null,
             ],
@@ -206,16 +253,45 @@ final class BusinessIntelligenceEngine
             'customer_capabilities' => $accountCapability,
             'historical_context' => $historical,
             'comparison_scopes' => [
-                'primary' => ['from' => $from, 'to' => $to],
-                'previous' => ['from' => $metrics['previous']['from'] ?? null, 'to' => $metrics['previous']['to'] ?? null],
+                'primary' => ['from' => $from, 'to' => $to, 'days' => $isUndated ? 0 : (int) $metrics['days']],
+                'previous' => [
+                    'from' => $metrics['previous']['from'] ?? null,
+                    'to' => $metrics['previous']['to'] ?? null,
+                    'days' => $metrics['previous']['days'] ?? null,
+                    'basis' => $metrics['previous']['basis'] ?? null,
+                    'status' => $metrics['growth_status'] ?? 'unavailable',
+                ],
                 'history' => $trajectory['scope'] ?? null,
-                'forecast_training' => ['from' => $forecast->forecast_and_evaluation['training_start'] ?? null, 'to' => $forecast->cutoff_date],
+                'forecast_training' => [
+                    'from' => $forecastData['training_start'] ?? null,
+                    'to' => $forecast->cutoff_date,
+                    'eligible_periods' => $forecastData['eligible_weeks'] ?? 0,
+                    'granularity' => $forecastData['granularity'] ?? null,
+                ],
+                'forecast_validation' => [
+                    'from' => $forecastHoldout[0]['from'] ?? null,
+                    'to' => $forecastHoldout !== [] ? ($forecastHoldout[array_key_last($forecastHoldout)]['to'] ?? null) : null,
+                    'method' => $forecastData['evaluation']['method'] ?? 'holdout',
+                    'origins' => $forecastData['evaluation']['origins'] ?? null,
+                ],
+                'forecast_projection' => [
+                    'from' => $forecastProjection[0]['from'] ?? null,
+                    'to' => $forecastProjection !== [] ? ($forecastProjection[array_key_last($forecastProjection)]['to'] ?? null) : null,
+                    'periods' => count($forecastProjection),
+                ],
+                'latest_actuals' => [
+                    'date' => $latestActuals,
+                    'as_of' => $calendar['as_of'] ?? now($business->timezone)->toDateString(),
+                ],
             ],
             'operating_model' => $operatingModel,
-            'customer_scenarios' => $this->customerScenarios($trajectory, $scale),
+            'customer_scenarios' => $this->customerScenarios($trajectory, $scale, $forecastInterpretation),
             'summary_performance' => $summaryPerformance,
             'transaction_dimensions' => $metrics['transaction_dimensions'] ?? [],
             'contribution_alert' => $this->contributionAlert($summaryPerformance['channel_year'] ?? []),
+            'shipping_risks' => $shippingRisks,
+            'credit_intelligence' => $creditIntelligence,
+            'channel_category_trajectories' => $channelCategoryTrajectories,
             'comparisons' => $comparisons,
             'weekday_analysis' => $weekdayAnalysis,
             'products' => $productIntelligence,
@@ -249,7 +325,7 @@ final class BusinessIntelligenceEngine
         return ['from' => $from, 'to' => $to, 'customers' => $history];
     }
 
-    private function customerScenarios(array $customers, int $scale): array
+    private function customerScenarios(array $customers, int $scale, array $forecastInterpretation = []): array
     {
         $comparison = $customers['comparison'] ?? null;
         if ($comparison === null) {
@@ -260,14 +336,30 @@ final class BusinessIntelligenceEngine
             return [];
         }
         $cases = [];
-        $add = static function (string $label, string $assumption, ?string $basis, string $factor, string $measure, ?string $period = null) use (&$cases, $scale, $year): void {
+        $add = static function (string $label, string $assumption, ?string $basis, string $factor, string $measure, ?string $period = null, string $category = 'conditional_operating_scenario') use (&$cases, $scale, $year): void {
             if ($basis !== null) {
-                $cases[] = ['label' => $label, 'assumption' => $assumption, 'baseline' => $basis,
+                $cases[] = ['label' => $label, 'category' => $category, 'assumption' => $assumption, 'baseline' => $basis,
                     'baseline_period' => $period ?? $year['period'], 'method' => 'Multiply the baseline by '.$factor.'.',
-                    'limitations' => 'Recorded margins and demand can change. Review operating expenses and capacity before committing.',
+                    'limitations' => 'Conditional scenario, not a statistical forecast. Recorded margins and demand can change; review operating expenses and capacity before committing.',
                     'change' => (string) BigDecimal::of($basis)->multipliedBy($factor)->toScale($scale, RoundingMode::HalfUp), 'measure' => $measure];
             }
         };
+        $structural = $forecastInterpretation['structural_change'] ?? null;
+        if (($structural['detected'] ?? false) && isset($structural['trailing_12w_mean'])) {
+            $annualizedRecent = BigDecimal::of((string) $structural['trailing_12w_mean'])->multipliedBy(52)->toScale($scale, RoundingMode::HalfUp);
+            $diffVsYear = $annualizedRecent->minus($year['net_revenue'])->toScale($scale, RoundingMode::HalfUp);
+            $cases[] = [
+                'label' => 'Recent operating regime holds',
+                'category' => 'conditional_operating_scenario',
+                'assumption' => 'Assume the trailing 12-week weekly run rate continues unchanged over 52 weeks (conditional operating scenario, separate from statistical forecasts).',
+                'baseline' => $year['net_revenue'],
+                'baseline_period' => $year['period'],
+                'method' => 'Annualize trailing 12-week mean (x52) and compare against '.$year['period'].' recorded net revenue.',
+                'limitations' => 'Simple run-rate annualization ignores seasonality, capacity limits, and future customer changes.',
+                'change' => (string) $diffVsYear,
+                'measure' => 'annualized net revenue vs '.$year['period'],
+            ];
+        }
         $account = $comparison['largest_account_decline'];
         if ($account !== null) {
             $add('Account inactivity', 'Assume the account stops placing new orders and all other revenue holds.', $account['current'], '-1', 'annual net revenue');
@@ -762,19 +854,19 @@ final class BusinessIntelligenceEngine
         ksort($previousDaily);
         ksort($previousMonthly);
 
+        $coverageStart = $previousFrom !== null && $previousFrom < $from ? $previousFrom : $from;
         $coverageWindow = new SalesWindow(
-            $from,
+            $coverageStart,
             $to,
-            (SalesWindow::dayNumber($to) - SalesWindow::dayNumber($from) + 1) > 366 ? 'week' : 'day',
+            (SalesWindow::dayNumber($to) - SalesWindow::dayNumber($coverageStart) + 1) > 366 ? 'week' : 'day',
             $source,
         );
         $availableSources = $this->analytics->sources($business);
         $sourceCount = $source === null ? count($availableSources) : 1;
         $coverageImports = $this->analytics->committedImports($business, $source, $revision)
-            ->whereNotNull('coverage_start')
-            ->whereNotNull('coverage_end')
-            ->where('coverage_start', '<=', $to)
-            ->where('coverage_end', '>=', $queryStart)
+            ->where(fn ($query) => $query
+                ->where(fn ($q) => $q->whereNotNull('coverage_start')->whereNotNull('coverage_end')->where('coverage_start', '<=', $to)->where('coverage_end', '>=', $coverageStart))
+                ->orWhereNotNull('confirmed_zero_dates'))
             ->get(['id', 'source_system', 'coverage_start', 'coverage_end', 'confirmed_zero_dates']);
         $confirmed = $this->salesCoverage->confirmedDays($coverageWindow, $sourceCount, $coverageImports);
         $confirmedDates = [];
@@ -1355,7 +1447,7 @@ final class BusinessIntelligenceEngine
         $granularity = (string) ($data['granularity'] ?? 'week');
         $unit = $granularity === 'month' ? 'month' : 'week';
         $unitPlural = $granularity === 'month' ? 'months' : 'weeks';
-        $basis = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+        $basis = RevenueForecasts::isRecorded($forecast->forecast_spec_key)
             || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! ($data['confirmed_complete'] ?? false))
             ? 'recorded'
             : 'confirmed';
@@ -1442,8 +1534,10 @@ final class BusinessIntelligenceEngine
             $plain .= sprintf(' Historical holdout MAE was %s %s (MAPE is unavailable when a holdout %s has zero revenue).', $currency, number_format((float) $mae, $scale), $unit);
         }
 
+        $structural = $data['structural_change'] ?? null;
         $limitations = array_values(array_filter([
             $basis === 'recorded' ? 'Generated on recorded-sales basis because reporting completeness is not yet confirmed; missing dates could shift the projection.' : null,
+            ($structural['detected'] ?? false) ? ($structural['note'] ?? 'A recent operating-level shift was detected in trailing weekly actuals; pair the statistical point forecast with conditional scenarios.') : null,
             'Statistical time-series models extrapolate historical patterns only and cannot anticipate unscheduled promotions, stockouts, closures, or external market changes.',
             $hasRange ? 'Historical error ranges reflect observed errors from '.($data['range_blocks'] ?? 0).' prior test blocks — not statistically calibrated probability intervals.' : 'Historical error ranges require at least 8 prior holdout test blocks.',
         ]));
@@ -1465,6 +1559,7 @@ final class BusinessIntelligenceEngine
             'bias_pct' => $selected['bias_pct'] ?? null,
             'baseline_mae' => $modelsByKey['naive']['mae'] ?? null,
             'training_window_comparison' => $data['training_window_comparison'] ?? null,
+            'structural_change' => $structural,
             'has_range' => $hasRange,
             'reliability_label' => $reliability,
             'plain_english' => $plain,
@@ -1560,10 +1655,10 @@ final class BusinessIntelligenceEngine
                 'key' => 'time_series_forecasting',
                 'label' => 'Deterministic revenue forecasting',
                 'status' => $forecast->status === ForecastStatus::Ready
-                    ? ($forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC ? 'provisional' : 'supported')
+                    ? (RevenueForecasts::isRecorded($forecast->forecast_spec_key) ? 'provisional' : 'supported')
                     : 'unsupported',
                 'reason' => $forecast->status === ForecastStatus::Ready
-                    ? ($forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC ? 'Recorded-sales statistical estimate.' : 'Verified statistical baseline forecast.')
+                    ? (RevenueForecasts::isRecorded($forecast->forecast_spec_key) ? 'Recorded-sales statistical estimate.' : 'Verified statistical baseline forecast.')
                     : 'Insufficient consecutive history for statistical forecasting.',
             ],
             [
@@ -1705,7 +1800,7 @@ final class BusinessIntelligenceEngine
                     : ($margin >= 18.0
                         ? 'Moderate retail/operating gross margin — discounting should stay tightly capped so margin is not eroded.'
                         : 'Thin gross margin leaves minimal buffer for discounting or supplier cost increases.')),
-            'implication' => 'Gross profit is not net profit; operating overhead must still be covered from gross margin dollars.',
+            'implication' => 'Gross profit is not net profit; operating overhead must still be covered from gross profit.',
             'recommended_response' => $margin === null
                 ? 'Import verified supplier unit costs per SKU before testing price discounts.'
                 : 'Prioritize promoting higher-margin products and enforce a strict discount ceiling.',

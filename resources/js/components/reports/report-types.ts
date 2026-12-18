@@ -212,12 +212,33 @@ export type TradingEvidence = {
         product_revenue: string;
         earliest_unit_cost: string;
         latest_unit_cost: string;
+        unit_cost_change?: string;
         unit_cost_change_pct: string | null;
         weighted_unit_cost: string | null;
+        margin_change_pp?: string | null;
+        method?: string;
+        note?: string;
         before: TradingPeriod;
         after: TradingPeriod;
         higher_cost_at_observed_units: string;
     }[];
+    historical_cost_changes?: {
+        sku: string;
+        name: string;
+        product_revenue: string;
+        earliest_unit_cost: string;
+        latest_unit_cost: string;
+        unit_cost_change?: string;
+        unit_cost_change_pct: string | null;
+        weighted_unit_cost: string | null;
+        margin_change_pp?: string | null;
+        method?: string;
+        note?: string;
+        before: TradingPeriod;
+        after: TradingPeriod;
+        higher_cost_at_observed_units: string;
+    }[];
+    historical_cost_scope?: { from: string; to: string } | null;
     loss_making_sales?: {
         sku: string;
         name: string;
@@ -308,6 +329,12 @@ export type ProductMomentumItem = {
 
 export type ProductMomentum = {
     supported: boolean;
+    comparison_method?: string;
+    comparison_label?: string;
+    first_half_from?: string | null;
+    first_half_to?: string | null;
+    second_half_from?: string | null;
+    second_half_to?: string | null;
     gainers: ProductMomentumItem[];
     decliners: ProductMomentumItem[];
     total_change: string | null;
@@ -564,6 +591,14 @@ export type ForecastOutlookSection = {
             mape: string | null;
         }[];
     } | null;
+    structural_change?: {
+        detected: boolean;
+        direction: string;
+        trailing_12w_mean: string | null;
+        prior_40w_mean: string | null;
+        shift_pct: string | null;
+        note: string;
+    } | null;
     has_range?: boolean;
     reliability_label?: string;
     plain_english?: string;
@@ -742,6 +777,106 @@ export type ValidationAudit = {
     validated_at: string;
 };
 
+export type ShippingRiskRow = {
+    label: string;
+    dimension?: string;
+    net_revenue: string;
+    revenue_share_pct: string | null;
+    shipping: string | null;
+    shipping_rate_pct: string | null;
+    gross_profit?: string | null;
+    after_shipping: string | null;
+    after_shipping_margin_pct: string | null;
+    prior_shipping_rate_pct?: string | null;
+    shipping_rate_change_pp?: string | null;
+    high_cost_flag?: boolean;
+};
+
+export type ShippingRisksSection = {
+    supported: boolean;
+    scope?: { from: string; to: string };
+    by_region: ShippingRiskRow[];
+    by_channel: ShippingRiskRow[];
+    hotspots: ShippingRiskRow[];
+    note: string;
+};
+
+export type CreditIntelligenceRow = {
+    label: string;
+    credit_notes: number;
+    completed_purchases: number;
+    credit_doc_ratio_pct: string | null;
+    signed_credit_net?: string;
+    abs_credit_net: string;
+    completed_sales_net: string;
+    credit_value_ratio_pct: string | null;
+    returned_units?: string;
+    sold_units?: string;
+    credit_unit_ratio_pct?: string | null;
+    peak_year?: {
+        year: string;
+        credit_notes: number;
+        completed_purchases: number;
+        credit_doc_ratio_pct: string | null;
+    } | null;
+    latest_year?: {
+        year: string;
+        credit_notes: number;
+        completed_purchases: number;
+        credit_doc_ratio_pct: string | null;
+    } | null;
+};
+
+export type CreditIntelligenceSection = {
+    supported: boolean;
+    scope: { from: string; to: string };
+    totals: {
+        credit_notes: number;
+        completed_purchases: number;
+        credit_doc_ratio_pct: string | null;
+        signed_credit_net: string;
+        abs_credit_net: string;
+        completed_sales_net: string;
+        credit_value_ratio_pct: string | null;
+        returned_units: string;
+        sold_units: string;
+        credit_unit_ratio_pct: string | null;
+    };
+    denominators: Record<string, string>;
+    by_category: CreditIntelligenceRow[];
+    by_product: CreditIntelligenceRow[];
+    by_channel: CreditIntelligenceRow[];
+    by_region: CreditIntelligenceRow[];
+    by_year: CreditIntelligenceRow[];
+    top_exposure: CreditIntelligenceRow | null;
+    note: string;
+};
+
+export type TrajectoryRow = {
+    label: string;
+    prior_revenue: string;
+    current_revenue: string;
+    change: string;
+    growth_pct: string | null;
+    growth_status: string;
+    prior_share_pct: string | null;
+    current_share_pct: string | null;
+    share_shift_pp: string | null;
+    prior_gross_margin: string | null;
+    current_gross_margin: string | null;
+    margin_change_pp: string | null;
+    current_shipping: string | null;
+    current_after_shipping_margin: string | null;
+};
+
+export type ChannelCategoryTrajectoriesSection = {
+    from_year: number;
+    to_year: number;
+    channel?: TrajectoryRow[];
+    category?: TrajectoryRow[];
+    region?: TrajectoryRow[];
+};
+
 export type ConsultancyReport = {
     report_version: string;
     cover: ConsultancyCover;
@@ -753,6 +888,9 @@ export type ConsultancyReport = {
         | import('@/components/summary-performance').SummaryPerformanceData
         | null;
     transaction_dimensions?: import('@/components/document-performance').DocumentDimensions;
+    shipping_risks?: ShippingRisksSection | null;
+    credit_intelligence?: CreditIntelligenceSection | null;
+    channel_category_trajectories?: ChannelCategoryTrajectoriesSection | null;
     sales_intelligence: SalesIntelligenceSection;
     customer_intelligence?:
         | import('@/components/customer-intelligence').CustomerIntelligenceData
@@ -765,7 +903,13 @@ export type ConsultancyReport = {
     } | null;
     comparison_scopes?: Record<
         string,
-        { from: string | null; to: string | null } | null
+        {
+            from?: string | null;
+            to?: string | null;
+            date?: string | null;
+            as_of?: string | null;
+            status?: string | null;
+        } | null
     >;
     customer_capabilities?: {
         source_identifiers: string;

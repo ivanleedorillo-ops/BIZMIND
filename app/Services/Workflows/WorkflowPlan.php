@@ -67,12 +67,14 @@ final class WorkflowPlan
         if (($intel['contribution_alert'] ?? null) !== null) {
             $recommendations = array_values(array_unique(['investigate_contribution_loss', ...$recommendations]));
         }
-        $customerActions = array_intersect_key($this->output->materialSalesOptions($items), array_flip(['review_major_account', 'review_annual_decline', 'review_fulfillment_cost']));
+        $customerActions = array_intersect_key($this->output->materialSalesOptions($items), array_flip([
+            'review_major_account', 'review_annual_decline', 'review_fulfillment_cost', 'investigate_unit_cost', 'investigate_credit_exposure',
+        ]));
         $recommendations = array_values(array_unique([...array_keys($customerActions), ...$recommendations]));
         if (isset($customerActions['review_major_account']) && in_array('wholesale', $intel['operating_model']['channels'] ?? [], true)) {
             $recommendations = array_values(array_unique([...$recommendations, 'diversify_b2b_accounts']));
         }
-        $materialIds = [...array_keys($customerActions), 'investigate_contribution_loss', 'investigate_receipt_decline', 'investigate_unit_cost', 'investigate_loss_sales'];
+        $materialIds = array_values(array_unique([...array_keys($customerActions), 'investigate_contribution_loss', 'investigate_receipt_decline', 'investigate_unit_cost', 'investigate_credit_exposure', 'investigate_loss_sales']));
         $investigations = array_values(array_intersect($materialIds, $recommendations));
         $recommendations = [...$investigations, ...array_values(array_diff($recommendations, $investigations))];
 
@@ -250,6 +252,9 @@ final class WorkflowPlan
                 'operating_model' => $intel['operating_model'] ?? null,
                 'customer_scenarios' => $intel['customer_scenarios'] ?? [],
                 'contribution_alert' => $intel['contribution_alert'] ?? null,
+                'shipping_risks' => $intel['shipping_risks'] ?? null,
+                'credit_intelligence' => $intel['credit_intelligence'] ?? null,
+                'channel_category_trajectories' => $intel['channel_category_trajectories'] ?? null,
                 'sales_intelligence' => $this->buildSalesIntelligence($intel, $quality, $diagnostics),
                 'product_intelligence' => $intel['products'] ?? ['supported' => false],
                 'marketing_strategies' => $marketingStrategies,
@@ -350,7 +355,60 @@ final class WorkflowPlan
             $keyFindings[] = ['title' => 'A sales channel gained revenue',
                 'detail' => sprintf('%s gained %s %s between %s and %s. Compare verified shipping-adjusted profitability before moving sales or budget into the channel.',
                     $gainingChannel['label'], $cur, $this->fmt($gainingChannel['change']), $yearChange['from_year'], $yearChange['to_year']),
-                'evidence_ids' => ['sales.channel_annual_gain', 'sales.annual_change']];
+                'evidence_ids' => ['sales.channel_annual_gain']];
+        }
+        $costAlert = $intel['trading']['material_cost_pressure'] ?? ($intel['trading']['top_historical_cost_pressure'] ?? null);
+        if ($costAlert !== null) {
+            $isHistCost = ($intel['trading']['material_cost_pressure'] ?? null) === null;
+            $keyFindings[] = [
+                'title' => $isHistCost ? 'Multi-year unit-cost pressure' : 'Unit-cost pressure and margin compression',
+                'detail' => sprintf(
+                    '%s recorded a %s%% observed unit-cost increase (%s %s in %s to %s %s in %s), while gross margin moved from %s%% to %s%%. Confirm supplier invoices, pack-size changes, and pricing alignment before assuming supplier inflation.',
+                    $costAlert['name'],
+                    $costAlert['unit_cost_change_pct'],
+                    $cur,
+                    $costAlert['earliest_unit_cost'],
+                    substr((string) $costAlert['before']['from'], 0, 4),
+                    $cur,
+                    $costAlert['latest_unit_cost'],
+                    substr((string) $costAlert['after']['to'], 0, 4),
+                    $costAlert['before']['gross_margin_pct'] ?? 'n/a',
+                    $costAlert['after']['gross_margin_pct'] ?? 'n/a',
+                ),
+                'evidence_ids' => [$isHistCost ? 'trading.historical_unit_cost_change' : 'trading.unit_cost_change', 'data.cost_coverage'],
+            ];
+        }
+        $shippingHotspot = $intel['shipping_risks']['hotspots'][0] ?? null;
+        if ($shippingHotspot !== null) {
+            $keyFindings[] = [
+                'title' => 'Fulfillment & shipping cost hotspot',
+                'detail' => sprintf(
+                    '%s (%s) incurred %s %s in mapped shipping — %s%% of its net revenue (%s%% after-shipping gross margin). Review carrier invoices, packing weights, and lane pricing before changing fulfillment terms.',
+                    $shippingHotspot['label'],
+                    $shippingHotspot['dimension'],
+                    $cur,
+                    $this->fmt($shippingHotspot['shipping']),
+                    $shippingHotspot['shipping_rate_pct'] ?? 'n/a',
+                    $shippingHotspot['after_shipping_margin_pct'] ?? 'n/a',
+                ),
+                'evidence_ids' => [$shippingHotspot['dimension'] === 'region' ? 'sales.shipping_hotspot_region' : 'sales.shipping_hotspot_channel', 'sales.shipping_rate'],
+            ];
+        }
+        $creditTop = $intel['credit_intelligence']['top_exposure'] ?? null;
+        if ($creditTop !== null && (float) ($creditTop['credit_doc_ratio_pct'] ?? 0) >= 2.0) {
+            $peak = $creditTop['peak_year'] ?? null;
+            $keyFindings[] = [
+                'title' => 'Credit-note concentration by category',
+                'detail' => sprintf(
+                    '%s recorded %d credit notes against %d completed purchase documents (%s%% document ratio%s). Recorded credits do not establish root causes; review return reasons, billing adjustments, and delivery logs.',
+                    $creditTop['label'],
+                    (int) ($creditTop['credit_notes'] ?? 0),
+                    (int) ($creditTop['completed_purchases'] ?? 0),
+                    $creditTop['credit_doc_ratio_pct'] ?? 'n/a',
+                    $peak !== null ? sprintf('; peak %s at %s%%', $peak['year'], $peak['credit_doc_ratio_pct']) : '',
+                ),
+                'evidence_ids' => ['sales.credit_exposure_category'],
+            ];
         }
         $receipts = $intel['trading']['receipts'] ?? null;
         if ($receipts !== null && (float) $receipts['revenue_change_pct'] < -12.0) {
@@ -469,7 +527,7 @@ final class WorkflowPlan
 
         return [
             'headline' => $headline,
-            'key_findings' => array_slice($keyFindings, 0, 5),
+            'key_findings' => array_slice($keyFindings, 0, 6),
             'priority_decisions' => $priorityDecisions,
             'recommended_direction' => $direction,
         ];
@@ -526,7 +584,7 @@ final class WorkflowPlan
                 'implication' => ((float) ($fin['gross_margin_pct'] ?? 0)) < 25.0
                     ? 'A moderate gross margin leaves limited room for deep price cuts; focus promotions on higher-margin SKUs.'
                     : 'Healthy gross margin provides room for disciplined, time-boxed visibility and bundle experiments.',
-                'next_step' => 'Track incremental gross profit dollars whenever testing discounts or promotions.',
+                'next_step' => 'Track incremental gross profit whenever testing discounts or promotions.',
             ];
         }
 
@@ -635,9 +693,20 @@ final class WorkflowPlan
             'volatility_label' => $fin['volatility_label'] ?? 'Insufficient history',
             'seasonality_note' => ! empty($quality['undated_summary'])
                 ? 'Historical reporting dates were not included in this product summary. Daily/monthly sales trends, period growth, weekday patterns, and seasonality are unavailable until chronological sales data is uploaded.'
-                : (! empty($period['seasonality_eligible'])
-                    ? 'Two or more annual cycles are present to compare recurring seasonal patterns.'
-                    : 'This dataset spans less than two full years ('.($period['days'] ?? 0).' days). Within-year highs and lows are visible, but repeatable annual seasonality cannot be confirmed without a second full year.'),
+                : (! empty($period['selected_seasonality_eligible'])
+                    ? 'Two or more annual cycles are present in the selected reporting window to compare recurring seasonal patterns.'
+                    : (! empty($period['seasonality_eligible'])
+                        ? sprintf(
+                            'The primary reporting window spans %d days (%s to %s), while committed historical records span %d calendar year(s) (%s to %s; %d days), providing multi-year seasonal context.',
+                            (int) ($period['days'] ?? 0),
+                            (string) ($period['from'] ?? ''),
+                            (string) ($period['to'] ?? ''),
+                            (int) ($period['historical_years'] ?? 0),
+                            (string) ($period['historical_from'] ?? ''),
+                            (string) ($period['historical_to'] ?? ''),
+                            (int) ($period['historical_days'] ?? 0),
+                        )
+                        : 'Available committed history spans less than two full years ('.($period['historical_days'] ?? $period['days'] ?? 0).' days). Within-year highs and lows are visible, but repeatable annual seasonality cannot be confirmed without a second full year.')),
         ];
     }
 
@@ -695,7 +764,7 @@ final class WorkflowPlan
                 'name' => '14-Day High-Margin Spotlight Pilot',
                 'opportunity' => sprintf('"%s" achieves a %s%% gross margin (above catalog median %s%%), offering strong profit contribution per additional unit sold.', $targetHighMargin['name'], $targetHighMargin['gross_margin_pct'] ?? 'n/a', $prod['thresholds']['median_margin_pct'] ?? 'n/a'),
                 'evidence_ids' => ['product.profit_opportunity', 'sales.gross_margin'],
-                'objective' => 'Increase unit volume and gross profit dollars on high-margin items without broad store-wide discounting.',
+                'objective' => 'Increase unit volume and gross profit on high-margin items without broad store-wide discounting.',
                 'products' => $names,
                 'audience_hypothesis' => 'Existing buyers of the selected items. Verify the reachable audience before launch.',
                 'channels' => $channelSet,
@@ -1082,7 +1151,7 @@ final class WorkflowPlan
                 'title' => 'Promotional margin erosion',
                 'category' => 'Gross profitability risk',
                 'basis' => 'Observed baseline gross margin '.$fin['gross_margin_pct'].'% / hypothetical campaign risk',
-                'impact' => 'Uncapped discounts can boost unit volume while lowering total gross profit dollars.',
+                'impact' => 'Uncapped discounts can boost unit volume while lowering total gross profit.',
                 'severity' => (float) $fin['gross_margin_pct'] < 22.0 ? 'High' : 'Medium',
                 'likelihood' => 'Moderate',
                 'mitigation' => 'Cap promotional discounts well below item gross margin and evaluate every campaign on incremental gross profit.',
@@ -1248,18 +1317,18 @@ final class WorkflowPlan
 
         $kpis = [
             [
-                'name' => $isUndated ? 'Aggregated product net revenue' : 'Net revenue (periodic)',
+                'name' => $isUndated ? 'Aggregated product net revenue' : (($fin['monthly_avg_revenue'] ?? null) !== null ? 'Monthly average net revenue' : 'Net revenue (selected period)'),
                 'definition' => 'Total recorded sales revenue after line discounts.',
                 'baseline' => ($isUndated ? ($fin['net_revenue'] ?? null) : ($fin['monthly_avg_revenue'] ?? $fin['net_revenue'])) !== null
                     ? $cur.' '.$this->fmt($isUndated ? $fin['net_revenue'] : ($fin['monthly_avg_revenue'] ?? $fin['net_revenue'])).(! $isUndated && ($fin['monthly_avg_revenue'] ?? null) !== null ? ' / month avg' : ' (aggregate total)')
                     : 'Unavailable',
                 'baseline_period' => $range,
                 'proposed_target' => $isUndated ? 'Establish a dated 2–4 week baseline first, then set owner-defined growth targets' : 'Owner-defined (benchmark against baseline + Scenario Planner)',
-                'formula' => 'Sum(net_revenue)',
-                'unit' => $cur,
-                'frequency' => 'Weekly & Monthly',
+                'formula' => (! $isUndated && ($fin['monthly_avg_revenue'] ?? null) !== null) ? 'Sum(net_revenue) ÷ Observed months in period' : 'Sum(net_revenue)',
+                'unit' => (! $isUndated && ($fin['monthly_avg_revenue'] ?? null) !== null) ? $cur.' / month' : $cur,
+                'frequency' => $isUndated ? 'Per summary upload' : (($fin['monthly_avg_revenue'] ?? null) !== null ? 'Monthly' : 'Per reporting period'),
                 'owner' => 'Owner or operations manager',
-                'review_date' => 'Every Monday / Month-end',
+                'review_date' => 'Month-end close',
                 'recommendation_id' => in_array('track_sales', array_column($recommendations, 'id'), true) ? 'track_sales' : $firstRec,
                 'required_data' => 'Dated sales CSV with complete reporting periods',
                 'limitations' => $isUndated ? 'Undated aggregate total cannot be converted into a monthly or annual run rate.' : 'Does not subtract product costs or operating expenses.',
@@ -1369,7 +1438,7 @@ final class WorkflowPlan
                 'definition' => 'Net revenue minus verified product cost of goods sold, expressed in currency and % of net revenue.',
                 'baseline' => sprintf('%s %s (%s%%)', $cur, $this->fmt($fin['gross_profit']), $fin['gross_margin_pct']),
                 'baseline_period' => $range,
-                'proposed_target' => 'Maintain or expand gross margin % while growing gross profit dollars (owner-defined threshold)',
+                'proposed_target' => 'Maintain or expand gross margin % while growing gross profit (owner-defined threshold)',
                 'formula' => '((Net revenue − COGS) ÷ Net revenue) × 100',
                 'unit' => $cur.' / %',
                 'frequency' => 'Monthly & per campaign',
@@ -1419,35 +1488,47 @@ final class WorkflowPlan
 
         $trading = $intel['trading'] ?? [];
         $receipt = $trading['receipts']['recent'] ?? [];
-        $cost = $trading['material_cost_pressure'] ?? [];
+        $cost = $trading['material_cost_pressure'] ?? ($trading['top_historical_cost_pressure'] ?? []);
         $loss = $trading['loss_making_sales'][0]['loss'] ?? [];
+        $creditTop = $intel['credit_intelligence']['top_exposure'] ?? [];
+        $creditScope = $intel['credit_intelligence']['scope'] ?? [];
+        $creditPeriod = isset($creditScope['from'], $creditScope['to']) ? $creditScope['from'].' to '.$creditScope['to'] : $range;
+        $shippingRate = ($fin['shipping'] ?? null) !== null && (float) ($fin['net_revenue'] ?? 0) > 0
+            ? number_format(((float) $fin['shipping'] / (float) $fin['net_revenue']) * 100, 2)
+            : null;
         $account = $intel['historical_context']['customers']['comparison']['largest_account_decline'] ?? $intel['customer_intelligence']['comparison']['largest_account_decline'] ?? [];
         $after = $account['current_profitability'] ?? [];
         $investigationMetrics = [
-            'investigate_receipt_decline' => ['Average receipt value', $receipt['average_receipt'] ?? null, 'Recorded net revenue ÷ verified receipt count', $trading['receipts']['current_period'] ?? $range],
-            'investigate_unit_cost' => ['Observed unit cost', $cost['latest_unit_cost'] ?? null, 'Verified supplier unit cost for the same SKU and pack size', $cost['after']['from'] ?? $range],
-            'investigate_loss_sales' => ['Gross profit on below-cost sales', $loss['gross_profit'] ?? null, 'Sum of net revenue less recorded product cost for lines sold below cost', $trading['recent_from'] ?? $range],
-            'review_major_account' => ['Account gross profit after shipping', $after['after_shipping'] ?? null, 'Account net revenue less verified COGS and mapped shipping', $after['period'] ?? $range, 'Day 7 review'],
-            'review_fulfillment_cost' => ['Recorded shipping expense', $fin['shipping'] ?? null, 'Sum signed attributable shipping charges', $range, 'Day 30 review'],
-            'diversify_b2b_accounts' => ['Wholesale prospect conversion and gross profit after shipping', null, 'New accounts placing an order ÷ qualified prospects, with gross profit after shipping tracked for these orders', $range, 'Day 45 review'],
+            'investigate_receipt_decline' => ['Average receipt value', $receipt['average_receipt'] ?? null, 'Recorded net revenue ÷ verified receipt count', $trading['receipts']['current_period'] ?? $range, 'Day 7 review', $cur],
+            'investigate_unit_cost' => ['Observed unit cost'.(isset($cost['name']) ? ' ('.$cost['name'].')' : ''), $cost['latest_unit_cost'] ?? null, 'Verified COGS ÷ units sold for the same SKU and pack size', isset($cost['before']['from'], $cost['after']['to']) ? $cost['before']['from'].' to '.$cost['after']['to'] : $range, 'Day 7 review', $cur.' / unit'],
+            'investigate_credit_exposure' => ['Category credit-note ratio'.(isset($creditTop['label']) ? ' ('.$creditTop['label'].')' : ''), $creditTop['credit_doc_ratio_pct'] ?? null, '(Credit-note documents ÷ Completed purchase documents) × 100', $creditPeriod, 'Day 14 review', '%'],
+            'investigate_loss_sales' => ['Gross profit on below-cost sales', $loss['gross_profit'] ?? null, 'Sum of net revenue less recorded product cost for lines sold below cost', $trading['recent_from'] ?? $range, 'Day 7 review', $cur],
+            'review_major_account' => ['Account gross profit after shipping', $after['after_shipping'] ?? null, 'Account net revenue less verified COGS and mapped shipping', $after['period'] ?? $range, 'Day 7 review', $cur],
+            'review_fulfillment_cost' => ['Shipping share of net revenue', $shippingRate, '(Mapped shipping expense ÷ Net revenue) × 100 (also track mapped shipping total in '.$cur.')', $range, 'Day 30 review', '%'],
+            'diversify_b2b_accounts' => ['Wholesale prospect conversion and gross profit after shipping', null, 'New accounts placing an order ÷ qualified prospects, with gross profit after shipping tracked for these orders', $range, 'Day 45 review', '% / '.$cur],
         ];
         foreach ($recommendations as $recommendation) {
             $id = $recommendation['id'];
             if (! isset($investigationMetrics[$id])) {
                 continue;
             }
-            [$name, $baseline, $formula, $period] = $investigationMetrics[$id];
+            [$name, $baseline, $formula, $period, $reviewDate, $unit] = $investigationMetrics[$id];
+            $formattedBaseline = match (true) {
+                $baseline === null => 'Measure during baseline review',
+                $unit === '%' => $baseline.'%'.($id === 'review_fulfillment_cost' && ($fin['shipping'] ?? null) !== null ? ' ('.$cur.' '.$this->fmt($fin['shipping']).')' : ''),
+                default => $cur.' '.$this->fmt($baseline),
+            };
             $kpis[] = [
                 'name' => $name,
                 'definition' => $formula,
-                'baseline' => $baseline === null ? 'Measure during baseline review' : $cur.' '.$this->fmt($baseline),
+                'baseline' => $formattedBaseline,
                 'baseline_period' => $period,
                 'proposed_target' => $recommendation['measurable_objectives'][0],
                 'formula' => $formula,
-                'unit' => $cur,
-                'frequency' => 'Weekly during the investigation',
+                'unit' => $unit,
+                'frequency' => 'Monthly / per review cycle',
                 'owner' => $recommendation['owner'],
-                'review_date' => $investigationMetrics[$id][4] ?? 'Day 7 review',
+                'review_date' => $reviewDate,
                 'recommendation_id' => $id,
                 'required_data' => $recommendation['resources'],
                 'limitations' => $recommendation['data_limitations'],
@@ -1507,7 +1588,7 @@ final class WorkflowPlan
                 'basis' => 'Proposed operating rule',
             ],
             [
-                'trigger' => 'Discounts reduce gross margin % without producing enough extra volume to grow total gross profit dollars',
+                'trigger' => 'Discounts reduce gross margin % without producing enough extra volume to grow total gross profit',
                 'action' => 'Pause the discount immediately and pivot to non-discount visibility or bundle positioning.',
                 'basis' => ($fin['gross_margin_pct'] ?? null) !== null ? 'Grounded in observed '.$fin['gross_margin_pct'].'% gross margin' : 'Proposed operating rule',
             ],
@@ -1704,7 +1785,11 @@ final class WorkflowPlan
         $topProfit = $prod['top_by_profit'][0] ?? null;
         $topProfitName = $topProfit !== null ? $topProfit['name'] : $leadName;
         if (str_starts_with($id, 'investigate_')) {
-            return $this->investigation($id, [...($intel['trading'] ?? []), 'contribution_alert' => $intel['contribution_alert'] ?? null], $cur);
+            return $this->investigation($id, [
+                ...($intel['trading'] ?? []),
+                'contribution_alert' => $intel['contribution_alert'] ?? null,
+                'credit_intelligence' => $intel['credit_intelligence'] ?? null,
+            ], $cur);
         }
         if (in_array($id, ['review_major_account', 'review_annual_decline', 'review_fulfillment_cost', 'market_online_catalog', 'review_channel_delivery', 'diversify_b2b_accounts'], true)) {
             return $this->channelRecommendation($id, $intel, $cur);
@@ -1774,7 +1859,7 @@ final class WorkflowPlan
             'track_gross_profit' => [
                 'title' => 'Review gross profit alongside revenue',
                 'category' => 'Gross profitability',
-                'opportunity' => sprintf('Observed gross margin is %s%% (%s %s gross profit before overhead) — protecting margin dollars is vital as sales grow.', $fin['gross_margin_pct'] ?? 'n/a', $cur, $this->fmt($fin['gross_profit'] ?? null)),
+                'opportunity' => sprintf('Observed gross margin is %s%% (%s %s gross profit before overhead) — protecting gross profit is vital as sales grow.', $fin['gross_margin_pct'] ?? 'n/a', $cur, $this->fmt($fin['gross_profit'] ?? null)),
                 'why_it_matters' => 'Higher top-line sales can still yield less gross profit if volume shifts toward low-margin items or deep discounts.',
                 'objective' => 'Spot periods where higher sales may be yielding less gross profit',
                 'owner' => $industry === 'restaurant' ? 'Owner or kitchen cost lead' : 'Owner or bookkeeper',
@@ -1788,7 +1873,7 @@ final class WorkflowPlan
                     'Compare net revenue, gross profit and gross margin for the same products across complete periods. Separate price, cost and product-mix changes.',
                     'Investigate the largest verified cost or mix difference before changing pricing or purchasing.',
                 ],
-                'measurable_objectives' => ['Track monthly gross profit dollars and gross margin % against '.$fin['gross_margin_pct'].'% baseline'],
+                'measurable_objectives' => ['Track monthly gross profit and gross margin % against '.$fin['gross_margin_pct'].'% baseline'],
                 'kpi_summary' => 'Gross profit and gross margin by comparable period with complete cost data',
                 'potential_benefits' => 'Prevents margin leakage from creeping supplier costs or unprofitable discounting.',
                 'risk' => 'A shift toward lower-margin products can look like a cost increase.',
@@ -1872,9 +1957,9 @@ final class WorkflowPlan
                     'Test one placement or offer change in a verified sales channel. Keep pricing above the approved margin floor.',
                     'Review unit volume, revenue share, and total category gross profit at Day 15 and Day 30.',
                 ],
-                'measurable_objectives' => ['Grow unit volume and gross profit dollars on selected Profit Opportunity items over 30 days'],
-                'kpi_summary' => 'Featured SKU units sold, gross profit dollars, and overall gross margin %',
-                'potential_benefits' => 'Higher gross profit dollars per customer visit without increasing fixed overhead.',
+                'measurable_objectives' => ['Grow unit volume and gross profit on selected Profit Opportunity items over 30 days'],
+                'kpi_summary' => 'Featured SKU units sold, gross profit, and overall gross margin %',
+                'potential_benefits' => 'Higher gross profit per customer visit without increasing fixed overhead.',
                 'risk' => 'Low baseline sales could reflect limited customer awareness or past stockouts.',
                 'risk_mitigation' => 'Test on a modest stock batch first and measure demand response over 14–30 days.',
                 'dependencies' => 'Verified unit costs and physical stock verification.',
@@ -1966,7 +2051,7 @@ final class WorkflowPlan
                 ],
                 'measurable_objectives' => ['Positive net incremental gross profit after all promotional costs over 14 days'],
                 'kpi_summary' => 'Incremental units, incremental gross profit, campaign ROI vs. break-even threshold',
-                'potential_benefits' => 'Directly grows gross profit dollars while keeping marketing risk strictly capped.',
+                'potential_benefits' => 'Directly grows gross profit while keeping marketing risk strictly capped.',
                 'risk' => 'Deep discounts or stockouts could neutralize campaign gains.',
                 'risk_mitigation' => 'Check physical stock pre-launch and enforce a strict discount cap.',
                 'dependencies' => 'Verified unit costs and stock readiness.',
@@ -2023,7 +2108,7 @@ final class WorkflowPlan
                     'Track combined gross profit and companion unit sales over 14 days before deciding whether to keep the pairing.',
                 ],
                 'measurable_objectives' => ['Increase companion item unit volume while growing combined gross profit over 14 days'],
-                'kpi_summary' => 'Bundle redemptions, companion SKU units, and combined gross profit dollars',
+                'kpi_summary' => 'Bundle redemptions, companion SKU units, and combined gross profit',
                 'potential_benefits' => 'Higher revenue and gross profit per buyer visit.',
                 'risk' => 'Giving away margin on items customers already bought together.',
                 'risk_mitigation' => 'Keep bundle savings modest and apply only to the higher-margin companion item.',
@@ -2076,6 +2161,13 @@ final class WorkflowPlan
                 $onlineProducts = array_slice(array_values(array_unique([...$onlineProducts, ...$products])), 0, 3);
             }
         }
+        $hotspots = $intel['shipping_risks']['hotspots'] ?? [];
+        $hotspotSummary = $hotspots !== []
+            ? ' Highest observed shipping ratios: '.implode('; ', array_map(
+                fn (array $h) => sprintf('%s (%s%%, %s %s)', $h['label'], $h['shipping_rate_pct'] ?? 'n/a', $currency, $this->fmt($h['shipping'] ?? null)),
+                array_slice($hotspots, 0, 2),
+            )).'.'
+            : '';
         $metrics = $intel['financials'] ?? [];
         $definitions = [
             'review_annual_decline' => [
@@ -2113,15 +2205,20 @@ final class WorkflowPlan
             'review_fulfillment_cost' => [
                 'title' => 'Review shipping and fulfillment profitability', 'category' => 'Fulfillment',
                 'channel' => 'Delivery and fulfillment', 'owner' => 'Operations lead', 'duration' => '30 days',
-                'opportunity' => sprintf('Recorded net revenue is %s %s. Mapped shipping meets the materiality threshold of 5%% of net revenue.', $currency, $this->fmt($metrics['net_revenue'] ?? null)),
-                'steps' => ['Reconcile shipping charges, credits and surcharges to invoices and confirm the actual channel allocation.',
-                    'Rank routes and channels by shipping-adjusted gross profit and select one costly, comparable delivery lane.',
-                    'Pilot a carrier or shipment consolidation change while recording delivery time, claims and return costs.'],
-                'kpi_summary' => 'Shipping per shipment, shipping share of net revenue, gross profit after shipping and on-time delivery',
-                'target' => 'Lower shipping cost per shipment on the pilot route while meeting the owner-approved delivery standard.',
-                'risk' => 'A cheaper shipment can increase delivery delays or damage costs.',
+                'opportunity' => sprintf('Recorded net revenue is %s %s with %s %s in mapped shipping (above the 5%% materiality threshold).%s', $currency, $this->fmt($metrics['net_revenue'] ?? null), $currency, $this->fmt($metrics['shipping'] ?? null), $hotspotSummary),
+                'steps' => ['Reconcile shipping charges, credits and surcharges to carrier invoices and confirm the actual channel and regional allocation.',
+                    'Collect shipment counts and parcel weights for the highest-rate regions or channels so per-shipment baselines can be established alongside shipping share of net revenue.',
+                    'Pilot a carrier, minimum-order, or shipment consolidation change on one comparable lane while recording delivery time, claims and return costs.'],
+                'kpi_summary' => 'Shipping share of net revenue (%), mapped shipping expense ('.$currency.'), and gross profit after shipping (establish per-shipment cost once shipment counts are collected)',
+                'target' => 'Reduce shipping share of net revenue (%) and protect gross profit after shipping on the pilot lane while meeting the owner-approved delivery standard (collect shipment counts first if tracking per-shipment cost).',
+                'risk' => 'A cheaper fulfillment option can increase delivery delays or damage claims.',
                 'decision_rule' => 'Review at day 30. Stop if delivery service worsens or verified gross profit after shipping falls.',
-                'supporting' => ['sales.shipping_rate', 'sales.revenue', 'sales.gross_profit'],
+                'supporting' => array_values(array_filter([
+                    'sales.shipping_rate',
+                    isset($hotspots[0]['dimension']) ? ($hotspots[0]['dimension'] === 'region' ? 'sales.shipping_hotspot_region' : 'sales.shipping_hotspot_channel') : null,
+                    'sales.revenue',
+                    'sales.gross_profit',
+                ])),
                 'force_priority' => 'High',
             ],
             'market_online_catalog' => [
@@ -2185,9 +2282,11 @@ final class WorkflowPlan
     private function investigation(string $id, array $trading, string $currency): array
     {
         $receipts = $trading['receipts'] ?? [];
-        $cost = $trading['material_cost_pressure'] ?? [];
+        $cost = $trading['material_cost_pressure'] ?? ($trading['top_historical_cost_pressure'] ?? []);
+        $isHistoricalCost = ($trading['material_cost_pressure'] ?? null) === null && ($trading['top_historical_cost_pressure'] ?? null) !== null;
         $loss = $trading['loss_making_sales'][0] ?? [];
         $contribution = $trading['contribution_alert'] ?? [];
+        $creditTop = $trading['credit_intelligence']['top_exposure'] ?? [];
         $observed = $contribution['observed'] ?? [];
         [$title, $category, $baseline, $owner, $steps, $metric, $support] = match ($id) {
             'investigate_contribution_loss' => [
@@ -2213,13 +2312,30 @@ final class WorkflowPlan
             ],
             'investigate_unit_cost' => [
                 'Verify the cost and margin change for '.($cost['name'] ?? 'the affected SKU'), 'Gross profitability',
-                sprintf('Observed unit cost moved from %s %s to %s %s. Gross margin moved from %s%% to %s%% across the observed cost regimes.',
-                    $currency, $cost['earliest_unit_cost'] ?? 'unavailable', $currency, $cost['latest_unit_cost'] ?? 'unavailable',
+                sprintf('Observed unit cost moved from %s %s (%s) to %s %s (%s), a %s%% change. Gross margin moved from %s%% to %s%%. Confirm supplier invoices, pack-size definitions, and costing updates before assuming supplier inflation.',
+                    $currency, $cost['earliest_unit_cost'] ?? 'unavailable', $cost['before']['from'] ?? 'earliest',
+                    $currency, $cost['latest_unit_cost'] ?? 'unavailable', $cost['after']['to'] ?? 'latest',
+                    $cost['unit_cost_change_pct'] ?? 'unavailable',
                     $cost['before']['gross_margin_pct'] ?? 'unavailable', $cost['after']['gross_margin_pct'] ?? 'unavailable'),
                 'Purchasing lead',
-                ['Compare dated invoices, pack size and cost entry with the selected SKU.', 'Check current list price, realized price and promotional terms before approving volume offers.', 'Compare verified unit cost and gross profit per unit after any correction.'],
-                'Verified unit cost and gross profit per unit for the affected SKU',
-                ['trading.unit_cost_change', 'data.cost_coverage'],
+                ['Compare dated supplier invoices, pack size, and costing methodology for the selected SKU across the two periods.', 'Check current list price, realized net price, and promotional discounts before approving volume offers or price adjustments.', 'Compare verified unit cost and gross profit per unit after confirming whether cost changes are permanent.'],
+                'Verified unit cost ('.$currency.' / unit) and gross margin % for the affected SKU',
+                [$isHistoricalCost ? 'trading.historical_unit_cost_change' : 'trading.unit_cost_change', 'data.cost_coverage'],
+            ],
+            'investigate_credit_exposure' => [
+                'Review credit-note concentration in '.($creditTop['label'] ?? 'the highest-exposure category'), 'Returns & credit control',
+                sprintf('%s recorded %s credit notes against %s completed purchase documents (%s%% document ratio%s). Credit records do not establish operational root causes; verify quality, delivery, and billing logs.',
+                    $creditTop['label'] ?? 'The affected category',
+                    $creditTop['credit_notes'] ?? 'unavailable',
+                    $creditTop['completed_purchases'] ?? 'unavailable',
+                    $creditTop['credit_doc_ratio_pct'] ?? 'unavailable',
+                    isset($creditTop['peak_year']['year'], $creditTop['peak_year']['credit_doc_ratio_pct'])
+                        ? '; peak '.$creditTop['peak_year']['year'].' at '.$creditTop['peak_year']['credit_doc_ratio_pct'].'%'
+                        : ''),
+                'Operations & quality lead',
+                ['Pull the original credit notes for the category and classify each into billing correction, delivery damage, product quality, or customer cancellation.', 'Verify whether recent periods already reflect an operational fix before launching new process changes.', 'Track credit-note count divided by completed purchase documents monthly alongside reversed net value.'],
+                'Credit-note ratio (credit notes ÷ completed purchase documents, %) for '.($creditTop['label'] ?? 'the affected category'),
+                ['sales.credit_exposure_category', 'sales.credit_notes'],
             ],
             'investigate_loss_sales' => [
                 'Review below-cost sales for '.($loss['name'] ?? 'the affected SKU'), 'Gross profitability',

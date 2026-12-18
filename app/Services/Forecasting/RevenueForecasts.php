@@ -15,11 +15,16 @@ use Carbon\CarbonImmutable;
 
 final class RevenueForecasts
 {
-    private const SPEC = 'weekly-net-revenue-v1';
+    private const SPEC = 'weekly-net-revenue-v2';
 
-    public const RECORDED_SPEC = 'weekly-recorded-sales-v1';
+    public const RECORDED_SPEC = 'weekly-recorded-sales-v2';
 
     public const MONTHLY_SPEC = 'monthly-summary-v2';
+
+    public static function isRecorded(string $spec): bool
+    {
+        return in_array($spec, [self::RECORDED_SPEC, 'weekly-recorded-sales-v1'], true);
+    }
 
     public static function isMonthly(string $spec): bool
     {
@@ -328,6 +333,7 @@ final class RevenueForecasts
             'training_weeks' => $eligibleWeeks - RevenueForecastEngine::HORIZON, 'holdout' => $holdout,
             'models' => $results['models'], 'projection' => $projection, 'range_blocks' => $results['range_blocks'],
             'evaluation' => $results['evaluation'] ?? null,
+            'structural_change' => $results['structural_change'] ?? null,
             'training_window_comparison' => $this->engine->compareTrainingWindows(array_column($extended, 'revenue'), $scale),
         ];
     }

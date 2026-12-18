@@ -109,7 +109,7 @@ class ForecastController extends Controller
 
         $monthlyConfirmed = RevenueForecasts::isMonthly($forecast->forecast_spec_key)
             && (bool) ($forecast->forecast_and_evaluation['confirmed_complete'] ?? false);
-        $recorded = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+        $recorded = RevenueForecasts::isRecorded($forecast->forecast_spec_key)
             || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! $monthlyConfirmed);
         $filters = ['source' => $snapshot->source_system, 'basis' => 'recorded'];
         $recordedUrl = $snapshot->source_system !== null || count($sources) === 1

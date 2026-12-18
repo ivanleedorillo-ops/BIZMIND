@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ReportScenarioPlanner } from '@/components/reports/report-scenarios';
 import {
+    Section05FinancialAnalysis,
     Section06SalesIntelligence,
     Section20Appendices,
 } from '@/components/reports/report-sections';
@@ -199,6 +200,213 @@ describe('saved report diagnostics', () => {
         expect(screen.getByText('Unavailable')).toBeInTheDocument();
         expect(screen.getByText('Withheld')).toBeInTheDocument();
         expect(screen.getByText('Prior: n/a')).toBeInTheDocument();
+    });
+
+    it('renders V1.6.2 multi-year unit costs, trajectories, shipping hotspots, credit exposure, and structural-change notice', () => {
+        const consultancy = {
+            financial_analysis: {
+                metrics: {
+                    net_revenue: '347356.70',
+                    gross_sales: '380000.00',
+                    discounts: '32643.30',
+                    discount_rate_pct: '8.59',
+                    cogs: '200000.00',
+                    gross_profit: '147356.70',
+                    gross_margin_pct: '42.42',
+                    transactions: 850,
+                    synthetic_transactions: false,
+                    line_count: 850,
+                    costed_lines: 850,
+                    cost_coverage_pct: 100,
+                    average_transaction_value: '408.65',
+                    average_line_value: '408.65',
+                    weekly_avg_revenue: '6679.94',
+                    monthly_avg_revenue: '28946.39',
+                    peak_period: null,
+                    lowest_period: null,
+                    volatility_cv_pct: '25.00',
+                    volatility_label: 'Moderate',
+                    monthly_series: [],
+                    weekly_series: [],
+                    unavailable_fields: [],
+                },
+                interpretations: [],
+                terminology_safeguards: [],
+                trading: {
+                    supported: true,
+                    note: 'Observed trading records.',
+                    historical_cost_scope: {
+                        from: '2021-01-01',
+                        to: '2025-12-31',
+                    },
+                    historical_cost_changes: [
+                        {
+                            sku: 'DEC-1KG',
+                            name: 'Decaf House 1kg',
+                            product_revenue: '12000.00',
+                            earliest_unit_cost: '8.26',
+                            latest_unit_cost: '11.04',
+                            unit_cost_change_pct: '33.66',
+                            weighted_unit_cost: '9.50',
+                            higher_cost_at_observed_units: '528.20',
+                            before: {
+                                from: '2021-01-07',
+                                to: '2021-09-20',
+                                lines: 10,
+                                units: '100',
+                                net_revenue: '1700',
+                                product_cost: '826',
+                                discounts: '0',
+                                gross_profit: '874',
+                                gross_margin_pct: '52.38',
+                                gross_profit_per_unit: '8.74',
+                                list_price_weighted: '17.00',
+                                realized_price_weighted: '17.00',
+                            },
+                            after: {
+                                from: '2025-01-26',
+                                to: '2025-12-25',
+                                lines: 12,
+                                units: '190',
+                                net_revenue: '3350',
+                                product_cost: '2097.60',
+                                discounts: '0',
+                                gross_profit: '1252.40',
+                                gross_margin_pct: '37.36',
+                                gross_profit_per_unit: '6.59',
+                                list_price_weighted: '17.63',
+                                realized_price_weighted: '17.63',
+                            },
+                        },
+                    ],
+                },
+            },
+            channel_category_trajectories: {
+                from_year: 2024,
+                to_year: 2025,
+                channel: [
+                    {
+                        label: 'Hospitality & Hotels',
+                        prior_revenue: '52800.00',
+                        current_revenue: '71220.70',
+                        change: '18420.70',
+                        growth_pct: '34.89',
+                        growth_status: 'comparable',
+                        prior_share_pct: '11.44',
+                        current_share_pct: '20.50',
+                        share_shift_pp: '9.06',
+                        prior_gross_margin: '42.00',
+                        current_gross_margin: '43.10',
+                        margin_change_pp: '1.10',
+                        current_shipping: '3100.00',
+                        current_after_shipping_margin: '38.75',
+                    },
+                ],
+                category: [
+                    {
+                        label: 'New Line',
+                        prior_revenue: '0.00',
+                        current_revenue: '4500.00',
+                        change: '4500.00',
+                        growth_pct: null,
+                        growth_status: 'newly_observed',
+                        prior_share_pct: '0.00',
+                        current_share_pct: '1.30',
+                        share_shift_pp: '1.30',
+                        prior_gross_margin: null,
+                        current_gross_margin: '55.00',
+                        margin_change_pp: null,
+                        current_shipping: '200.00',
+                        current_after_shipping_margin: '50.56',
+                    },
+                ],
+            },
+            shipping_risks: {
+                supported: true,
+                scope: { from: '2025-01-01', to: '2025-12-31' },
+                by_region: [
+                    {
+                        label: 'London & South East',
+                        dimension: 'region',
+                        net_revenue: '118453.59',
+                        revenue_share_pct: '34.10',
+                        shipping: '11988.83',
+                        shipping_rate_pct: '10.12',
+                        after_shipping: '33540.00',
+                        after_shipping_margin_pct: '28.32',
+                        high_cost_flag: true,
+                    },
+                ],
+                by_channel: [],
+                hotspots: [],
+                note: 'Carrier contracts are not included in sales exports.',
+            },
+            credit_intelligence: {
+                supported: true,
+                scope: { from: '2021-01-01', to: '2025-12-31' },
+                totals: {
+                    credit_notes: 46,
+                    completed_purchases: 4478,
+                    credit_doc_ratio_pct: '1.03',
+                    signed_credit_net: '-25812.51',
+                    abs_credit_net: '25812.51',
+                    completed_sales_net: '1980587.28',
+                    credit_value_ratio_pct: '1.30',
+                    returned_units: '1200.000',
+                    sold_units: '108818.000',
+                    credit_unit_ratio_pct: '1.10',
+                },
+                denominators: {},
+                by_category: [
+                    {
+                        label: 'Cold Brew & RTD',
+                        credit_notes: 16,
+                        completed_purchases: 339,
+                        credit_doc_ratio_pct: '4.72',
+                        abs_credit_net: '7500.00',
+                        completed_sales_net: '100400.00',
+                        credit_value_ratio_pct: '7.47',
+                        peak_year: {
+                            year: '2023',
+                            credit_notes: 8,
+                            completed_purchases: 85,
+                            credit_doc_ratio_pct: '9.41',
+                        },
+                    },
+                ],
+                by_product: [],
+                by_channel: [],
+                by_region: [],
+                by_year: [],
+                top_exposure: null,
+                note: 'Source records do not establish spoilage or damage without operational review.',
+            },
+        } as unknown as ConsultancyReport;
+
+        render(
+            <Section05FinancialAnalysis
+                consultancy={consultancy}
+                currency="GBP"
+            />,
+        );
+
+        expect(
+            screen.getByText('Multi-Year Observed Unit-Cost Changes'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Decaf House 1kg')).toBeInTheDocument();
+        expect(
+            screen.getByText('Channel & Category Annual Trajectories'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Newly observed')).toBeInTheDocument();
+        expect(
+            screen.getByText('Regional & Channel Fulfillment Risk Hotspots'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('London & South East')).toBeInTheDocument();
+        expect(
+            screen.getByText('Credit-Note & Returns Exposure'),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Cold Brew & RTD')).toBeInTheDocument();
+        expect(screen.getByText('2023 (9.41%)')).toBeInTheDocument();
     });
 });
 

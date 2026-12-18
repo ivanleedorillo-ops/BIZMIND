@@ -935,39 +935,59 @@ export function Section05FinancialAnalysis({
                     </p>
                     {momentum?.supported &&
                         (gainers.length > 0 || decliners.length > 0) && (
-                            <div className="grid gap-3 pt-1 sm:grid-cols-2">
-                                {(
-                                    [
-                                        ['Second-half gainers', gainers],
-                                        ['Second-half decliners', decliners],
-                                    ] as const
-                                ).map(([label, items]) =>
-                                    items.length > 0 ? (
-                                        <div key={label}>
-                                            <p className="mb-1 font-semibold text-foreground">
-                                                {label}
-                                            </p>
-                                            <ul className="space-y-0.5 text-muted-foreground">
-                                                {items.map((item) => (
-                                                    <li
-                                                        key={item.name}
-                                                        className="flex justify-between gap-2"
-                                                    >
-                                                        <span className="truncate">
-                                                            {item.name}
-                                                        </span>
-                                                        <span className="font-mono whitespace-nowrap">
-                                                            {money(
-                                                                item.change,
-                                                                currency,
-                                                            )}
-                                                        </span>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        </div>
-                                    ) : null,
-                                )}
+                            <div className="space-y-2 border-t pt-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="font-semibold text-foreground">
+                                        {momentum.comparison_label ??
+                                            'Within-window half-split momentum (not YoY)'}
+                                    </p>
+                                    {momentum.first_half_from &&
+                                        momentum.second_half_to && (
+                                            <span className="font-mono text-[11px] text-muted-foreground">
+                                                {momentum.first_half_from}–
+                                                {momentum.first_half_to} vs{' '}
+                                                {momentum.second_half_from}–
+                                                {momentum.second_half_to}
+                                            </span>
+                                        )}
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    {(
+                                        [
+                                            ['Second-half gainers', gainers],
+                                            [
+                                                'Second-half decliners',
+                                                decliners,
+                                            ],
+                                        ] as const
+                                    ).map(([label, items]) =>
+                                        items.length > 0 ? (
+                                            <div key={label}>
+                                                <p className="mb-1 font-semibold text-foreground">
+                                                    {label}
+                                                </p>
+                                                <ul className="space-y-0.5 text-muted-foreground">
+                                                    {items.map((item) => (
+                                                        <li
+                                                            key={item.name}
+                                                            className="flex justify-between gap-2"
+                                                        >
+                                                            <span className="truncate">
+                                                                {item.name}
+                                                            </span>
+                                                            <span className="font-mono whitespace-nowrap">
+                                                                {money(
+                                                                    item.change,
+                                                                    currency,
+                                                                )}
+                                                            </span>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        ) : null,
+                                    )}
+                                </div>
                             </div>
                         )}
                     <p className="text-[11px] text-muted-foreground">
@@ -1146,6 +1166,444 @@ export function Section05FinancialAnalysis({
                 </div>
             )}
 
+            {consultancy.channel_category_trajectories &&
+                ((consultancy.channel_category_trajectories.channel?.length ??
+                    0) > 0 ||
+                    (consultancy.channel_category_trajectories.category
+                        ?.length ?? 0) > 0) && (
+                    <div
+                        data-print-avoid
+                        className="space-y-3 rounded-md border bg-background p-3.5 text-xs"
+                    >
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
+                            <h3 className="text-sm font-semibold">
+                                Channel &amp; Category Annual Trajectories
+                            </h3>
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                                {
+                                    consultancy.channel_category_trajectories
+                                        .from_year
+                                }{' '}
+                                →{' '}
+                                {
+                                    consultancy.channel_category_trajectories
+                                        .to_year
+                                }
+                            </span>
+                        </div>
+                        {(
+                            [
+                                [
+                                    'Sales channels',
+                                    consultancy.channel_category_trajectories
+                                        .channel ?? [],
+                                ],
+                                [
+                                    'Product categories',
+                                    consultancy.channel_category_trajectories
+                                        .category ?? [],
+                                ],
+                            ] as const
+                        ).map(([heading, rows]) =>
+                            rows.length > 0 ? (
+                                <div key={heading} className="space-y-1.5">
+                                    <p className="font-semibold text-foreground">
+                                        {heading}
+                                    </p>
+                                    <div
+                                        data-print-scroll
+                                        className="overflow-x-auto rounded-md border"
+                                    >
+                                        <table
+                                            data-print-financial
+                                            className="w-full text-left [&_td]:p-2 [&_th]:p-2"
+                                        >
+                                            <thead className="bg-muted/60 text-[11px]">
+                                                <tr>
+                                                    <th scope="col">Segment</th>
+                                                    <th
+                                                        scope="col"
+                                                        className="text-right"
+                                                    >
+                                                        {
+                                                            consultancy
+                                                                .channel_category_trajectories
+                                                                ?.from_year
+                                                        }
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="text-right"
+                                                    >
+                                                        {
+                                                            consultancy
+                                                                .channel_category_trajectories
+                                                                ?.to_year
+                                                        }
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="text-right"
+                                                    >
+                                                        Change
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="text-right"
+                                                    >
+                                                        Growth
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="text-right"
+                                                    >
+                                                        GM %
+                                                    </th>
+                                                    <th
+                                                        scope="col"
+                                                        className="text-right"
+                                                    >
+                                                        After-ship %
+                                                    </th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {rows.map((row) => (
+                                                    <tr
+                                                        key={row.label}
+                                                        className="border-t"
+                                                    >
+                                                        <th
+                                                            scope="row"
+                                                            className="font-medium"
+                                                        >
+                                                            {row.label}
+                                                        </th>
+                                                        <td
+                                                            data-print-number
+                                                            className="text-right font-mono whitespace-nowrap"
+                                                        >
+                                                            {money(
+                                                                row.prior_revenue,
+                                                                currency,
+                                                            )}
+                                                        </td>
+                                                        <td
+                                                            data-print-number
+                                                            className="text-right font-mono whitespace-nowrap"
+                                                        >
+                                                            {money(
+                                                                row.current_revenue,
+                                                                currency,
+                                                            )}
+                                                        </td>
+                                                        <td
+                                                            data-print-number
+                                                            className="text-right font-mono whitespace-nowrap"
+                                                        >
+                                                            {money(
+                                                                row.change,
+                                                                currency,
+                                                            )}
+                                                        </td>
+                                                        <td
+                                                            data-print-number
+                                                            className="text-right font-mono whitespace-nowrap"
+                                                        >
+                                                            {row.growth_status ===
+                                                            'newly_observed'
+                                                                ? 'Newly observed'
+                                                                : percentage(
+                                                                      row.growth_pct,
+                                                                      '—',
+                                                                  )}
+                                                        </td>
+                                                        <td
+                                                            data-print-number
+                                                            className="text-right font-mono whitespace-nowrap"
+                                                        >
+                                                            {percentage(
+                                                                row.current_gross_margin,
+                                                                '—',
+                                                            )}
+                                                        </td>
+                                                        <td
+                                                            data-print-number
+                                                            className="text-right font-mono whitespace-nowrap"
+                                                        >
+                                                            {percentage(
+                                                                row.current_after_shipping_margin,
+                                                                '—',
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            ) : null,
+                        )}
+                    </div>
+                )}
+
+            {consultancy.shipping_risks?.supported && (
+                <div
+                    data-print-avoid
+                    className="space-y-2.5 rounded-md border bg-background p-3.5 text-xs"
+                >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
+                        <h3 className="text-sm font-semibold">
+                            Regional &amp; Channel Fulfillment Risk Hotspots
+                        </h3>
+                        {consultancy.shipping_risks.scope && (
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                                {consultancy.shipping_risks.scope.from} to{' '}
+                                {consultancy.shipping_risks.scope.to}
+                            </span>
+                        )}
+                    </div>
+                    {(
+                        [
+                            ['By region', consultancy.shipping_risks.by_region],
+                            [
+                                'By channel',
+                                consultancy.shipping_risks.by_channel,
+                            ],
+                        ] as const
+                    ).map(([label, rows]) =>
+                        rows.length > 0 ? (
+                            <div key={label} className="space-y-1.5">
+                                <p className="font-semibold text-foreground">
+                                    {label}
+                                </p>
+                                <div
+                                    data-print-scroll
+                                    className="overflow-x-auto rounded-md border"
+                                >
+                                    <table
+                                        data-print-financial
+                                        className="w-full text-left [&_td]:p-2 [&_th]:p-2"
+                                    >
+                                        <thead className="bg-muted/60 text-[11px]">
+                                            <tr>
+                                                <th scope="col">{label}</th>
+                                                <th
+                                                    scope="col"
+                                                    className="text-right"
+                                                >
+                                                    Net revenue
+                                                </th>
+                                                <th
+                                                    scope="col"
+                                                    className="text-right"
+                                                >
+                                                    Mapped shipping
+                                                </th>
+                                                <th
+                                                    scope="col"
+                                                    className="text-right"
+                                                >
+                                                    Shipping %
+                                                </th>
+                                                <th
+                                                    scope="col"
+                                                    className="text-right"
+                                                >
+                                                    After-ship margin
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {rows.map((row) => (
+                                                <tr
+                                                    key={row.label}
+                                                    className="border-t"
+                                                >
+                                                    <th
+                                                        scope="row"
+                                                        className="font-medium"
+                                                    >
+                                                        {row.label}
+                                                        {row.high_cost_flag && (
+                                                            <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                                                                Hotspot
+                                                            </span>
+                                                        )}
+                                                    </th>
+                                                    <td
+                                                        data-print-number
+                                                        className="text-right font-mono whitespace-nowrap"
+                                                    >
+                                                        {money(
+                                                            row.net_revenue,
+                                                            currency,
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        data-print-number
+                                                        className="text-right font-mono whitespace-nowrap"
+                                                    >
+                                                        {money(
+                                                            row.shipping,
+                                                            currency,
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        data-print-number
+                                                        className="text-right font-mono whitespace-nowrap"
+                                                    >
+                                                        {percentage(
+                                                            row.shipping_rate_pct,
+                                                            '—',
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        data-print-number
+                                                        className="text-right font-mono whitespace-nowrap"
+                                                    >
+                                                        {percentage(
+                                                            row.after_shipping_margin_pct,
+                                                            '—',
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        ) : null,
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                        {consultancy.shipping_risks.note}
+                    </p>
+                </div>
+            )}
+
+            {consultancy.credit_intelligence?.supported && (
+                <div
+                    data-print-avoid
+                    className="space-y-2.5 rounded-md border bg-background p-3.5 text-xs"
+                >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1.5">
+                        <h3 className="text-sm font-semibold">
+                            Credit-Note &amp; Returns Exposure
+                        </h3>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                            {
+                                consultancy.credit_intelligence.totals
+                                    .credit_notes
+                            }{' '}
+                            credit notes /{' '}
+                            {
+                                consultancy.credit_intelligence.totals
+                                    .completed_purchases
+                            }{' '}
+                            purchases (
+                            {percentage(
+                                consultancy.credit_intelligence.totals
+                                    .credit_doc_ratio_pct,
+                                '—',
+                            )}
+                            ) · {consultancy.credit_intelligence.scope.from} to{' '}
+                            {consultancy.credit_intelligence.scope.to}
+                        </span>
+                    </div>
+                    {consultancy.credit_intelligence.by_category.length > 0 && (
+                        <div
+                            data-print-scroll
+                            className="overflow-x-auto rounded-md border"
+                        >
+                            <table
+                                data-print-financial
+                                className="w-full text-left [&_td]:p-2 [&_th]:p-2"
+                            >
+                                <thead className="bg-muted/60 text-[11px]">
+                                    <tr>
+                                        <th scope="col">Category</th>
+                                        <th scope="col" className="text-right">
+                                            Credits / Purchases
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Doc ratio
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Reversed net
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Value ratio
+                                        </th>
+                                        <th scope="col" className="text-right">
+                                            Peak year
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {consultancy.credit_intelligence.by_category.map(
+                                        (row) => (
+                                            <tr
+                                                key={row.label}
+                                                className="border-t"
+                                            >
+                                                <th
+                                                    scope="row"
+                                                    className="font-medium"
+                                                >
+                                                    {row.label}
+                                                </th>
+                                                <td
+                                                    data-print-number
+                                                    className="text-right font-mono whitespace-nowrap"
+                                                >
+                                                    {row.credit_notes} /{' '}
+                                                    {row.completed_purchases}
+                                                </td>
+                                                <td
+                                                    data-print-number
+                                                    className="text-right font-mono whitespace-nowrap"
+                                                >
+                                                    {percentage(
+                                                        row.credit_doc_ratio_pct,
+                                                        '—',
+                                                    )}
+                                                </td>
+                                                <td
+                                                    data-print-number
+                                                    className="text-right font-mono whitespace-nowrap"
+                                                >
+                                                    {money(
+                                                        row.abs_credit_net,
+                                                        currency,
+                                                    )}
+                                                </td>
+                                                <td
+                                                    data-print-number
+                                                    className="text-right font-mono whitespace-nowrap"
+                                                >
+                                                    {percentage(
+                                                        row.credit_value_ratio_pct,
+                                                        '—',
+                                                    )}
+                                                </td>
+                                                <td className="text-right font-mono whitespace-nowrap">
+                                                    {row.peak_year
+                                                        ? `${row.peak_year.year} (${row.peak_year.credit_doc_ratio_pct}%)`
+                                                        : '—'}
+                                                </td>
+                                            </tr>
+                                        ),
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                        {consultancy.credit_intelligence.note}
+                    </p>
+                </div>
+            )}
+
             <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-1.5 rounded-md border bg-muted/25 p-3.5 text-xs">
                     <h3 className="font-semibold text-foreground">
@@ -1182,6 +1640,9 @@ function TradingFindings({
     const receipts = trading.receipts;
     const costs = Array.isArray(trading.cost_changes)
         ? trading.cost_changes
+        : [];
+    const historicalCosts = Array.isArray(trading.historical_cost_changes)
+        ? trading.historical_cost_changes
         : [];
     const losses = Array.isArray(trading.loss_making_sales)
         ? trading.loss_making_sales
@@ -1309,6 +1770,114 @@ function TradingFindings({
                     </p>
                 </div>
             ))}
+            {historicalCosts.length > 0 && (
+                <div className="space-y-2 border-t pt-2.5 text-xs">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4 className="text-sm font-semibold">
+                            Multi-Year Observed Unit-Cost Changes
+                        </h4>
+                        {trading.historical_cost_scope && (
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                                {trading.historical_cost_scope.from} to{' '}
+                                {trading.historical_cost_scope.to}
+                            </span>
+                        )}
+                    </div>
+                    <div
+                        data-print-scroll
+                        className="overflow-x-auto rounded-md border"
+                    >
+                        <table
+                            data-print-financial
+                            className="w-full text-left [&_td]:p-2 [&_th]:p-2"
+                        >
+                            <thead className="bg-muted/60 text-[11px]">
+                                <tr>
+                                    <th scope="col">Product</th>
+                                    <th scope="col" className="text-right">
+                                        Earliest cost
+                                    </th>
+                                    <th scope="col" className="text-right">
+                                        Latest cost
+                                    </th>
+                                    <th scope="col" className="text-right">
+                                        Cost change
+                                    </th>
+                                    <th scope="col" className="text-right">
+                                        Gross margin
+                                    </th>
+                                    <th scope="col" className="text-right">
+                                        Observed span
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {historicalCosts.slice(0, 8).map((item) => (
+                                    <tr key={item.sku} className="border-t">
+                                        <th scope="row" className="font-medium">
+                                            {item.name}
+                                            <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+                                                ({item.sku})
+                                            </span>
+                                        </th>
+                                        <td
+                                            data-print-number
+                                            className="text-right font-mono whitespace-nowrap"
+                                        >
+                                            {money(
+                                                item.earliest_unit_cost,
+                                                currency,
+                                            )}
+                                        </td>
+                                        <td
+                                            data-print-number
+                                            className="text-right font-mono whitespace-nowrap"
+                                        >
+                                            {money(
+                                                item.latest_unit_cost,
+                                                currency,
+                                            )}
+                                        </td>
+                                        <td
+                                            data-print-number
+                                            className="text-right font-mono whitespace-nowrap"
+                                        >
+                                            {percentage(
+                                                item.unit_cost_change_pct,
+                                                '—',
+                                            )}
+                                        </td>
+                                        <td
+                                            data-print-number
+                                            className="text-right font-mono whitespace-nowrap"
+                                        >
+                                            {percentage(
+                                                item.before.gross_margin_pct,
+                                                '—',
+                                            )}{' '}
+                                            →{' '}
+                                            {percentage(
+                                                item.after.gross_margin_pct,
+                                                '—',
+                                            )}
+                                        </td>
+                                        <td className="text-right font-mono text-[11px] whitespace-nowrap">
+                                            {item.before.from?.slice(0, 4)} →{' '}
+                                            {item.after.to?.slice(0, 4)}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                        Observed unit-cost changes reflect recorded COGS divided
+                        by sold units across non-overlapping periods. Confirm
+                        supplier invoices, pack sizes, and costing changes
+                        before assuming supplier inflation.
+                    </p>
+                </div>
+            )}
             <p className="text-xs text-muted-foreground">{trading.note}</p>
         </div>
     );
@@ -2121,6 +2690,18 @@ export function Section10ForecastOutlook({
                 <p className="text-sm leading-relaxed text-foreground">
                     {fc.plain_english}
                 </p>
+            )}
+            {fc.structural_change?.detected && (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground">
+                    <p className="font-semibold">
+                        Causal Structural-Change Notice (
+                        {fc.structural_change.direction} shift:{' '}
+                        {fc.structural_change.shift_pct}%)
+                    </p>
+                    <p className="mt-0.5 text-muted-foreground">
+                        {fc.structural_change.note}
+                    </p>
+                </div>
             )}
             {fc.baseline_mae != null && (
                 <p className="text-sm">

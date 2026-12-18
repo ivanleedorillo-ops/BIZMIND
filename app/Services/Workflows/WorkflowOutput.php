@@ -31,6 +31,11 @@ final class WorkflowOutput
         }
         if (($items['trading.unit_cost_change']['value'] ?? null) !== null) {
             $options['investigate_unit_cost'] = 'trading.unit_cost_change';
+        } elseif (($items['trading.historical_unit_cost_change']['value'] ?? null) !== null) {
+            $options['investigate_unit_cost'] = 'trading.historical_unit_cost_change';
+        }
+        if (($items['sales.credit_exposure_category']['value'] ?? null) !== null && (float) $items['sales.credit_exposure_category']['value'] >= 2.0) {
+            $options['investigate_credit_exposure'] = 'sales.credit_exposure_category';
         }
         if ((float) ($items['trading.loss_making_sales']['value'] ?? 0) < 0) {
             $options['investigate_loss_sales'] = 'trading.loss_making_sales';
@@ -112,7 +117,9 @@ final class WorkflowOutput
         $relevantIds = array_values(array_intersect_key($claims, $options));
         $visibleEvidence = array_intersect_key($items, array_flip($relevantIds));
         if ($task->role_code !== WorkflowRole::Data) {
-            $supplementalIds = ['sales.annual_change', 'sales.annual_growth_rate', 'sales.channel_annual_gain', 'sales.shipping_rate',
+            $supplementalIds = ['sales.annual_change', 'sales.annual_growth_rate', 'sales.channel_annual_gain', 'sales.category_annual_gain',
+                'sales.shipping_rate', 'sales.shipping_hotspot_region', 'sales.shipping_hotspot_channel', 'sales.credit_exposure_category',
+                'trading.historical_unit_cost_change',
                 'customer.observed_count', 'customer.account_decline', 'customer.prior_share', 'customer.other_change',
                 'customer.current_discount_rate', 'customer.current_after_shipping', 'customer.current_after_shipping_margin'];
             $visibleEvidence += array_filter(array_intersect_key($items, array_flip($supplementalIds)), static fn (array $item) => $item['value'] !== null);

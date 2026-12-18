@@ -72,6 +72,36 @@ class SalesAnalyticsController extends Controller
             'source' => $snapshot->source_system, 'revision' => $snapshot->data_revision,
         ];
 
+        $availableRange = $this->analytics->availableDateRange($business, $snapshot->source_system);
+        $historicalCustomerContext = null;
+        $metrics = $snapshot->metrics_and_provenance;
+        $primaryCustomers = $metrics['customer_intelligence'] ?? [];
+        if (
+            $snapshot->date_from !== null
+            && $snapshot->date_to !== null
+            && empty($metrics['undated_summary'])
+            && empty($metrics['aggregate_periods_present'])
+            && empty($primaryCustomers['comparison'])
+            && ($availableRange['min'] ?? null) !== null
+            && $availableRange['min'] < $snapshot->date_from
+        ) {
+            $histFrom = max(
+                $availableRange['min'],
+                SalesWindow::date(SalesWindow::dayNumber($snapshot->date_to) - 3659)->toDateString(),
+            );
+            if ($histFrom < $snapshot->date_from) {
+                $histSnapshot = $this->snapshots->load(
+                    $business,
+                    new SalesWindow($histFrom, $snapshot->date_to, 'month', $snapshot->source_system),
+                    $sources,
+                );
+                $histCustomers = $histSnapshot->metrics_and_provenance['customer_intelligence'] ?? null;
+                if (is_array($histCustomers) && ! ($histCustomers['scope']['detailed_only'] ?? true) && ! empty($histCustomers['years'])) {
+                    $historicalCustomerContext = $histCustomers;
+                }
+            }
+        }
+
         return [
             'embedded' => $office,
             'business' => ['name' => $business->name, 'url' => route('businesses.show', $business)],
@@ -83,7 +113,8 @@ class SalesAnalyticsController extends Controller
                 'calculation_version' => $snapshot->calculation_version,
                 'data' => $snapshot->metrics_and_provenance,
             ],
-            'availableRange' => $this->analytics->availableDateRange($business, $snapshot->source_system),
+            'historicalCustomerContext' => $historicalCustomerContext,
+            'availableRange' => $availableRange,
             'minimumGroup' => $this->analytics->minimumSummaryGroup($business, $snapshot->source_system),
             'canConfirmCoverage' => Gate::allows('update', $business),
             'latestCalculation' => SalesAnalytics::VERSION,

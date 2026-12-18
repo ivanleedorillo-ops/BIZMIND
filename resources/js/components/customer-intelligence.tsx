@@ -18,7 +18,15 @@ type Metrics = {
     purchases: number;
 };
 
-type Period = Metrics & { period: string; complete_span?: boolean };
+type Period = Metrics & {
+    period: string;
+    complete_span?: boolean;
+    actual_start?: string | null;
+    actual_end?: string | null;
+    aggregation_level?: string;
+    period_completeness?: string;
+    coverage_status?: string;
+};
 type AnnualRevenue = { period: string; net_revenue: string | null } & Partial<
     Omit<Metrics, 'net_revenue'>
 >;
@@ -372,6 +380,11 @@ export function CustomerIntelligence({
                                         [
                                             [
                                                 'Period',
+                                                'Actual start',
+                                                'Actual end',
+                                                'Aggregation level',
+                                                'Period completeness',
+                                                'Coverage status',
                                                 'Currency',
                                                 ...periodColumns.map(
                                                     ([, label]) => label,
@@ -379,6 +392,19 @@ export function CustomerIntelligence({
                                             ],
                                             ...periodRows.map((row) => [
                                                 row.period,
+                                                row.actual_start ?? '',
+                                                row.actual_end ?? '',
+                                                row.aggregation_level ??
+                                                    (grain === 'years'
+                                                        ? 'year'
+                                                        : grain === 'quarters'
+                                                          ? 'quarter'
+                                                          : 'month'),
+                                                row.period_completeness ??
+                                                    (row.complete_span === false
+                                                        ? 'partial'
+                                                        : 'full'),
+                                                row.coverage_status ?? '',
                                                 currency,
                                                 ...periodColumns.map(
                                                     ([key]) => row[key],
@@ -422,8 +448,15 @@ export function CustomerIntelligence({
                                             className="p-2 text-left"
                                         >
                                             {row.period}
-                                            {row.complete_span === false &&
-                                                ' · partial span'}
+                                            {row.complete_span === false && (
+                                                <span className="ml-1 font-normal text-muted-foreground">
+                                                    · partial span
+                                                    {row.actual_start &&
+                                                    row.actual_end
+                                                        ? ` (${row.actual_start} to ${row.actual_end})`
+                                                        : ''}
+                                                </span>
+                                            )}
                                         </th>
                                         {periodColumns.map(([key]) => (
                                             <td

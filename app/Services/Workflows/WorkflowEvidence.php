@@ -131,7 +131,7 @@ final class WorkflowEvidence
         ];
         $forecastData = $forecast->forecast_and_evaluation;
         $isMonthlyForecast = ($forecastData['granularity'] ?? 'week') === 'month';
-        $forecastBasis = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+        $forecastBasis = RevenueForecasts::isRecorded($forecast->forecast_spec_key)
             || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! ($forecastData['confirmed_complete'] ?? false))
             ? 'recorded'
             : 'confirmed';
@@ -179,8 +179,16 @@ final class WorkflowEvidence
         $contributionAlert = $dossier['contribution_alert'] ?? null;
         $receipt = $trading['receipts'] ?? null;
         $costPressure = $trading['material_cost_pressure'] ?? null;
+        $histCostPressure = $trading['top_historical_cost_pressure'] ?? null;
         $loss = $trading['loss_making_sales'][0] ?? null;
         $firstPair = $receipt['recent']['observed_pairs'][0] ?? null;
+        $shippingHotspots = $dossier['shipping_risks']['hotspots'] ?? [];
+        $regionHotspot = collect($shippingHotspots)->firstWhere('dimension', 'region');
+        $channelHotspot = collect($shippingHotspots)->firstWhere('dimension', 'channel');
+        $creditTop = $dossier['credit_intelligence']['top_exposure'] ?? null;
+        $creditScope = $dossier['credit_intelligence']['scope'] ?? null;
+        $creditPeriod = isset($creditScope['from'], $creditScope['to']) ? $creditScope['from'].' to '.$creditScope['to'] : $period;
+        $categoryAnnualGain = $annual['drivers']['category']['gains'][0] ?? null;
 
         // Note: Only value, unit, and period are sent to external AI providers — never raw product/file names.
         $items = [
@@ -188,6 +196,7 @@ final class WorkflowEvidence
             'trading.receipt_count_effect' => ['label' => 'Revenue change attributable to receipt count', 'value' => $receipt['receipt_count_effect'] ?? null, 'unit' => $business->currency_code, 'period' => $receipt['current_period'] ?? null],
             'trading.gross_profit_change' => ['label' => 'Comparable 90-day gross profit change', 'value' => $receipt['gross_profit_change_pct'] ?? null, 'unit' => '%', 'period' => $receipt['current_period'] ?? null],
             'trading.unit_cost_change' => ['label' => 'Observed unit cost increase for '.($costPressure['name'] ?? 'the highest-revenue affected product'), 'value' => $costPressure['unit_cost_change_pct'] ?? null, 'unit' => '%', 'period' => $costPressure === null ? null : $costPressure['after']['from'].' to '.$costPressure['after']['to']],
+            'trading.historical_unit_cost_change' => ['label' => 'Multi-year observed unit cost increase for '.($histCostPressure['name'] ?? 'the most affected product'), 'value' => $histCostPressure['unit_cost_change_pct'] ?? null, 'unit' => '%', 'period' => $histCostPressure === null ? null : $histCostPressure['before']['from'].' to '.$histCostPressure['after']['to']],
             'trading.loss_making_sales' => ['label' => 'Gross profit on loss-making lines for '.($loss['name'] ?? 'the most affected product'), 'value' => $loss['loss']['gross_profit'] ?? null, 'unit' => $business->currency_code, 'period' => $loss === null ? null : $trading['recent_from'].' to '.$trading['recent_to']],
             'trading.observed_pair' => ['label' => 'Receipts containing the most frequently observed pair', 'value' => $firstPair['receipts'] ?? null, 'unit' => 'receipts', 'period' => $receipt['current_period'] ?? null],
             'sales.revenue' => ['label' => 'Recorded net revenue', 'value' => $summary['revenue'], 'unit' => $business->currency_code, 'period' => $period],
@@ -200,9 +209,13 @@ final class WorkflowEvidence
             'sales.completed_sales_net' => ['label' => 'Net revenue on completed sales before credit notes', 'value' => $fin['completed_sales_net'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.shipping' => ['label' => 'Reported shipping and fulfillment expense', 'value' => $fin['shipping'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.shipping_rate' => ['label' => 'Reported shipping expense share of net sales', 'value' => $shippingRate, 'unit' => '%', 'period' => $period],
+            'sales.shipping_hotspot_region' => ['label' => 'Highest regional shipping share of net sales'.($regionHotspot !== null ? ' ('.$regionHotspot['label'].')' : ''), 'value' => $regionHotspot['shipping_rate_pct'] ?? null, 'unit' => '%', 'period' => $period],
+            'sales.shipping_hotspot_channel' => ['label' => 'Highest channel shipping share of net sales'.($channelHotspot !== null ? ' ('.$channelHotspot['label'].')' : ''), 'value' => $channelHotspot['shipping_rate_pct'] ?? null, 'unit' => '%', 'period' => $period],
+            'sales.credit_exposure_category' => ['label' => 'Highest category credit-note ratio vs completed purchase documents'.($creditTop !== null ? ' ('.$creditTop['label'].')' : ''), 'value' => $creditTop['credit_doc_ratio_pct'] ?? null, 'unit' => '%', 'period' => $creditTop === null ? null : $creditPeriod],
             'sales.annual_change' => ['label' => 'Latest comparable annual net revenue change', 'value' => $annual['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
             'sales.annual_growth_rate' => ['label' => 'Latest comparable annual net revenue change rate', 'value' => $annual['change_pct'] ?? null, 'unit' => '%', 'period' => $annualPeriod],
             'sales.channel_annual_gain' => ['label' => 'Largest recorded annual channel revenue gain', 'value' => $annual['drivers']['channel']['gains'][0]['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
+            'sales.category_annual_gain' => ['label' => 'Largest recorded annual category revenue gain', 'value' => $categoryAnnualGain['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
             'customer.observed_count' => ['label' => 'Observed source-scoped customer count', 'value' => $customers['observed_customers'] ?? null, 'unit' => 'customers', 'period' => $period],
             'customer.account_decline' => ['label' => 'Largest observed account revenue decline', 'value' => $account['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
             'customer.prior_share' => ['label' => 'Prior-year revenue share of the declining account', 'value' => $account['prior_share'] ?? null, 'unit' => '%', 'period' => $annualPeriod],

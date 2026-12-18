@@ -185,6 +185,7 @@ type Props = {
     embedded?: boolean;
     business: { name: string; url: string };
     snapshot: Snapshot;
+    historicalCustomerContext?: CustomerIntelligenceData | null;
     availableRange?: { min: string | null; max: string | null };
     minimumGroup?: string | null;
     canConfirmCoverage?: boolean;
@@ -1239,6 +1240,7 @@ function Rankings({ snapshot }: { snapshot: Snapshot }) {
 export default function Analytics({
     business,
     snapshot,
+    historicalCustomerContext = null,
     availableRange,
     minimumGroup,
     canConfirmCoverage = false,
@@ -1409,6 +1411,13 @@ export default function Analytics({
                 data={snapshot.data.customer_intelligence}
                 currency={snapshot.currency}
             />
+            {historicalCustomerContext && (
+                <CustomerIntelligence
+                    data={historicalCustomerContext}
+                    currency={snapshot.currency}
+                    historical
+                />
+            )}
             <SummaryPerformance
                 data={snapshot.data.summary_performance}
                 currency={snapshot.currency}

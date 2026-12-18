@@ -299,7 +299,16 @@ final class StrategicDiagnostics
                 'calendar_months' => 'Selected calendar months vs previous calendar months',
                 default => 'Selected analysis window vs prior equal window',
             },
+            'comparison_method' => match ($metrics['previous']['basis'] ?? 'preceding_days') {
+                'prior_year_to_date' => 'prior_year_to_date',
+                'calendar_months' => ($metrics['days'] ?? 0) >= 360 && ($metrics['days'] ?? 0) <= 366 ? 'annual_calendar_year' : 'calendar_months',
+                default => 'equal_preceding_days',
+            },
             'relevance' => 'selected_scope',
+            'current_from' => $from,
+            'current_to' => $to,
+            'previous_from' => $metrics['previous']['from'] ?? null,
+            'previous_to' => $metrics['previous']['to'] ?? null,
             'current_period' => $from.' to '.$to,
             'previous_period' => (string) ($metrics['previous']['from'] ?? '').' to '.(string) ($metrics['previous']['to'] ?? ''),
             'current_revenue' => $metrics['summary']['revenue'] ?? null,
@@ -308,12 +317,17 @@ final class StrategicDiagnostics
             'status' => $status,
             'note' => (string) ($metrics['growth_detail'] ?? ($status === 'unavailable' ? 'No comparable prior reporting window exists in committed data.' : '')),
             'basis' => 'selected_window',
+            'calendar_length_note' => isset($metrics['days'], $metrics['previous']['days']) && (int) $metrics['days'] !== (int) $metrics['previous']['days']
+                ? sprintf('Full calendar comparison (%d days vs %d days).', (int) $metrics['days'], (int) $metrics['previous']['days'])
+                : null,
             'coverage' => $coverage === null ? null : [
                 'current_recorded_days' => $coverage['current_recorded_days'] ?? null,
                 'previous_recorded_days' => $coverage['previous_recorded_days'] ?? null,
                 'current_recorded_pct' => $coverage['current_recorded_pct'] ?? null,
                 'previous_recorded_pct' => $coverage['previous_recorded_pct'] ?? null,
                 'window_days' => $coverage['window_days'] ?? null,
+                'previous_window_days' => $coverage['previous_window_days'] ?? ($metrics['previous']['days'] ?? null),
+                'equal_calendar_length' => ($coverage['window_days'] ?? null) === ($coverage['previous_window_days'] ?? ($metrics['previous']['days'] ?? null)),
                 'comparable' => (bool) ($coverage['comparable'] ?? false),
             ],
             'partial' => $this->partialFlags($from, $to),
@@ -338,10 +352,24 @@ final class StrategicDiagnostics
         $previous = $this->windowStats($prevStart, $prevEnd, $daily, $recorded, $confirmed);
         $growth = $this->growthBetweenStats($current, $previous);
 
+        $method = match ($key) {
+            '7d', '30d', '90d' => 'equal_preceding_days',
+            '6m' => 'calendar_half_year',
+            '12m' => 'annual_calendar_year',
+            'month_over_month' => 'calendar_month_over_month',
+            'half_window' => 'within_window_half_split',
+            default => 'equal_preceding_days',
+        };
+
         return [
             'key' => $key,
             'label' => $label,
+            'comparison_method' => $method,
             'relevance' => $relevance,
+            'current_from' => $curStart,
+            'current_to' => $curEnd,
+            'previous_from' => $prevStart,
+            'previous_to' => $prevEnd,
             'current_period' => $curStart.' to '.$curEnd,
             'previous_period' => $prevStart.' to '.$prevEnd,
             'current_revenue' => $current['active_days'] > 0 || $current['fully_confirmed']
@@ -352,6 +380,9 @@ final class StrategicDiagnostics
             'status' => $growth['status'],
             'note' => $growth['note'].' '.$contextNote,
             'basis' => 'daily',
+            'calendar_length_note' => $current['days'] !== $previous['days']
+                ? sprintf('Full calendar comparison (%d days vs %d days).', $current['days'], $previous['days'])
+                : null,
             'coverage' => [
                 'current_recorded_days' => $current['recorded_days'],
                 'previous_recorded_days' => $previous['recorded_days'],
@@ -360,6 +391,8 @@ final class StrategicDiagnostics
                 'current_recorded_pct' => $current['covered_pct'],
                 'previous_recorded_pct' => $previous['covered_pct'],
                 'window_days' => $current['days'],
+                'previous_window_days' => $previous['days'],
+                'equal_calendar_length' => $current['days'] === $previous['days'],
                 'comparable' => ! in_array($growth['status'], ['incomparable', 'insufficient', 'unavailable'], true),
             ],
             'partial' => $this->partialFlags($curStart, $curEnd),
@@ -594,13 +627,29 @@ final class StrategicDiagnostics
 
         return [
             'supported' => true,
+            'comparison_method' => 'within_window_half_split',
+            'comparison_label' => sprintf(
+                'Within-window half-year split (%s to %s vs %s to %s)',
+                $second[0],
+                $second[$half - 1],
+                $first[0],
+                $first[$half - 1],
+            ),
+            'first_half_from' => $first[0],
+            'first_half_to' => $first[$half - 1],
+            'second_half_from' => $second[0],
+            'second_half_to' => $second[$half - 1],
             'gainers' => $gainers,
             'decliners' => $decliners,
             'total_change' => $this->money($totalChange, $scale),
             'note' => sprintf(
-                'Compares the latter %d complete monthly buckets against the earlier %d. This is within-window momentum, not a prior-year comparison.',
+                'Compares the latter %d complete monthly buckets (%s to %s) against the earlier %d (%s to %s). This measures within-window momentum only — not annual year-over-year growth.',
                 $half,
+                $second[0],
+                $second[$half - 1],
                 $half,
+                $first[0],
+                $first[$half - 1],
             ),
         ];
     }

@@ -503,7 +503,7 @@ class WorkflowController extends Controller
 
         $monthlyConfirmed = RevenueForecasts::isMonthly($forecast->forecast_spec_key)
             && (bool) ($projection['confirmed_complete'] ?? false);
-        $recordedForecast = $forecast->forecast_spec_key === RevenueForecasts::RECORDED_SPEC
+        $recordedForecast = RevenueForecasts::isRecorded($forecast->forecast_spec_key)
             || (RevenueForecasts::isMonthly($forecast->forecast_spec_key) && ! $monthlyConfirmed);
 
         return [

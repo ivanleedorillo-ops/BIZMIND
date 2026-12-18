@@ -124,7 +124,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
         $this->assertStringContainsString('NOT net profit', $safeguards);
         $this->assertNotEmpty($fin['unavailable_fields']);
         $this->assertTrue($c['validation']['passed']);
-        $this->assertSame(14, $c['validation']['checks_run']);
+        $this->assertSame(17, $c['validation']['checks_run']);
     }
 
     public function test_strategic_report_validator_strips_hallucinated_evidence_and_enforces_capabilities(): void

@@ -596,21 +596,37 @@ export default function StrategicPlan({
                                                         'Historical dataset context',
                                                     forecast_training:
                                                         'Forecast training history',
+                                                    forecast_validation:
+                                                        'Forecast validation window',
+                                                    forecast_projection:
+                                                        'Forecast projection horizon',
+                                                    latest_actuals:
+                                                        'Latest actuals available',
                                                 }).map(([key, label]) => {
                                                     const scope =
                                                         consultancy
                                                             .comparison_scopes?.[
                                                             key
                                                         ];
+                                                    if (
+                                                        !scope &&
+                                                        key !== 'primary' &&
+                                                        key !== 'previous' &&
+                                                        key !== 'history' &&
+                                                        key !==
+                                                            'forecast_training'
+                                                    ) {
+                                                        return null;
+                                                    }
+                                                    const span =
+                                                        scope?.from && scope.to
+                                                            ? `${scope.from} to ${scope.to}`
+                                                            : scope?.date
+                                                              ? `${scope.date}${scope.as_of ? ` (as of ${scope.as_of})` : ''}`
+                                                              : 'Unavailable';
                                                     return (
                                                         <p key={key}>
-                                                            {label} ·{' '}
-                                                            {scope?.from &&
-                                                            scope.to
-                                                                ? scope.from +
-                                                                  ' to ' +
-                                                                  scope.to
-                                                                : 'Unavailable'}
+                                                            {label} · {span}
                                                         </p>
                                                     );
                                                 })}

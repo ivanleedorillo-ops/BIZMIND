@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class SalesAnalytics
 {
-    public const VERSION = 10;
+    public const VERSION = 11;
 
     public function __construct(
         private SalesCoverage $coverage,
@@ -441,6 +441,8 @@ final class SalesAnalytics
             'previous_covered_days' => $previousEligible,
             'current_recorded_pct' => $window->days > 0 ? round(($currentRecorded / $window->days) * 100, 1) : 0.0,
             'previous_recorded_pct' => $window->previousDays > 0 ? round(($previousRecorded / $window->previousDays) * 100, 1) : 0.0,
+            'equal_calendar_length' => $window->days === $window->previousDays,
+            'calendar_day_difference' => $window->days - $window->previousDays,
             'comparable' => ! in_array($comparison['status'], ['incomparable', 'insufficient', 'unavailable'], true),
         ];
 

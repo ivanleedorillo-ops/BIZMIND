@@ -55,17 +55,28 @@ final class StrategicReportValidator
             'historical_cost_and_loss_integrity',
             'forecast_review_timing',
             'material_action_and_duplicate_review',
+            'semantic_evidence_alignment',
+            'currency_terminology_hygiene',
+            'kpi_unit_alignment',
         ];
 
-        $filterEvidenceIds = static function (array $ids, string $context) use ($validIds, &$adjustments): array {
+        $isUndated = ! empty($evidence['quality']['undated_summary']);
+        $filterEvidenceIds = static function (array $ids, string $context, bool $requireNonNull = true) use ($validIds, $items, $isUndated, &$adjustments): array {
             $clean = [];
             foreach ($ids as $id) {
                 $key = (string) $id;
-                if (isset($validIds[$key])) {
-                    $clean[$key] = $key;
-                } else {
+                if (! isset($validIds[$key])) {
                     $adjustments[] = "Removed unverified evidence reference '{$key}' from {$context}.";
+
+                    continue;
                 }
+                $allowNull = $isUndated && in_array($key, ['data.coverage', 'data.recorded_coverage'], true);
+                if ($requireNonNull && ! $allowNull && ($items[$key]['value'] ?? null) === null) {
+                    $adjustments[] = "Removed null-value evidence reference '{$key}' from {$context}.";
+
+                    continue;
+                }
+                $clean[$key] = $key;
             }
 
             return array_values($clean);
@@ -104,7 +115,23 @@ final class StrategicReportValidator
         }
         $this->verifyForecastTiming($c['forecast_outlook']['freshness'] ?? [], $c['roadmap_30_60_90'] ?? [], array_column($c['recommendations'] ?? [], 'id'));
 
-        // 2. Validate evidence references in recommendations, health, marketing, SWOT, risks
+        // 2. Validate evidence references in executive summary, recommendations, health, marketing, SWOT
+        $annualNegative = isset($items['sales.annual_change']['value']) && (float) $items['sales.annual_change']['value'] < 0;
+        foreach ($c['executive_summary']['key_findings'] ?? [] as $idx => $finding) {
+            $eids = $filterEvidenceIds(
+                (array) ($finding['evidence_ids'] ?? []),
+                'executive_summary.key_findings:'.$idx,
+            );
+            $text = strtolower((string) ($finding['title'] ?? '').' '.(string) ($finding['detail'] ?? ''));
+            $isPositiveGain = (str_contains($text, 'gained') || str_contains($text, 'growth') || str_contains($text, 'expanded'))
+                && ! str_contains($text, 'declin') && ! str_contains($text, 'less net revenue') && ! str_contains($text, 'contract');
+            if ($annualNegative && $isPositiveGain && in_array('sales.annual_change', $eids, true)) {
+                $eids = array_values(array_diff($eids, ['sales.annual_change', 'sales.annual_growth_rate']));
+                $adjustments[] = "Removed negative annual change citation from positive finding '{$finding['title']}'.";
+            }
+            $c['executive_summary']['key_findings'][$idx]['evidence_ids'] = $eids;
+        }
+
         foreach ($c['recommendations'] ?? [] as $idx => $rec) {
             $c['recommendations'][$idx]['evidence_ids'] = $filterEvidenceIds(
                 (array) ($rec['evidence_ids'] ?? []),
@@ -149,13 +176,24 @@ final class StrategicReportValidator
             $adjustments[] = 'Disabled product intelligence section because dataset lacks product breakdown.';
         }
 
-        // 4. Deterministically qualify restricted phrasing instead of only reporting it
-        $sanitize = function (mixed $value) use (&$sanitize, &$adjustments): mixed {
+        // 4. Deterministically qualify restricted phrasing & enforce currency terminology hygiene
+        $currency = strtoupper((string) ($evidence['planning']['currency'] ?? ($c['cover']['currency'] ?? 'USD')));
+        $sanitize = function (mixed $value) use (&$sanitize, &$adjustments, $currency): mixed {
             if (is_string($value)) {
                 foreach (self::FORBIDDEN_REPLACEMENTS as $phrase => $replacement) {
                     if (stripos($value, $phrase) !== false) {
                         $value = (string) preg_replace('/'.preg_quote($phrase, '/').'/i', $replacement, $value);
                         $adjustments[] = "Replaced restricted phrasing '{$phrase}' with qualified advisory language.";
+                    }
+                }
+                if ($currency !== 'USD') {
+                    if (stripos($value, 'gross profit dollars') !== false) {
+                        $value = (string) preg_replace('/gross profit dollars/i', 'gross profit', $value);
+                        $adjustments[] = "Normalized 'gross profit dollars' phrasing for {$currency} currency.";
+                    }
+                    if (stripos($value, 'margin dollars') !== false) {
+                        $value = (string) preg_replace('/margin dollars/i', 'gross profit', $value);
+                        $adjustments[] = "Normalized 'margin dollars' phrasing for {$currency} currency.";
                     }
                 }
 
@@ -170,7 +208,7 @@ final class StrategicReportValidator
             return $value;
         };
 
-        foreach (['executive_summary', 'recommendations', 'marketing_strategies', 'executive_conclusion'] as $section) {
+        foreach (['executive_summary', 'financial_analysis', 'health_assessment', 'recommendations', 'marketing_strategies', 'kpi_framework', 'decision_framework', 'executive_conclusion'] as $section) {
             if (array_key_exists($section, $c)) {
                 $c[$section] = $sanitize($c[$section]);
             }
@@ -448,7 +486,7 @@ final class StrategicReportValidator
         }
 
         $trading = $analysis['trading'] ?? [];
-        foreach ($trading['cost_changes'] ?? [] as $row) {
+        foreach ([...($trading['cost_changes'] ?? []), ...($trading['historical_cost_changes'] ?? [])] as $row) {
             $before = $this->decimal($row['earliest_unit_cost'] ?? null);
             $after = $this->decimal($row['latest_unit_cost'] ?? null);
             $change = $this->decimal($row['unit_cost_change'] ?? null);

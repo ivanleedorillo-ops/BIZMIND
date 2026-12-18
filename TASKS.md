@@ -1,5 +1,17 @@
 # BIZMIND tasks
 
+## V1.6.2 advanced strategic intelligence, historical context, forecast reliability, and enterprise report refinement (18 December 2026)
+
+- [x] Fix leap-year provisional coverage discrepancy across `full_window` and `12m` horizons, establish canonical 7-scope reporting separation, separate within-window half-split momentum from YoY growth, and correct multi-year seasonality wording (`SalesAnalytics::VERSION = 11`).
+- [x] Add strictly cutoff-capped (`<= $to`) multi-year unit-cost and margin compression intelligence in `TradingIntelligence` with non-overlapping date and BigDecimal reconciliation.
+- [x] Add annual channel/category trajectories (with `newly_observed` zero-baseline handling), regional/channel shipping risk hotspots (non-carrier-data caveat), and explicit-denominator credit-note intelligence with peak-year tracking and non-causal disclaimer in `CustomerIntelligence`.
+- [x] Surface separately labeled `historicalCustomerContext` on selected-period Sales Overview (`SalesAnalyticsController` + `analytics.tsx`) while preserving primary KPIs and account privacy.
+- [x] Upgrade weekly rolling-origin forecast engine with 3 strictly causal zero-leakage candidates (`recent_moving_average`, `damped_trend`, `regime_aware_ses`), causal structural-change detection, and separated conditional operating scenarios (`weekly-net-revenue-v2` / `weekly-recorded-sales-v2`).
+- [x] Expose 5 compact validated scalar evidence items to the existing 5-agent workflow, remove legacy `"gross profit dollars"` / `"margin dollars"` wording, align fulfillment and revenue KPI units, and strengthen `StrategicReportValidator` to 17 deterministic checks.
+- [x] Add partial-period metadata columns to `bizmind-period-profitability.csv` and render new V1.6.2 tables/callouts cleanly across Light/Dark UI and A4 print modes.
+- [x] Pass Pint (19 changed PHP files), 231 SQLite tests (4,892 assertions), 12 MariaDB tests (243 assertions), 47 Vitest tests, 29 office tests, `tsc --noEmit`, `vp check`, `vp build`, and isolated Headless Chrome QA + A4 PDF verification (21/21 checks, 0 errors/overflow).
+- [ ] Owner reviews V1.6.2 changes, restarts local queue worker if active, and performs independent strategic quality re-evaluation (live AI provider usage subject to owner approval).
+
 ## V1.6.1 analysis management UI/UX redesign and safe permanent deletion (18 December 2026)
 
 - [x] Redesign Analysis Details (`workflows/show.tsx`) into a compact commercial BI layout with 5-metric summary strip, unified status/action panel, 5-agent workforce progress (`PixelAgentPortrait`), chronological activity timeline, and collapsible Advanced Technical Details.
