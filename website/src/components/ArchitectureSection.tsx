@@ -1,8 +1,8 @@
 import {
-    ArrowRight,
     Bot,
     Calculator,
-    Database,
+    ChevronDown,
+    ChevronUp,
     ExternalLink,
     FileCheck2,
     FileSpreadsheet,
@@ -10,243 +10,213 @@ import {
     Monitor,
     TrendingUp,
 } from 'lucide-react';
+import { useState } from 'react';
 import { repoBlob } from '@/lib/assets';
 
-const DETERMINISTIC_STAGES = [
+const PIPELINE_STEPS = [
     {
         step: '01',
+        layer: 'Deterministic',
         icon: FileUp,
-        title: 'Business Data Upload',
-        detail: 'CSV, TSV, or delimited exports are staged in private storage outside public/ with SHA-256 content hashes and tenant business_id ownership.',
+        title: 'Business Data',
+        summary: 'Private CSV uploads with SHA-256 provenance.',
+        detail: 'CSV, TSV, and delimited exports are stored outside public/ with explicit tenant business_id ownership.',
     },
     {
         step: '02',
+        layer: 'Deterministic',
         icon: FileSpreadsheet,
-        title: 'Validation & Normalization',
-        detail: 'Mira inspects headers, classifies dataset structure, normalizes dates/decimals, detects duplicates, and commits an immutable dataset revision.',
+        title: 'Validation',
+        summary: 'Semantic mapping, cleaning, and deduplication.',
+        detail: 'Mira inspects headers, normalizes dates and currencies, flags conflicts, and commits immutable dataset revisions.',
     },
     {
         step: '03',
+        layer: 'Deterministic',
         icon: Calculator,
-        title: 'Deterministic Analytics (v11)',
-        detail: 'Exact BigDecimal arithmetic computes revenue bridges, coverage completeness, multi-year unit costs, shipping hotspots, credits, and pseudonymous account metrics.',
+        title: 'Analytics',
+        summary: 'Exact BigDecimal ledgers and coverage guards.',
+        detail: 'SalesAnalytics v11 calculates gross-to-net bridges, margins, multi-year unit costs, shipping hotspots, credits, and pseudonymous account metrics.',
     },
     {
         step: '04',
+        layer: 'Deterministic',
         icon: TrendingUp,
-        title: 'Statistical Forecasting (v2)',
-        detail: 'Strictly causal rolling-origin models compare MAE, RMSE, MAPE, and WAPE on confirmed weeks or months — reporting insufficiency honestly when history is short.',
+        title: 'Forecasting',
+        summary: 'Causal rolling-origin projections and holdout error.',
+        detail: 'Weekly (v2) and monthly (v2) engines compare causal candidates by MAE/WAPE and report insufficiency when history is short.',
     },
-] as const;
-
-const STRATEGY_STAGES = [
     {
         step: '05',
+        layer: 'Evidence-Constrained AI',
         icon: Bot,
-        title: 'Evidence-Constrained AI Reasoning',
-        detail: 'Jon, Lina, Amara, and Dev run over Laravel’s workflows queue receiving only approved aggregate evidence scalars and option IDs — never raw CSV rows or raw customer IDs.',
+        title: 'AI Collaboration',
+        summary: 'Five specialists reasoning over aggregate evidence IDs.',
+        detail: 'Queued agents run on Mock, Gemini, or OpenAI using approved aggregate metrics only — never raw CSV files or customer identifiers.',
     },
     {
         step: '06',
+        layer: 'Validated Output',
         icon: FileCheck2,
-        title: '17-Check Report Validation',
-        detail: 'StrategicReportValidator enforces schema, currency hygiene, KPI unit alignment, semantic evidence citations, and BigDecimal reconciliations before publication.',
-    },
-    {
-        step: '07',
-        icon: Database,
-        title: 'Pinned Strategic Reports & Exports',
-        detail: 'One immutable strategic report publishes per run in Executive, 20-Section Comprehensive, and Action Plan views with JSON, CSV, and A4 print/PDF exports.',
+        title: 'Strategic Reports',
+        summary: '17-check validated plans in 3 reading & export modes.',
+        detail: 'StrategicReportValidator enforces schema, currency hygiene, and evidence alignment before publishing Executive, Comprehensive, and Action Plan reports.',
     },
 ] as const;
 
 export function ArchitectureSection() {
+    const [detailsOpen, setDetailsOpen] = useState(false);
+
     return (
         <section
             id="architecture"
             aria-labelledby="architecture-heading"
-            className="mx-auto max-w-7xl px-5 py-12 md:px-10 md:py-16"
+            className="mx-auto max-w-7xl px-4 py-10 sm:px-6 md:px-10 md:py-14"
         >
-            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-                <div className="max-w-3xl">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                <div className="max-w-2xl">
                     <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-                        System Architecture &amp; Trust Boundary
+                        System Architecture
                     </p>
                     <h2
                         id="architecture-heading"
-                        className="mt-1.5 text-2xl font-semibold tracking-tight md:text-3xl"
+                        className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl md:text-3xl"
                     >
-                        Strict separation between deterministic math and AI
-                        strategy
+                        Deterministic math first, AI strategy second
                     </h2>
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">
-                        In BIZMIND, language models never calculate revenue,
-                        gross margin, unit costs, or forecasts. Laravel’s
-                        deterministic services compute and pin every number
-                        first; the AI workforce interprets only verified
-                        aggregate evidence.
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                        Laravel computes and pins every financial number and
+                        forecast deterministically before any AI agent
+                        interprets the evidence.
                     </p>
                 </div>
-                <div className="flex flex-wrap gap-3 text-xs">
+
+                <div className="flex flex-wrap gap-2 text-xs">
+                    <button
+                        type="button"
+                        aria-expanded={detailsOpen}
+                        aria-controls="architecture-details"
+                        onClick={() => setDetailsOpen((open) => !open)}
+                        className="pixel-btn-outline h-9 cursor-pointer px-3"
+                    >
+                        <span>
+                            {detailsOpen
+                                ? 'Hide technical notes'
+                                : 'Expand technical notes'}
+                        </span>
+                        {detailsOpen ? (
+                            <ChevronUp
+                                aria-hidden="true"
+                                className="size-3.5"
+                            />
+                        ) : (
+                            <ChevronDown
+                                aria-hidden="true"
+                                className="size-3.5"
+                            />
+                        )}
+                    </button>
                     <a
                         href={repoBlob('docs/ARCHITECTURE.md')}
                         target="_blank"
                         rel="noreferrer"
-                        className="pixel-btn-outline h-8 px-3"
+                        className="pixel-btn-outline h-9 px-3"
                     >
-                        <span>Architecture Doc</span>
-                        <ExternalLink aria-hidden="true" className="size-3.5" />
-                    </a>
-                    <a
-                        href={repoBlob('docs/SYSTEM_DIAGRAMS.md')}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="pixel-btn-outline h-8 px-3"
-                    >
-                        <span>Mermaid System Diagrams</span>
+                        <span>Full Spec</span>
                         <ExternalLink aria-hidden="true" className="size-3.5" />
                     </a>
                 </div>
             </div>
 
-            <div className="space-y-6">
-                {/* Layer 1: Deterministic Engine */}
-                <div className="pixel-panel p-5 md:p-6">
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                        <div className="flex items-center gap-2">
-                            <span className="rounded bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
-                                Layer 1 · Server-Computed
-                            </span>
-                            <h3 className="text-sm font-semibold md:text-base">
-                                Deterministic Data, Analytics &amp; Forecasting
-                                Engine
-                            </h3>
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                            Zero AI provider calls · Exact BigDecimal arithmetic
-                        </span>
-                    </div>
-
-                    <ol className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                        {DETERMINISTIC_STAGES.map((stage, index) => {
-                            const Icon = stage.icon;
-                            return (
-                                <li
-                                    key={stage.step}
-                                    className="relative flex flex-col gap-2.5 rounded-lg border bg-background/80 p-4"
-                                >
-                                    <div className="flex items-center justify-between">
-                                        <span className="pixel-icon-tile">
-                                            <Icon
-                                                aria-hidden="true"
-                                                className="size-4"
-                                            />
-                                        </span>
-                                        <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+            <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {PIPELINE_STEPS.map((stage) => {
+                    const Icon = stage.icon;
+                    const isDeterministic = stage.layer === 'Deterministic';
+                    return (
+                        <li
+                            key={stage.step}
+                            className="pixel-panel flex min-w-0 flex-col gap-2 p-4"
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="pixel-icon-tile">
+                                        <Icon
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                    </span>
+                                    <div>
+                                        <span className="block text-[10px] font-semibold text-muted-foreground uppercase tabular-nums">
                                             Step {stage.step}
                                         </span>
+                                        <h3 className="text-sm font-semibold">
+                                            {stage.title}
+                                        </h3>
                                     </div>
-                                    <h4 className="text-sm font-semibold">
-                                        {stage.title}
-                                    </h4>
-                                    <p className="text-xs leading-relaxed text-muted-foreground">
-                                        {stage.detail}
-                                    </p>
-                                    {index <
-                                        DETERMINISTIC_STAGES.length - 1 && (
-                                        <ArrowRight
-                                            aria-hidden="true"
-                                            className="absolute top-1/2 -right-3 hidden size-4 -translate-y-1/2 text-primary/60 lg:block"
-                                        />
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ol>
-                </div>
-
-                {/* Layer 2: AI Workflow & Report Validation */}
-                <div className="pixel-panel p-5 md:p-6">
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                        <div className="flex items-center gap-2">
-                            <span className="rounded border border-primary/35 bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">
-                                Layer 2 · Evidence-Constrained
-                            </span>
-                            <h3 className="text-sm font-semibold md:text-base">
-                                Multi-Agent Reasoning, Validation &amp;
-                                Publication
-                            </h3>
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                            Mock (default), Google Gemini, or OpenAI · Budget
-                            capped
-                        </span>
-                    </div>
-
-                    <ol className="grid gap-4 md:grid-cols-3">
-                        {STRATEGY_STAGES.map((stage, index) => {
-                            const Icon = stage.icon;
-                            return (
-                                <li
-                                    key={stage.step}
-                                    className="relative flex flex-col gap-2.5 rounded-lg border bg-background/80 p-4"
+                                </div>
+                                <span
+                                    className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                                        isDeterministic
+                                            ? 'bg-primary text-primary-foreground'
+                                            : 'border border-primary/35 bg-accent text-accent-foreground'
+                                    }`}
                                 >
-                                    <div className="flex items-center justify-between">
-                                        <span className="pixel-icon-tile">
-                                            <Icon
-                                                aria-hidden="true"
-                                                className="size-4"
-                                            />
-                                        </span>
-                                        <span className="text-xs font-semibold text-muted-foreground tabular-nums">
-                                            Step {stage.step}
-                                        </span>
-                                    </div>
-                                    <h4 className="text-sm font-semibold">
-                                        {stage.title}
-                                    </h4>
-                                    <p className="text-xs leading-relaxed text-muted-foreground">
-                                        {stage.detail}
-                                    </p>
-                                    {index < STRATEGY_STAGES.length - 1 && (
-                                        <ArrowRight
-                                            aria-hidden="true"
-                                            className="absolute top-1/2 -right-3 hidden size-4 -translate-y-1/2 text-primary/60 md:block"
-                                        />
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ol>
-                </div>
+                                    {stage.layer}
+                                </span>
+                            </div>
+                            <p className="text-xs leading-relaxed text-muted-foreground">
+                                {stage.summary}
+                            </p>
+                            {detailsOpen && (
+                                <p className="border-t pt-2 text-xs leading-relaxed text-muted-foreground">
+                                    {stage.detail}
+                                </p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ol>
 
-                {/* Explicit Pixel Office Separation Callout */}
-                <div className="pixel-callout pixel-callout-info flex flex-col gap-3 sm:flex-row sm:items-start">
-                    <span className="pixel-icon-tile shrink-0">
-                        <Monitor aria-hidden="true" className="size-5" />
-                    </span>
-                    <div className="space-y-1 text-xs leading-relaxed text-muted-foreground md:text-sm">
-                        <h3 className="text-sm font-semibold text-foreground">
-                            How the Pixel Office connects to this pipeline
-                        </h3>
-                        <p>
-                            AI Headquarters is a{' '}
-                            <strong className="font-medium text-foreground">
-                                real-time visualization layer
-                            </strong>{' '}
-                            driven by persisted backend workflow events (over
-                            authenticated HTTP polling by default, or optional
-                            Laravel Reverb WebSockets). It makes agent progress,
-                            Conference Room reviews, and failures legible to
-                            users — it{' '}
-                            <strong className="font-medium text-foreground">
-                                never
-                            </strong>{' '}
-                            performs financial calculations, forecasting math,
-                            or strategic decisions inside the browser canvas.
-                        </p>
-                    </div>
+            {detailsOpen && (
+                <div
+                    id="architecture-details"
+                    className="pixel-panel mt-4 flex flex-wrap items-center justify-between gap-3 bg-muted/35 p-4 text-xs"
+                >
+                    <p className="max-w-3xl leading-relaxed text-muted-foreground">
+                        <strong className="font-semibold text-foreground">
+                            Zero-Leakage Trust Boundary:
+                        </strong>{' '}
+                        All analytics and rolling-origin forecasts are strictly
+                        cutoff-capped at the selected reporting end date.
+                        External AI adapters operate under encrypted keys and
+                        atomic micro-USD spend caps.
+                    </p>
+                    <a
+                        href={repoBlob('docs/SYSTEM_DIAGRAMS.md')}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                        <span>Mermaid System Diagrams</span>
+                        <ExternalLink aria-hidden="true" className="size-3" />
+                    </a>
                 </div>
+            )}
+
+            <div className="pixel-callout pixel-callout-info mt-4 flex items-start gap-3 text-xs leading-relaxed text-muted-foreground">
+                <Monitor
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-primary"
+                />
+                <p>
+                    <strong className="font-semibold text-foreground">
+                        Pixel Office Visualization Boundary:
+                    </strong>{' '}
+                    AI Headquarters renders persisted backend workflow events
+                    (HTTP polling by default, or optional Laravel Reverb) so
+                    users can observe progress — it never performs calculations
+                    or AI decisions inside the canvas.
+                </p>
             </div>
         </section>
     );

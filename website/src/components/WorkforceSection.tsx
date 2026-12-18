@@ -1,12 +1,14 @@
 import {
-    ArrowRight,
     BarChart3,
+    ChevronDown,
+    ChevronUp,
     Compass,
     Database,
     ExternalLink,
     Megaphone,
     ShieldCheck,
 } from 'lucide-react';
+import { useState } from 'react';
 import type { RoleCode } from '@bizmind/features/headquarters/activity';
 import { PixelAgentPortrait } from '@/components/PixelWorkforce';
 import { COLLABORATION_STAGES, WORKFORCE_AGENTS } from '@/data/workforce';
@@ -27,10 +29,12 @@ export function WorkforceSection({
     selectedRole: RoleCode | null;
     onSelectRole: (role: RoleCode) => void;
 }) {
+    const [showRoleDetails, setShowRoleDetails] = useState(false);
     const activeRole = selectedRole ?? 'A01';
     const activeAgent =
         WORKFORCE_AGENTS.find((agent) => agent.role === activeRole) ??
         WORKFORCE_AGENTS[0];
+    const ActiveIcon = ROLE_ICONS[activeAgent.role];
 
     return (
         <section
@@ -38,34 +42,32 @@ export function WorkforceSection({
             aria-labelledby="workforce-heading"
             className="border-y bg-card/45"
         >
-            <div className="mx-auto max-w-7xl px-5 py-12 md:px-10 md:py-16">
-                <div className="pixel-panel space-y-6 p-5 md:p-7">
-                    <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
+            <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 md:px-10 md:py-14">
+                <div className="pixel-panel space-y-5 p-4 sm:p-5 md:p-6">
+                    <div className="flex flex-wrap items-end justify-between gap-3 border-b pb-4">
                         <div className="max-w-2xl">
                             <p className="text-xs font-semibold tracking-wider text-primary uppercase">
                                 Five-Agent AI Workforce
                             </p>
                             <h2
                                 id="workforce-heading"
-                                className="mt-1.5 text-2xl font-semibold tracking-tight md:text-3xl"
+                                className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl md:text-3xl"
                             >
-                                Five specialized roles collaborating over
-                                verified evidence
+                                Five specialists collaborating over verified
+                                evidence
                             </h2>
-                            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                                Each specialist has a strict input contract,
-                                persisted output, and authentic pixel-art desk
-                                inside AI Headquarters. Select any specialist to
-                                inspect their exact verified responsibilities.
+                            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                                Select any specialist to inspect their role,
+                                execution mode, and output contract.
                             </p>
                         </div>
                         <a
                             href={repoBlob('docs/AGENT_SPECIFICATIONS.md')}
                             target="_blank"
                             rel="noreferrer"
-                            className="pixel-btn-outline h-8 px-3 text-xs"
+                            className="pixel-btn-outline h-9 px-3 text-xs"
                         >
-                            <span>Agent Specifications</span>
+                            <span>Agent Specs</span>
                             <ExternalLink
                                 aria-hidden="true"
                                 className="size-3.5"
@@ -73,14 +75,64 @@ export function WorkforceSection({
                         </a>
                     </div>
 
-                    {/* 5 Authentic Pixel Agent Cards */}
-                    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                    {/* Compact Mobile/Tablet 5-Agent Selector Strip (No giant stacked cards!) */}
+                    <div
+                        role="group"
+                        aria-label="Select an AI workforce specialist"
+                        className="grid grid-cols-5 gap-1.5 lg:hidden"
+                    >
+                        {WORKFORCE_AGENTS.map((agent) => {
+                            const isSelected = activeAgent.role === agent.role;
+                            return (
+                                <button
+                                    key={agent.role}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() => onSelectRole(agent.role)}
+                                    className={`flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-lg border p-1.5 text-center transition-colors ${
+                                        isSelected
+                                            ? 'border-primary bg-accent ring-1 ring-primary/30'
+                                            : 'border-border bg-card hover:bg-secondary/60'
+                                    }`}
+                                >
+                                    <div className="aspect-square w-full max-w-14 overflow-hidden rounded border bg-secondary/60">
+                                        <PixelAgentPortrait
+                                            role={agent.role}
+                                            variant="portrait"
+                                            scale={3}
+                                            animated={false}
+                                            alt={`${agent.name} (${agent.role}) — ${agent.department}`}
+                                            className="h-full w-full"
+                                        />
+                                    </div>
+                                    <span className="flex max-w-full items-center gap-1 text-[11px] font-semibold text-foreground">
+                                        <span
+                                            aria-hidden="true"
+                                            className="size-1.5 shrink-0 rounded-full"
+                                            style={{
+                                                backgroundColor: agent.accent,
+                                            }}
+                                        />
+                                        <span className="truncate">
+                                            {agent.name}
+                                        </span>
+                                    </span>
+                                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                                        {agent.role}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {/* Desktop 5-Column Portrait Grid */}
+                    <ul className="hidden gap-3.5 lg:grid lg:grid-cols-5">
                         {WORKFORCE_AGENTS.map((agent) => {
                             const RoleIcon = ROLE_ICONS[agent.role];
                             const isSelected = activeAgent.role === agent.role;
 
                             return (
-                                <li key={agent.role}>
+                                <li key={agent.role} className="min-w-0">
                                     <button
                                         type="button"
                                         aria-pressed={isSelected}
@@ -102,7 +154,7 @@ export function WorkforceSection({
                                             />
                                             <span
                                                 aria-hidden="true"
-                                                className="absolute bottom-2.5 left-2.5 inline-flex size-6 items-center justify-center rounded-md border border-white/25 text-white shadow-xs"
+                                                className="absolute bottom-2 left-2 inline-flex size-6 items-center justify-center rounded-md border border-white/25 text-white shadow-xs"
                                                 style={{
                                                     backgroundColor:
                                                         agent.blazer,
@@ -110,12 +162,12 @@ export function WorkforceSection({
                                             >
                                                 <RoleIcon className="size-3.5" />
                                             </span>
-                                            <span className="absolute top-2.5 right-2.5 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-semibold text-foreground tabular-nums">
+                                            <span className="absolute top-2 right-2 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-semibold text-foreground tabular-nums">
                                                 {agent.role}
                                             </span>
                                         </div>
 
-                                        <div className="flex flex-1 flex-col p-4">
+                                        <div className="flex flex-1 flex-col p-3.5">
                                             <div className="flex items-center justify-between gap-2">
                                                 <h3 className="text-sm font-semibold">
                                                     {agent.name}
@@ -132,11 +184,8 @@ export function WorkforceSection({
                                             <p className="mt-0.5 text-xs font-medium text-primary">
                                                 {agent.department}
                                             </p>
-                                            <p className="mt-1 text-[11px] font-medium text-muted-foreground">
+                                            <p className="mt-1 text-[11px] text-muted-foreground">
                                                 {agent.title}
-                                            </p>
-                                            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                                                {agent.summary}
                                             </p>
                                         </div>
                                     </button>
@@ -145,102 +194,147 @@ export function WorkforceSection({
                         })}
                     </ul>
 
-                    {/* Selected Specialist Inspector Detail Panel */}
+                    {/* Active Specialist Detail Card (Mobile & Desktop Unified Inspector) */}
                     <div
                         aria-live="polite"
-                        className="grid gap-5 rounded-lg border bg-background/85 p-5 lg:grid-cols-[1.2fr_0.8fr]"
+                        className="rounded-lg border bg-background/85 p-4"
                     >
-                        <div className="space-y-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                    className="inline-block size-2.5 rounded-full"
-                                    style={{
-                                        backgroundColor: activeAgent.accent,
-                                    }}
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                            <div className="relative size-20 shrink-0 overflow-hidden rounded-lg border bg-secondary/70 lg:hidden">
+                                <PixelAgentPortrait
+                                    role={activeAgent.role}
+                                    variant="portrait"
+                                    scale={4}
+                                    animated
+                                    alt={`${activeAgent.name} (${activeAgent.role}) portrait`}
+                                    className="h-full w-full"
                                 />
-                                <h3 className="text-base font-semibold">
-                                    {activeAgent.name} ({activeAgent.role}) —{' '}
-                                    {activeAgent.title}
-                                </h3>
-                                <span className="rounded bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
-                                    {activeAgent.stageLabel}
-                                </span>
-                                <span className="rounded border border-primary/30 bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
-                                    {activeAgent.executionMode}
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute right-1.5 bottom-1.5 inline-flex size-5 items-center justify-center rounded border border-white/25 text-white"
+                                    style={{
+                                        backgroundColor: activeAgent.blazer,
+                                    }}
+                                >
+                                    <ActiveIcon className="size-3" />
                                 </span>
                             </div>
 
-                            <ul className="space-y-1.5 text-xs leading-relaxed text-muted-foreground md:text-sm">
-                                {activeAgent.responsibilities.map((item) => (
-                                    <li
-                                        key={item}
-                                        className="flex items-start gap-2"
-                                    >
-                                        <span
+                            <div className="min-w-0 flex-1 space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                        aria-hidden="true"
+                                        className="inline-block size-2.5 shrink-0 rounded-full"
+                                        style={{
+                                            backgroundColor: activeAgent.accent,
+                                        }}
+                                    />
+                                    <h3 className="text-sm font-semibold sm:text-base">
+                                        {activeAgent.name} ({activeAgent.role})
+                                        — {activeAgent.title}
+                                    </h3>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                    <span className="rounded bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
+                                        {activeAgent.stageLabel}
+                                    </span>
+                                    <span className="rounded border border-primary/30 bg-accent px-2 py-0.5 font-medium text-accent-foreground">
+                                        {activeAgent.executionMode}
+                                    </span>
+                                </div>
+
+                                <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                                    {activeAgent.summary}
+                                </p>
+
+                                <button
+                                    type="button"
+                                    aria-expanded={showRoleDetails}
+                                    aria-controls="workforce-role-details"
+                                    onClick={() =>
+                                        setShowRoleDetails((open) => !open)
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 pt-0.5 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                                >
+                                    <span>
+                                        {showRoleDetails
+                                            ? 'Hide responsibilities & output contract'
+                                            : 'View responsibilities & output contract'}
+                                    </span>
+                                    {showRoleDetails ? (
+                                        <ChevronUp
                                             aria-hidden="true"
-                                            className="mt-2 size-1.5 shrink-0 rounded-full bg-primary"
+                                            className="size-3.5"
                                         />
-                                        <span>{item}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
+                                    ) : (
+                                        <ChevronDown
+                                            aria-hidden="true"
+                                            className="size-3.5"
+                                        />
+                                    )}
+                                </button>
 
-                        <div className="flex flex-col justify-between gap-3 rounded-md border bg-card p-4 text-xs">
-                            <div>
-                                <p className="font-semibold tracking-wider text-primary uppercase">
-                                    Persisted Output Contract
-                                </p>
-                                <p className="mt-1.5 leading-relaxed text-muted-foreground">
-                                    {activeAgent.persistedOutput}
-                                </p>
+                                {showRoleDetails && (
+                                    <div
+                                        id="workforce-role-details"
+                                        className="grid gap-3 border-t pt-3 text-xs lg:grid-cols-[1.2fr_0.8fr]"
+                                    >
+                                        <ul className="space-y-1.5 leading-relaxed text-muted-foreground">
+                                            {activeAgent.responsibilities.map(
+                                                (item) => (
+                                                    <li
+                                                        key={item}
+                                                        className="flex items-start gap-2"
+                                                    >
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
+                                                        />
+                                                        <span>{item}</span>
+                                                    </li>
+                                                ),
+                                            )}
+                                        </ul>
+                                        <div className="rounded-md border bg-card p-3">
+                                            <p className="font-semibold tracking-wider text-primary uppercase">
+                                                Persisted Output
+                                            </p>
+                                            <p className="mt-1 leading-relaxed text-muted-foreground">
+                                                {activeAgent.persistedOutput}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                            <p className="border-t pt-2.5 text-[11px] text-muted-foreground">
-                                Orchestrated by{' '}
-                                <code className="rounded bg-secondary px-1 py-0.5 text-foreground">
-                                    Workflows.php
-                                </code>{' '}
-                                over Laravel&apos;s database queue; AI
-                                Headquarters animates these persisted states.
-                            </p>
                         </div>
                     </div>
 
-                    {/* Verified 4-Stage Execution Order */}
-                    <div className="space-y-3 border-t pt-5">
+                    {/* Compact 4-Stage Execution Order */}
+                    <div className="space-y-2.5 border-t pt-4">
                         <h3 className="text-xs font-semibold tracking-wider text-primary uppercase">
-                            Verified Orchestration Sequence
+                            Execution Sequence
                         </h3>
-                        <ol className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-                            {COLLABORATION_STAGES.map((stage, index) => (
+                        <ol className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                            {COLLABORATION_STAGES.map((stage) => (
                                 <li
                                     key={stage.step}
-                                    className="relative rounded-lg border bg-card p-3.5"
+                                    className="min-w-0 rounded-lg border bg-card p-3"
                                 >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-[11px] font-semibold text-primary tabular-nums">
+                                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                                        <span className="font-semibold text-primary tabular-nums">
                                             Stage {stage.step}
                                         </span>
-                                        <span className="text-[11px] font-medium text-muted-foreground">
+                                        <span className="font-medium text-muted-foreground">
                                             {stage.actors.join(' + ')}
                                         </span>
                                     </div>
                                     <p className="mt-1 text-sm font-semibold">
                                         {stage.title}
                                     </p>
-                                    <p className="mt-0.5 text-[11px] font-medium text-primary">
+                                    <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
                                         {stage.label}
                                     </p>
-                                    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                                        {stage.detail}
-                                    </p>
-                                    {index <
-                                        COLLABORATION_STAGES.length - 1 && (
-                                        <ArrowRight
-                                            aria-hidden="true"
-                                            className="absolute top-1/2 -right-2.5 hidden size-4 -translate-y-1/2 text-primary/60 lg:block"
-                                        />
-                                    )}
                                 </li>
                             ))}
                         </ol>

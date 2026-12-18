@@ -24,14 +24,14 @@ export type FeatureItem = {
 export const VERIFIED_FEATURES: readonly FeatureItem[] = [
     {
         id: 'csv-ingestion',
-        title: 'Intelligent CSV Import & Normalization',
+        title: 'Intelligent CSV Import',
         status: 'Implemented',
         icon: 'FileSpreadsheet',
         summary:
-            'Smart Auto Import inspects arbitrary sales CSV, TSV, and delimited exports, maps columns semantically, normalizes dates and currencies, and commits atomically with SHA-256 provenance.',
+            'Smart Auto Import maps columns, cleans dates and currencies, and commits validated sales revisions.',
         highlights: [
-            'Supports detailed receipts/invoices, auto-ID lines, signed credit notes, and daily, monthly, product, or wide summaries',
-            'Saved format profiles, duplicate/conflict detection, data quality scoring, and versioned dataset revisions',
+            'Supports detailed receipts/invoices, auto-ID lines, signed credit notes, and daily, monthly, product, or wide summaries.',
+            'Saves reusable format profiles, detects duplicates, scores data quality, and pins SHA-256 provenance.',
         ],
         docPath: 'docs/SALES_IMPORTS.md',
         docLabel: 'Sales Imports spec',
@@ -42,10 +42,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'Calculator',
         summary:
-            'Deterministic arbitrary-precision financial ledger (brick/math BigDecimal, Calculation v11) reconciling gross-to-net revenue, COGS, shipping, and multi-year unit-cost shifts.',
+            'Exact BigDecimal calculations for revenue bridges, COGS, margins, shipping, and multi-year unit costs.',
         highlights: [
-            'Canonical 7-scope reporting separation, multi-horizon comparisons (7d through all-data & custom), and driver decomposition',
-            'Cutoff-capped multi-year unit-cost compression, annual channel/category trajectories, shipping hotspots, and credit exposure',
+            'Canonical 7-scope reporting separation, multi-horizon comparisons (7d through all-data & custom), and driver decomposition.',
+            'Cutoff-capped multi-year unit-cost compression, annual channel/category trajectories, shipping hotspots, and credit exposure.',
         ],
         docPath: 'docs/SALES_ANALYTICS.md',
         docLabel: 'Sales Analytics spec',
@@ -56,10 +56,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'CalendarCheck2',
         summary:
-            'Distinguishes recorded transaction days from owner-confirmed complete coverage so missing records are never silently treated as zero sales.',
+            'Separates recorded sales days from owner-confirmed completeness so missing data never looks like zero sales.',
         highlights: [
-            'Explicit confirmed zero-sales closures, provisional vs. confirmed growth guards, and leap-year calendar disclosures',
-            'Blocks misleading period-over-period claims when prior coverage is incomplete or incomparable',
+            'Supports confirmed zero-sales closures, provisional vs. confirmed growth guards, and leap-year calendar disclosures.',
+            'Prevents misleading period-over-period claims whenever prior coverage is incomplete.',
         ],
         docPath: 'docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md',
         docLabel: 'V1.6.2 Coverage notes',
@@ -70,10 +70,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'UserCheck',
         summary:
-            'Optional source-scoped, pseudonymous account concentration, repeat-purchase behavior, and historical inactivity tracking with strict privacy boundaries.',
+            'Optional pseudonymous account concentration and repeat-purchase insights with strict privacy boundaries.',
         highlights: [
-            'Owner-only private source-identifier resolution inside the local application UI',
-            'Raw customer identifiers are excluded from external AI provider payloads and strategic reports',
+            'Owner-only private source-identifier lookup inside the local application UI.',
+            'Raw customer identifiers are excluded from external AI provider payloads and strategic reports.',
         ],
         docPath: 'docs/V1_5_CUSTOMER_INTELLIGENCE.md',
         docLabel: 'Customer Intelligence spec',
@@ -84,10 +84,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'TrendingUp',
         summary:
-            'Strictly causal rolling-origin weekly (weekly-net-revenue-v2) and monthly (monthly-summary-v2) forecasting with honest holdout accuracy and insufficiency reporting.',
+            'Causal rolling-origin weekly and monthly forecasts with measured holdout accuracy and clear insufficiency notices.',
         highlights: [
-            'Compares causal candidates (12-week moving average, damped Holt trend, regime-aware SES, naive, drift, seasonal naive)',
-            'Reports MAE, RMSE, MAPE, WAPE, bias, freshness, causal structural-change notices, and separated conditional operating scenarios',
+            'Evaluates causal models (12-week moving average, damped Holt trend, regime-aware SES, naive, drift, seasonal naive).',
+            'Reports MAE, RMSE, MAPE, WAPE, bias, freshness, causal structural-change notices, and conditional operating scenarios.',
         ],
         docPath: 'docs/SALES_FORECASTS.md',
         docLabel: 'Forecasting spec',
@@ -98,10 +98,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'Users',
         summary:
-            'Database-queued orchestration of Mira, Jon, Lina, Amara, and Dev with bounded review rounds, lease recovery, and full run lifecycle management.',
+            'Queued collaboration across Mira, Jon, Lina, Amara, and Dev with bounded reviews and full run lifecycle controls.',
         highlights: [
-            'Supports cancellation, single compatible stage resume, idempotent restarts, archival, and owner-only safe deletion',
-            'Every external task operates strictly on validated aggregate evidence IDs — never raw CSV rows',
+            'Supports cancellation, compatible single-stage resume, confirmed restarts, archival, and owner-only safe deletion.',
+            'External AI stages receive only validated aggregate evidence IDs — never raw CSV rows.',
         ],
         docPath: 'docs/AGENT_SPECIFICATIONS.md',
         docLabel: 'Agent Specifications',
@@ -112,10 +112,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'FileText',
         summary:
-            'Revision-pinned consultancy reports validated by 17 deterministic consistency checks before publication, viewable in three tailored reading modes.',
+            'Revision-pinned reports checked by 17 deterministic rules, viewable in Executive, Comprehensive, and Action Plan modes.',
         highlights: [
-            'Executive Overview, 20-Section Comprehensive Report, and Action Plan & Roadmap with Light/Dark and A4 print/PDF styling',
-            'Structured JSON export and partial-period-aware CSV profitability exports',
+            'Includes Light/Dark reading layouts and A4 browser print/PDF formatting.',
+            'Exports structured JSON and partial-period-aware CSV profitability tables.',
         ],
         docPath: 'docs/STRATEGIC_REPORTS.md',
         docLabel: 'Strategic Reports spec',
@@ -126,38 +126,38 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'Monitor',
         summary:
-            'Full-viewport Phaser 3 isometric virtual office with 11 furnished rooms, authentic code-rendered pixel specialists, and an embedded multi-panel workspace dock.',
+            'Interactive 11-room Phaser 3 isometric office visualizing persisted agent tasks alongside a docked workspace.',
         highlights: [
-            'Synchronizes live agent choreography to persisted backend workflow task transitions (HTTP polling by default)',
-            'Display-only simulated office life during idle periods, clearly labeled and isolated from business calculations',
+            'Synchronizes agent choreography to real backend workflow events using authenticated HTTP polling by default.',
+            'Display-only simulated office life during idle periods stays isolated from business calculations.',
         ],
         docPath: 'docs/AI_HEADQUARTERS.md',
         docLabel: 'AI Headquarters guide',
     },
     {
         id: 'ai-providers',
-        title: 'Flexible AI Provider Configuration',
+        title: 'Flexible AI Providers',
         status: 'Implemented',
         icon: 'Cpu',
         summary:
-            'Built-in Deterministic Mock Mode runs offline at zero cost by default; live Google Gemini and OpenAI APIs are opt-in using your own encrypted API keys.',
+            'Runs offline in Deterministic Mock Mode by default, with opt-in Google Gemini and OpenAI bring-your-own-key support.',
         highlights: [
-            'Supported providers verified in code: Mock (mock-deterministic-v1), Google Gemini, and OpenAI Responses API',
-            'Atomic per-run, daily, and monthly micro-USD spend reservations plus bounded rate-limit retry handling',
+            'Verified providers in code: Mock (mock-deterministic-v1), Google Gemini, and OpenAI Responses API.',
+            'Includes encrypted credential storage, atomic micro-USD spend caps, and bounded rate-limit retries.',
         ],
         docPath: 'docs/AI_CONFIGURATION.md',
         docLabel: 'AI Configuration guide',
     },
     {
         id: 'security-realtime',
-        title: 'Multi-Tenant Security & Optional Realtime Sync',
+        title: 'Tenant Security & Optional Realtime',
         status: 'Optional / Experimental',
         icon: 'ShieldCheck',
         summary:
-            'Tenant-scoped business memberships, 2FA, passkeys, encrypted provider secrets, and isolated platform administration — plus optional Laravel Reverb WebSockets.',
+            'Multi-tenant role policies, 2FA, passkeys, and isolated admin controls — plus opt-in Laravel Reverb WebSockets.',
         highlights: [
-            'Implemented: Owner/Staff/Viewer policies, expiring invitations, private CSV storage outside public/, and Apache-2.0 transparency',
-            'Optional / Experimental: Real-time WebSocket notifications via Laravel Reverb (BIZMIND_HQ_REALTIME=true); HTTP polling is default',
+            'Implemented: Owner/Staff/Viewer memberships, expiring invitations, and private CSV storage outside public/.',
+            'Optional / Experimental: Real-time WebSocket updates via Laravel Reverb (BIZMIND_HQ_REALTIME=true); HTTP polling is default.',
         ],
         docPath: 'docs/SECURITY.md',
         docLabel: 'Security Architecture',

@@ -31,7 +31,7 @@ describe('BIZMIND GitHub Pages website', () => {
         }
     });
 
-    it('switches between Daytime Office (light) and Nighttime Office (dark) themes', async () => {
+    it('switches between Daytime Office (light) and Nighttime Office (dark) themes and handles mobile menu Escape', async () => {
         const user = userEvent.setup();
         render(<App />);
 
@@ -51,6 +51,44 @@ describe('BIZMIND GitHub Pages website', () => {
         );
         expect(document.documentElement.classList.contains('dark')).toBe(false);
         expect(window.localStorage.getItem('appearance')).toBe('light');
+
+        // Mobile drawer open & Escape close
+        await user.click(
+            screen.getByRole('button', { name: /Open navigation menu/i }),
+        );
+        expect(document.getElementById('mobile-nav-drawer')).not.toBeNull();
+        await user.keyboard('{Escape}');
+        expect(document.getElementById('mobile-nav-drawer')).toBeNull();
+    });
+
+    it('supports progressive disclosure across features, architecture, and quick start', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+
+        const featuresScope = within(document.getElementById('features')!);
+        const detailButtons = featuresScope.getAllByRole('button', {
+            name: /Technical details/i,
+        });
+        expect(detailButtons.length).toBe(10);
+        expect(detailButtons[0]).toHaveAttribute('aria-expanded', 'false');
+        await user.click(detailButtons[0]);
+        expect(detailButtons[0]).toHaveAttribute('aria-expanded', 'true');
+
+        const archScope = within(document.getElementById('architecture')!);
+        const archBtn = archScope.getByRole('button', {
+            name: /Expand technical notes/i,
+        });
+        await user.click(archBtn);
+        expect(archBtn).toHaveAttribute('aria-expanded', 'true');
+
+        const contribScope = within(document.getElementById('contributing')!);
+        const setupBtn = contribScope.getByRole('button', {
+            name: /Show full setup & worker commands/i,
+        });
+        await user.click(setupBtn);
+        expect(
+            contribScope.getByText(/php artisan queue:work/i),
+        ).toBeInTheDocument();
     });
 
     it('filters, searches, and expands interactive roadmap milestones accurately', async () => {
@@ -73,6 +111,17 @@ describe('BIZMIND GitHub Pages website', () => {
             'Publicly Released · GitHub Pages Live',
         );
 
+        // All milestones start collapsed by default
+        const ossBtn = scope.getByRole('button', {
+            name: /Public Open-Source Release & GitHub Pages Launch/i,
+        });
+        expect(ossBtn).toHaveAttribute('aria-expanded', 'false');
+        await user.click(ossBtn);
+        expect(ossBtn).toHaveAttribute('aria-expanded', 'true');
+        expect(
+            scope.getByText(/Publicly Released · GitHub Pages Live/i),
+        ).toBeInTheDocument();
+
         // Filter to V2 Planned track
         await user.click(scope.getByRole('tab', { name: /V2 Planned/i }));
         expect(
@@ -82,7 +131,7 @@ describe('BIZMIND GitHub Pages website', () => {
             scope.queryByText(/Multi-Tenant Foundation, Authentication/i),
         ).not.toBeInTheDocument();
 
-        // Switch back to All Tracks and filter by Exploring status
+        // Switch to All Tracks and filter by Exploring status
         await user.click(scope.getByRole('tab', { name: /All Tracks/i }));
         await user.click(scope.getByRole('button', { name: /Exploring \(/i }));
         expect(
@@ -107,17 +156,9 @@ describe('BIZMIND GitHub Pages website', () => {
                 ),
             ),
         ).toBeInTheDocument();
-
-        // Expand a collapsed milestone card
-        const csvButton = scope.getByRole('button', {
-            name: /Intelligent Universal CSV Ingestion/i,
-        });
-        expect(csvButton).toHaveAttribute('aria-expanded', 'false');
-        await user.click(csvButton);
-        expect(csvButton).toHaveAttribute('aria-expanded', 'true');
     });
 
-    it('synchronizes the five authentic AI workforce specialists between hero and workforce section', async () => {
+    it('synchronizes the five authentic AI workforce specialists and expands role contracts', async () => {
         const user = userEvent.setup();
         render(<App />);
 
@@ -131,19 +172,28 @@ describe('BIZMIND GitHub Pages website', () => {
             ['A04', 'Amara'],
             ['A05', 'Dev'],
         ] as const) {
-            expect(
-                scope.getByRole('button', {
-                    name: new RegExp(`${name}\\s*\\(${role}\\)`, 'i'),
-                }),
-            ).toBeInTheDocument();
+            const buttons = scope.getAllByRole('button', {
+                name: new RegExp(`${name}.*${role}|${role}.*${name}`, 'i'),
+            });
+            expect(buttons.length).toBeGreaterThan(0);
         }
 
-        await user.click(scope.getByRole('button', { name: /Amara \(A04\)/i }));
+        const amaraButtons = scope.getAllByRole('button', {
+            name: /Amara/i,
+        });
+        await user.click(amaraButtons[0]);
         expect(
             scope.getByText(
                 /Amara \(A04\) — Chief Analyst & Consensus Coordinator/i,
             ),
         ).toBeInTheDocument();
+
+        const contractBtn = scope.getByRole('button', {
+            name: /View responsibilities & output contract/i,
+        });
+        await user.click(contractBtn);
+        expect(contractBtn).toHaveAttribute('aria-expanded', 'true');
+        expect(scope.getByText(/Persisted Output/i)).toBeInTheDocument();
     });
 
     it('uses BASE_URL asset paths in the showcase gallery and opens/closes lightbox via Escape', async () => {

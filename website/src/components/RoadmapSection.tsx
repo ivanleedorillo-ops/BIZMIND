@@ -5,7 +5,6 @@ import {
     Clock,
     Compass,
     ExternalLink,
-    Filter,
     Search,
     Sparkles,
 } from 'lucide-react';
@@ -53,24 +52,26 @@ function StatusIcon({ status }: { status: RoadmapStatus }) {
 }
 
 export function RoadmapSection() {
+    // Default to V1.x Refinement on initial view for compact scanning, with 1-click All Tracks & V1/V2/Exploring tabs
     const [activeTrack, setActiveTrack] = useState<'all' | RoadmapTrackId>(
-        'all',
+        'v1x',
     );
     const [activeStatus, setActiveStatus] = useState<'All' | RoadmapStatus>(
         'All',
     );
     const [query, setQuery] = useState('');
-    const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({
-        'v1x-advanced-intelligence': true,
-        'v1x-live-quality-eval': true,
-        'v1x-oss-release': true,
-    });
+    const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
     const normalizedQuery = query.trim().toLowerCase();
+    const isSearchingOrFiltering =
+        normalizedQuery.length > 0 || activeStatus !== 'All';
+
+    // When a user searches or picks a status pill, match across all tracks if current track yields nothing
+    const effectiveTrack = isSearchingOrFiltering ? 'all' : activeTrack;
 
     const filteredMilestones = useMemo(() => {
         return ROADMAP_MILESTONES.filter((item) => {
-            if (activeTrack !== 'all' && item.track !== activeTrack) {
+            if (effectiveTrack !== 'all' && item.track !== effectiveTrack) {
                 return false;
             }
             if (activeStatus !== 'All' && item.status !== activeStatus) {
@@ -91,13 +92,13 @@ export function RoadmapSection() {
                 .toLowerCase();
             return haystack.includes(normalizedQuery);
         });
-    }, [activeTrack, activeStatus, normalizedQuery]);
+    }, [effectiveTrack, activeStatus, normalizedQuery]);
 
     const groupedTracks = useMemo(() => {
         const tracksToShow =
-            activeTrack === 'all'
+            effectiveTrack === 'all'
                 ? ROADMAP_TRACKS
-                : ROADMAP_TRACKS.filter((t) => t.id === activeTrack);
+                : ROADMAP_TRACKS.filter((t) => t.id === effectiveTrack);
 
         return tracksToShow
             .map((track) => ({
@@ -105,7 +106,7 @@ export function RoadmapSection() {
                 items: filteredMilestones.filter((m) => m.track === track.id),
             }))
             .filter((group) => group.items.length > 0);
-    }, [activeTrack, filteredMilestones]);
+    }, [effectiveTrack, filteredMilestones]);
 
     const statusCounts = useMemo(() => {
         const counts: Record<RoadmapStatus, number> = {
@@ -134,6 +135,12 @@ export function RoadmapSection() {
         });
     };
 
+    const selectTrack = (track: 'all' | RoadmapTrackId) => {
+        setActiveTrack(track);
+        setActiveStatus('All');
+        setQuery('');
+    };
+
     const resetFilters = () => {
         setActiveTrack('all');
         setActiveStatus('All');
@@ -146,91 +153,72 @@ export function RoadmapSection() {
             aria-labelledby="roadmap-heading"
             className="border-y bg-card/45"
         >
-            <div className="mx-auto max-w-7xl px-5 py-12 md:px-10 md:py-16">
-                <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-                    <div className="max-w-3xl">
+            <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 md:px-10 md:py-14">
+                <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                    <div className="max-w-2xl">
                         <p className="text-xs font-semibold tracking-wider text-primary uppercase">
                             Public Development Roadmap
                         </p>
                         <h2
                             id="roadmap-heading"
-                            className="mt-1.5 text-2xl font-semibold tracking-tight md:text-3xl"
+                            className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl md:text-3xl"
                         >
-                            Where BIZMIND is today — and where it is heading
+                            Where BIZMIND is today — and what comes next
                         </h2>
-                        <p className="mt-2 text-sm leading-relaxed text-muted-foreground md:text-base">
-                            Every milestone is derived from repository
-                            documentation and explicitly distinguishes{' '}
+                        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                            Grounded in repository documentation with honest
+                            status separation across{' '}
                             <strong className="font-medium text-foreground">
-                                implemented &amp; tested code
-                            </strong>{' '}
-                            from{' '}
-                            <strong className="font-medium text-foreground">
-                                pending live evaluations
+                                implemented code
                             </strong>
                             ,{' '}
                             <strong className="font-medium text-foreground">
                                 publicly released milestones
                             </strong>
+                            ,{' '}
+                            <strong className="font-medium text-foreground">
+                                pending live evaluations
+                            </strong>
                             , and{' '}
                             <strong className="font-medium text-foreground">
-                                proposed future directions
+                                proposed future tracks
                             </strong>
-                            . No speculative release dates or synthetic
-                            completion percentages are shown.
+                            .
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                        <a
-                            href={`${REPO_URL}/issues`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="pixel-btn-outline h-9 px-3 text-xs"
-                        >
-                            <span>Track Tasks on GitHub Issues</span>
-                            <ExternalLink
-                                aria-hidden="true"
-                                className="size-3.5"
-                            />
-                        </a>
-                    </div>
+                    <a
+                        href={`${REPO_URL}/issues`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="pixel-btn-outline h-9 px-3 text-xs"
+                    >
+                        <span>GitHub Issues</span>
+                        <ExternalLink aria-hidden="true" className="size-3.5" />
+                    </a>
                 </div>
 
-                {/* Interactive Filter & Search Controls */}
-                <div className="pixel-panel mb-8 space-y-4 p-4 md:p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                {/* Compact Interactive Track, Status & Search Controls */}
+                <div className="pixel-panel mb-6 space-y-3 p-3.5 sm:p-4">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                         <div
                             role="tablist"
                             aria-label="Roadmap version tracks"
-                            className="flex flex-wrap gap-1.5"
+                            className="flex min-w-0 flex-wrap gap-1.5"
                         >
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeTrack === 'all'}
-                                onClick={() => setActiveTrack('all')}
-                                className={`cursor-pointer rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-                                    activeTrack === 'all'
-                                        ? 'border-primary bg-primary text-primary-foreground'
-                                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
-                                }`}
-                            >
-                                All Tracks ({ROADMAP_MILESTONES.length})
-                            </button>
                             {ROADMAP_TRACKS.map((track) => {
                                 const count = ROADMAP_MILESTONES.filter(
                                     (m) => m.track === track.id,
                                 ).length;
-                                const active = activeTrack === track.id;
+                                const active = effectiveTrack === track.id;
                                 return (
                                     <button
                                         key={track.id}
                                         type="button"
                                         role="tab"
                                         aria-selected={active}
-                                        onClick={() => setActiveTrack(track.id)}
-                                        className={`cursor-pointer rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                        onClick={() => selectTrack(track.id)}
+                                        className={`min-h-9 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors sm:min-h-8 sm:px-3 ${
                                             active
                                                 ? 'border-primary bg-primary text-primary-foreground'
                                                 : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
@@ -240,9 +228,22 @@ export function RoadmapSection() {
                                     </button>
                                 );
                             })}
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveTrack === 'all'}
+                                onClick={() => selectTrack('all')}
+                                className={`min-h-9 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-medium tabular-nums transition-colors sm:min-h-8 sm:px-3 ${
+                                    effectiveTrack === 'all'
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                                }`}
+                            >
+                                All Tracks ({ROADMAP_MILESTONES.length})
+                            </button>
                         </div>
 
-                        <div className="relative w-full sm:w-72">
+                        <div className="relative w-full min-w-0 lg:w-64">
                             <Search
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -253,22 +254,15 @@ export function RoadmapSection() {
                                 onChange={(event) =>
                                     setQuery(event.target.value)
                                 }
-                                placeholder="Search milestones (e.g. forecast, CSV, V2)..."
+                                placeholder="Search milestones..."
                                 aria-label="Search roadmap milestones"
                                 className="h-9 w-full rounded-md border border-input bg-background pr-3 pl-9 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none"
                             />
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                         <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                                <Filter
-                                    aria-hidden="true"
-                                    className="size-3.5"
-                                />
-                                Status:
-                            </span>
                             {STATUS_FILTERS.map((status) => {
                                 const active = activeStatus === status;
                                 const count =
@@ -281,7 +275,7 @@ export function RoadmapSection() {
                                         type="button"
                                         aria-pressed={active}
                                         onClick={() => setActiveStatus(status)}
-                                        className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                                        className={`min-h-8 cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
                                             active
                                                 ? 'border-primary bg-accent text-accent-foreground'
                                                 : 'border-border bg-background text-muted-foreground hover:bg-secondary hover:text-foreground'
@@ -306,47 +300,47 @@ export function RoadmapSection() {
                                 onClick={() => setAllVisible(true)}
                                 className="cursor-pointer font-medium text-primary underline-offset-4 hover:underline"
                             >
-                                Expand all
+                                Expand
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setAllVisible(false)}
                                 className="cursor-pointer font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                             >
-                                Collapse all
+                                Collapse
                             </button>
                         </div>
                     </div>
                 </div>
 
-                {/* Grouped Timeline Cards */}
+                {/* Compact Grouped Milestone Cards */}
                 {groupedTracks.length === 0 ? (
-                    <div className="pixel-panel flex flex-col items-center gap-3 p-10 text-center">
+                    <div className="pixel-panel flex flex-col items-center gap-3 p-8 text-center">
                         <p className="text-sm font-medium text-foreground">
                             No roadmap milestones match your current filter.
                         </p>
                         <button
                             type="button"
                             onClick={resetFilters}
-                            className="pixel-btn-outline h-8 cursor-pointer px-3 text-xs"
+                            className="pixel-btn-outline h-9 cursor-pointer px-3 text-xs"
                         >
                             Reset roadmap filters
                         </button>
                     </div>
                 ) : (
-                    <div className="space-y-9">
+                    <div className="space-y-6">
                         {groupedTracks.map(({ track, items }) => (
-                            <div key={track.id} className="space-y-4">
-                                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-3">
-                                    <div>
-                                        <h3 className="text-lg font-semibold tracking-tight">
+                            <div key={track.id} className="space-y-3">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-2.5">
+                                    <div className="min-w-0">
+                                        <h3 className="text-base font-semibold tracking-tight sm:text-lg">
                                             {track.label}
                                         </h3>
-                                        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground md:text-sm">
+                                        <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-muted-foreground">
                                             {track.description}
                                         </p>
                                     </div>
-                                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                                    <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
                                         {items.length}{' '}
                                         {items.length === 1
                                             ? 'milestone'
@@ -357,13 +351,13 @@ export function RoadmapSection() {
                                 {track.caveat && (
                                     <div className="pixel-callout pixel-callout-warning text-xs leading-relaxed text-muted-foreground">
                                         <strong className="font-semibold text-foreground">
-                                            Roadmap Notice:
+                                            Notice:
                                         </strong>{' '}
                                         {track.caveat}
                                     </div>
                                 )}
 
-                                <ol className="relative space-y-3 border-l-2 border-border pl-4 md:pl-6">
+                                <ol className="space-y-2.5">
                                     {items.map((item) => (
                                         <MilestoneCard
                                             key={item.id}
@@ -398,42 +392,35 @@ function MilestoneCard({
     const panelId = `milestone-panel-${item.id}`;
 
     return (
-        <li className="relative">
-            <span
-                aria-hidden="true"
-                className="absolute top-5 -left-[1.375rem] size-2.5 rounded-full border-2 border-card bg-primary md:-left-[1.875rem]"
-            />
+        <li className="min-w-0">
             <article className="pixel-panel overflow-hidden">
                 <button
                     type="button"
                     aria-expanded={expanded}
                     aria-controls={panelId}
                     onClick={onToggle}
-                    className="flex w-full cursor-pointer items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-secondary/45 md:p-5"
+                    className="flex w-full cursor-pointer items-start justify-between gap-3 p-3.5 text-left transition-colors hover:bg-secondary/45 sm:p-4"
                 >
-                    <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
                             <span className="rounded bg-secondary px-2 py-0.5 text-[11px] font-semibold text-secondary-foreground tabular-nums">
                                 {item.versionTag}
                             </span>
                             <span
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusBadgeStyle(item.status)}`}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusBadgeStyle(item.status)}`}
                             >
                                 <StatusIcon status={item.status} />
                                 {item.status}
                             </span>
-                            <span className="text-[11px] font-medium text-muted-foreground">
-                                {item.validationLevel}
-                            </span>
                         </div>
-                        <h4 className="text-sm font-semibold text-foreground md:text-base">
+                        <h4 className="text-sm font-semibold text-foreground">
                             {item.title}
                         </h4>
-                        <p className="text-xs leading-relaxed text-muted-foreground md:text-sm">
+                        <p className="text-xs leading-relaxed text-muted-foreground">
                             {item.summary}
                         </p>
                     </div>
-                    <span className="mt-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground">
+                    <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground">
                         {expanded ? (
                             <ChevronUp aria-hidden="true" className="size-4" />
                         ) : (
@@ -448,8 +435,14 @@ function MilestoneCard({
                 {expanded && (
                     <div
                         id={panelId}
-                        className="space-y-3 border-t bg-muted/35 px-4 py-3.5 text-xs md:px-5"
+                        className="space-y-3 border-t bg-muted/35 px-3.5 py-3 text-xs sm:px-4"
                     >
+                        <p className="font-medium text-foreground">
+                            Verification status:{' '}
+                            <span className="font-normal text-muted-foreground">
+                                {item.validationLevel}
+                            </span>
+                        </p>
                         <ul className="space-y-1.5 leading-relaxed text-muted-foreground">
                             {item.details.map((detail) => (
                                 <li
@@ -464,9 +457,9 @@ function MilestoneCard({
                                 </li>
                             ))}
                         </ul>
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1">
                             <span className="font-medium text-foreground">
-                                Source documentation:
+                                Evidence:
                             </span>
                             {item.evidenceLinks.map((link) => (
                                 <a
@@ -474,12 +467,12 @@ function MilestoneCard({
                                     href={repoBlob(link.path)}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                                    className="inline-flex max-w-full items-center gap-1 font-medium break-all text-primary underline-offset-4 hover:underline"
                                 >
                                     <span>{link.label}</span>
                                     <ExternalLink
                                         aria-hidden="true"
-                                        className="size-3"
+                                        className="size-3 shrink-0"
                                     />
                                 </a>
                             ))}

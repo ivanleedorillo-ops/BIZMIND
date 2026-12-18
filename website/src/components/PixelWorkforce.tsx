@@ -388,17 +388,19 @@ export function PixelWorkforceGroup({
                                 type="button"
                                 aria-pressed={active}
                                 onClick={() => onSelectRole?.(member.role)}
-                                className={`cursor-pointer px-1.5 py-2 transition-colors hover:bg-accent/60 ${
+                                className={`min-w-0 cursor-pointer px-1 py-2 transition-colors hover:bg-accent/60 sm:px-1.5 ${
                                     active ? 'bg-accent' : ''
                                 }`}
                             >
-                                <span className="flex items-center justify-center gap-1 text-xs font-semibold text-foreground">
+                                <span className="flex items-center justify-center gap-1 text-[11px] font-semibold text-foreground sm:text-xs">
                                     <span
                                         aria-hidden="true"
                                         className="size-1.5 shrink-0 rounded-full"
                                         style={{ backgroundColor: meta.accent }}
                                     />
-                                    {meta.name}
+                                    <span className="truncate">
+                                        {meta.name}
+                                    </span>
                                 </span>
                                 <span className="mt-0.5 hidden truncate text-[10px] text-muted-foreground sm:block">
                                     {meta.department}
