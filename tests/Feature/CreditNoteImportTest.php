@@ -8,10 +8,15 @@ use App\Models\Business;
 use App\Models\Sale;
 use App\Models\User;
 use App\Services\Analytics\AnalyticsSnapshots;
+use App\Services\Analytics\DataCoverageIntelligence;
 use App\Services\Analytics\SalesAnalytics;
 use App\Services\Analytics\SalesWindow;
+use App\Services\DataImport\CustomerFields;
 use App\Services\DataImport\SalesImports;
+use App\Services\Workflows\WorkflowEvidence;
+use App\Services\Workflows\WorkflowOutput;
 use App\Services\Workflows\Workflows;
+use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -52,6 +57,28 @@ class CreditNoteImportTest extends TestCase
         $this->assertSame([4478, 46, '1954774.77', '797258.73', '40.79', '167932.98', '-25812.51'], [
             $summary['transactions'], $summary['credit_notes'], $summary['revenue'], $summary['gross_profit'], $summary['gross_margin'], $summary['shipping'], $summary['signed_credit_net'],
         ]);
+        $customers = $snapshot->metrics_and_provenance['customer_intelligence'];
+        $accountLabel = CustomerFields::label(CustomerFields::key($business->id, $import->source_system, 'CUST-014'));
+        $this->assertSame(393, $customers['observed_customers']);
+        $this->assertSame('available', $customers['availability']);
+        $this->assertSame(['225099.29', '391647.32', '529323.47', '461347.99', '347356.70'], array_column($customers['years'], 'net_revenue'));
+        $this->assertCount(60, $customers['months']);
+        $this->assertCount(20, $customers['quarters']);
+        $this->assertSame('101138.82', collect($customers['dimensions']['region'])->firstWhere('label', 'London & South East')['shipping']);
+        $this->assertSame('29.15', collect($customers['dimensions']['channel'])->firstWhere('label', 'Wholesale Cafes')['after_shipping_margin']);
+        $this->assertSame('31.54', $customers['concentration'][1]);
+        $this->assertSame('629325.75', (string) array_reduce($customers['years'], static fn ($total, $row) => $total->plus($row['after_shipping']), BigDecimal::zero()));
+        $account = $customers['comparison']['largest_account_decline'];
+        $this->assertSame([$accountLabel, '616580.12', '211444.97', '39823.40', '45.83', '-171621.57', '2025-03-29', '57630.28'], [
+            $account['label'], $account['net_revenue'], $account['prior'], $account['current'], $account['prior_share'], $account['change'], $account['last_activity'], $account['other_accounts_change'],
+        ]);
+        $this->assertSame('-113991.29', $customers['comparison']['change']);
+        $this->assertSame(['22.00', '31649.05', '14.97', 96], array_values(array_intersect_key($account['prior_profitability'],
+            array_flip(['discount_rate', 'after_shipping', 'after_shipping_margin', 'purchases']))));
+        $this->assertSame(['23.00', '5835.16', '14.65', 18], array_values(array_intersect_key($account['current_profitability'],
+            array_flip(['discount_rate', 'after_shipping', 'after_shipping_margin', 'purchases']))));
+        $this->assertStringNotContainsString('CUST-014', json_encode($customers, JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('DTC-', json_encode($customers, JSON_THROW_ON_ERROR));
 
         $engine = app(Workflows::class);
         $run = $engine->start($business, $owner, mode: 'mock', inputImportId: $import->id);
@@ -63,7 +90,26 @@ class CreditNoteImportTest extends TestCase
             $engine->run($business->id, $run->id, $task->id);
         }
         $this->assertSame('completed', $run->refresh()->status);
-        $items = $business->reports()->sole()->content['evidence']['items'];
+        $report = $business->reports()->sole()->content;
+        $consultancy = $report['consultancy'];
+        $items = $report['evidence']['items'];
+        $this->assertSame('hybrid', $consultancy['operating_model']['key']);
+        $this->assertFalse($consultancy['operating_model']['storefront']);
+        $this->assertSame('review_major_account', $consultancy['recommendations'][0]['id']);
+        $this->assertSame('review_fulfillment_cost', $consultancy['recommendations'][1]['id']);
+        $roadmap = collect($consultancy['roadmap_30_60_90'])->firstWhere('phase', 'First 30 Days');
+        $this->assertSame('Day 7 review', collect($roadmap['actions'])->firstWhere('recommendation_id', 'review_major_account')['target']);
+        $this->assertSame('Day 30 review', collect($roadmap['actions'])->firstWhere('recommendation_id', 'review_fulfillment_cost')['target']);
+        $this->assertStringContainsString('113,991.29', $consultancy['executive_summary']['headline']);
+        $this->assertNotContains('test_product_visibility', array_column($consultancy['recommendations'], 'id'));
+        $this->assertStringNotContainsString('shelf', json_encode($consultancy['marketing_strategies'], JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('CUST-014', json_encode($report, JSON_THROW_ON_ERROR));
+        $this->assertNotEmpty($consultancy['customer_scenarios']);
+        foreach ($run->tasks as $task) {
+            $outbound = json_encode(app(WorkflowOutput::class)->request($run, $task), JSON_THROW_ON_ERROR);
+            $this->assertStringNotContainsString('CUST-014', $outbound);
+            $this->assertStringNotContainsString($accountLabel, $outbound);
+        }
         $this->assertSame(4478, $items['sales.transactions']['value']);
         $this->assertSame('-25812.51', $items['sales.signed_credit_net']['value']);
         $this->assertSame('167932.98', $items['sales.shipping']['value']);
@@ -74,6 +120,114 @@ class CreditNoteImportTest extends TestCase
         $this->assertCount(47, preg_split('/\R/', trim($export)));
         $this->assertStringNotContainsString(',sale,', $export);
         $this->assertStringContainsString('credit_note,Returned', $export);
+
+        $saved = $business->reports()->where('ai_workflow_id', $run->id)->sole();
+        $resolve = route('businesses.reports.resolve-account', [$business, $saved]);
+        $this->postJson($resolve, ['account' => $accountLabel])->assertOk()->assertJson([
+            'identifier' => 'CUST-014', 'source' => $import->source_system,
+        ])->assertHeader('Cache-Control', 'no-store, private');
+        $viewer = User::factory()->create();
+        $business->members()->create(['user_id' => $viewer->id, 'role' => BusinessRole::Viewer]);
+        $this->actingAs($viewer)->postJson($resolve, ['account' => $accountLabel])->assertForbidden();
+        $other = Business::factory()->create();
+        $other->members()->create(['user_id' => $viewer->id, 'role' => BusinessRole::Owner]);
+        $this->postJson(route('businesses.reports.resolve-account', [$other, $saved]), ['account' => $accountLabel])->assertNotFound();
+        $this->actingAs($owner)->get(route('businesses.reports.export', [$business, $saved]))
+            ->assertOk()->assertDontSee('CUST-014');
+
+        app(DataCoverageIntelligence::class)->confirmCoverage($business, $import, $owner, 'complete');
+        $restricted = $engine->start($business->fresh(), $owner, mode: 'mock', source: $import->source_system, period: 'auto');
+        for ($step = 0; $step < 20; $step++) {
+            $task = $restricted->tasks()->whereIn('status', ['queued', 'waiting'])->where('available_at', '<=', now())->orderBy('id')->first();
+            if ($task === null) {
+                break;
+            }
+            $engine->run($business->id, $restricted->id, $task->id);
+        }
+        $this->assertSame('completed', $restricted->refresh()->status);
+        $content = $business->reports()->where('ai_workflow_id', $restricted->id)->sole()->content;
+        $plan = $content['consultancy'];
+        $this->assertSame('347356.70', $content['evidence']['items']['sales.revenue']['value']);
+        $this->assertSame('2025-01-01', $plan['comparison_scopes']['primary']['from']);
+        $this->assertSame('2021-01-01', $plan['historical_context']['from']);
+        $this->assertSame('confirmed', $plan['historical_context']['customers']['comparison']['status']);
+        $this->assertSame('-171621.57', $content['evidence']['items']['customer.account_decline']['value']);
+        $this->assertSame('review_major_account', $plan['recommendations'][0]['id']);
+        $this->assertSame('28946.39', $plan['scenarios']['baseline']['monthly_revenue']);
+        $this->assertSame('32579.58', $plan['scenarios']['historical_baseline']['monthly_revenue']);
+        $this->assertContains('Days 31–60', array_column($plan['roadmap_30_60_90'], 'phase'));
+        $this->assertSame(count($plan['recommendations']), $plan['validation']['recommendation_coverage']['kpi_covered']);
+        $this->assertSame('unverified', $plan['customer_capabilities']['cancellation_and_permanent_churn']);
+        $this->assertSame(49, $plan['forecast_outlook']['training_window_comparison']['origins']);
+        $this->assertGreaterThan(250, $plan['forecast_outlook']['training_window_comparison']['available_weeks']);
+        $pressure = $content['evidence']['intelligence']['trading']['material_cost_pressure'];
+        $this->assertTrue($pressure === null || BigDecimal::of($pressure['higher_cost_at_observed_units'])->isGreaterThan('0.57'));
+        $this->assertSame($report, $saved->refresh()->content);
+
+        $earlier = $engine->start($business->fresh(), $owner, mode: 'mock', source: $import->source_system,
+            period: 'custom', from: '2024-01-01', to: '2024-09-30');
+        $earlierEvidence = app(WorkflowEvidence::class)->prepare($earlier);
+        $earlierHistory = $earlierEvidence['evidence']['intelligence']['historical_context'];
+        $earlierForecast = $business->forecasts()->findOrFail($earlierEvidence['forecast_id']);
+        $this->assertSame('2024-09-30', $earlierHistory['to']);
+        $this->assertSame(2023, $earlierHistory['customers']['comparison']['to_year']);
+        $this->assertSame('2024-09-29', $earlierForecast->cutoff_date);
+        $forecastHistory = $earlierForecast->forecast_and_evaluation['history'];
+        $this->assertSame('2024-09-29', $forecastHistory[array_key_last($forecastHistory)]['to']);
+    }
+
+    public function test_customer_backfill_is_optional_scoped_and_preserves_prior_revisions(): void
+    {
+        [$business, $owner] = $this->workspace();
+        $service = app(SalesImports::class);
+        $csv = "sale_id,line_id,sale_date,sku,quantity,unit_price,unit_cost,product_name,account_id,client_segment,email\n"
+            ."S1,L1,2025-10-01,ONE,1,10,4,Coffee,private-394,Wholesale,private@example.test\n"
+            ."S2,L2,2025-10-02,ONE,1,10,4,Coffee,,Wholesale,second@example.test\n";
+        $result = $service->smartImport($business, $owner, UploadedFile::fake()->createWithContent('accounts.csv', $csv), allowAi: false);
+        $this->assertTrue($result['auto_committed'], $result['reason'] ?? '');
+        $import = $result['import'];
+        $business->refresh();
+        $existing = $business->sales()->where('external_id', 'S1')->sole();
+        $key = CustomerFields::key($business->id, $import->source_system, 'private-394');
+        $this->assertSame($key, $existing->customer_key);
+        $this->assertSame('Wholesale', $existing->customer_segment);
+        $this->assertNotSame($key, CustomerFields::key($business->id + 1, $import->source_system, 'private-394'));
+        $this->assertNotSame($key, CustomerFields::key($business->id, 'other-pos', 'private-394'));
+        $this->assertStringNotContainsString('private-394', json_encode($import->ingestion_metadata, JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('private@example.test', json_encode($import->ingestion_metadata, JSON_THROW_ON_ERROR));
+
+        $mapping = $import->column_mapping;
+        unset($mapping['customer_id'], $mapping['customer_segment']);
+        $import->update(['column_mapping' => $mapping]);
+        $business->sales()->update(['customer_key' => null, 'customer_segment' => null]);
+        $analytics = app(SalesAnalytics::class);
+        $window = new SalesWindow('2025-10-01', '2025-10-02', 'day', $import->source_system);
+        $before = $analytics->build($business, $window, [$import->source_system]);
+        $this->assertSame('present_unprocessed', $before['customer_intelligence']['availability']);
+        $this->assertSame(2, $service->backfillCustomerIdentity($business, $import->id, $owner));
+        $this->assertSame(0, $service->backfillCustomerIdentity($business, $import->id, $owner));
+        $past = $analytics->build($business, $window, [$import->source_system]);
+        $this->assertNull($past['customer_intelligence']['observed_customers']);
+        $after = $analytics->build($business->refresh(), $window, [$import->source_system]);
+        $this->assertSame($before['summary'], $after['summary']);
+        $this->assertSame('partial', $after['customer_intelligence']['availability']);
+        $this->assertSame(1, $after['customer_intelligence']['identified_documents']);
+        $this->assertSame(1, $after['customer_intelligence']['observed_customers']);
+    }
+
+    public function test_ambiguous_customer_columns_do_not_block_financial_import_or_guess_an_identity(): void
+    {
+        [$business, $owner] = $this->workspace();
+        $csv = "sale_id,line_id,sale_date,sku,quantity,unit_price,unit_cost,product_name,customer_id,account_id\n"
+            ."S1,L1,2025-10-01,ONE,1,10,4,Coffee,one-account,another-account\n";
+        $result = app(SalesImports::class)->smartImport($business, $owner, UploadedFile::fake()->createWithContent('ambiguous-accounts.csv', $csv), allowAi: false);
+        $this->assertTrue($result['auto_committed'], $result['reason'] ?? '');
+        $this->assertNull($business->sales()->sole()->customer_key);
+        $source = $result['import']->source_system;
+        $metrics = app(SalesAnalytics::class)->build($business->refresh(), new SalesWindow('2025-10-01', '2025-10-01', 'day', $source), [$source]);
+        $this->assertSame('10.00', $metrics['summary']['revenue']);
+        $this->assertSame('present_unmapped', $metrics['customer_intelligence']['availability']);
+        $this->assertNull($metrics['customer_intelligence']['observed_customers']);
     }
 
     public function test_invoices_with_identical_values_remain_distinct_and_repeated_credit_lines_are_skipped(): void

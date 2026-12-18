@@ -7,8 +7,10 @@ use App\Enums\WorkflowRole;
 use App\Jobs\RunWorkflowTask;
 use App\Models\AiTask;
 use App\Models\AiWorkflow;
+use App\Models\AnalyticsResult;
 use App\Models\Business;
 use App\Models\User;
+use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\ImportOptions;
 use App\Services\DataImport\SalesImports;
 use App\Services\Workflows\MockWorkflowProvider;
@@ -143,6 +145,74 @@ class WorkflowTest extends TestCase
         $this->get(route('businesses.headquarters', ['business' => $other, 'panel' => 'plan', 'report' => $plan->id]))->assertNotFound();
     }
 
+    public function test_a_current_fingerprint_cannot_reuse_a_report_with_old_calculations(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner, 'synthetic-weekly-forecast.csv', 'weekly', ['2025-12-08', '2026-12-06']);
+        $first = $this->start($business);
+        $this->drain($first);
+        $first->refresh();
+        $report = $business->reports()->sole();
+        $url = route('businesses.reports.show', [$business, $report]);
+        $saved = $report->content;
+
+        $this->assertSame(SalesAnalytics::VERSION, $first->calculation_version);
+        $this->get($url)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('workflow.revision', 1)->where('latestRevision', 1)
+            ->where('historicalCalculation', false)
+            ->where('report.evidence.calculation.analytics_version', SalesAnalytics::VERSION)
+            ->where('report.evidence.calculation.forecast_analytics_version', SalesAnalytics::VERSION));
+
+        // Reproduce a worker that saved an older forecast snapshot under a new request fingerprint.
+        $forecast = $first->forecast->replicate();
+        $forecast->analytics_result_id = $this->olderSnapshot($first->forecast->analyticsResult)->id;
+        $forecast->save();
+        $first->update(['forecast_id' => $forecast->id]);
+        $this->get($url)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('workflow.revision', 1)->where('latestRevision', 1)->where('historicalCalculation', true));
+
+        $first->update(['analytics_result_id' => $this->olderSnapshot($first->analyticsResult)->id, 'calculation_version' => null]);
+        $replacement = $this->start($business);
+        $this->assertNotSame($first->id, $replacement->id);
+        $this->assertSame($first->fingerprint, $replacement->fingerprint);
+        $this->drain($replacement);
+        $this->assertSame('completed', $replacement->refresh()->status);
+        $this->post(route('businesses.workflows.store', $business))
+            ->assertRedirect(route('businesses.workflows.show', [$business, $replacement]));
+        $this->assertSame(2, $business->workflows()->count());
+        $this->assertSame($saved, $report->refresh()->content);
+        $this->assertSame('completed', $first->refresh()->status);
+
+        $current = $business->reports()->where('ai_workflow_id', $replacement->id)->sole();
+        $this->import($business, $owner, 'synthetic-retail.csv', 'retail');
+        $this->get(route('businesses.reports.show', [$business, $current]))->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('workflow.revision', 1)->where('latestRevision', 2)->where('historicalCalculation', false));
+        $this->get($url)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('workflow.revision', 1)->where('latestRevision', 2)->where('historicalCalculation', true));
+    }
+
+    public function test_a_worker_cannot_run_tasks_for_a_different_calculation_version(): void
+    {
+        [$business, $owner] = $this->tenant();
+        $this->import($business, $owner);
+        $workflow = $this->start($business);
+        $workflow->update(['calculation_version' => SalesAnalytics::VERSION + 1]);
+        $this->runTask($workflow, $workflow->tasks()->sole());
+        $this->assertSame('calculation_version_mismatch', $workflow->refresh()->failure_code);
+        $this->assertNull($workflow->analytics_result_id);
+        $this->assertSame('failed', $workflow->status);
+
+        $replacement = $this->start($business);
+        $this->runTask($replacement, $replacement->tasks()->sole());
+        $replacement->refresh()->update(['analytics_result_id' => $this->olderSnapshot($replacement->analyticsResult)->id]);
+        $this->drain($replacement);
+
+        $this->assertSame('calculation_version_mismatch', $replacement->refresh()->failure_code);
+        $this->assertSame('failed', $replacement->status);
+        $this->assertDatabaseCount('api_usage_logs', 0);
+        $this->assertDatabaseCount('strategic_plans', 0);
+    }
+
     public function test_only_owner_can_start_or_cancel_and_membership_scopes_replay_and_plans(): void
     {
         [$business, $owner] = $this->tenant();
@@ -191,7 +261,7 @@ class WorkflowTest extends TestCase
 
         $workflow = $this->start($business);
         $this->drain($workflow);
-        $this->assertSame('invalid_output', $workflow->refresh()->failure_code);
+        $this->assertSame('invalid_evidence', $workflow->refresh()->failure_code);
         $this->assertSame('failed', $workflow->status);
         $this->assertDatabaseHas('api_usage_logs', ['status' => 'settled', 'accounted_microusd' => 14]);
         $this->assertDatabaseCount('strategic_plans', 0);
@@ -336,6 +406,17 @@ class WorkflowTest extends TestCase
         $this->actingAs($user);
 
         return [$business, $user];
+    }
+
+    private function olderSnapshot(AnalyticsResult $snapshot): AnalyticsResult
+    {
+        $older = $snapshot->replicate()->fill([
+            'snapshot_key' => hash('sha256', 'older-'.$snapshot->snapshot_key),
+            'calculation_version' => SalesAnalytics::VERSION - 1,
+        ]);
+        $older->save();
+
+        return $older;
     }
 
     /** @param array{string, string}|null $coverage */

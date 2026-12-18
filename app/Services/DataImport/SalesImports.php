@@ -302,6 +302,85 @@ class SalesImports
         }, 3);
     }
 
+    /**
+     * Add scoped customer references to existing invoice documents using their recorded source rows.
+     * The private source, financial columns, and published evidence are retained.
+     */
+    public function backfillCustomerIdentity(Business $business, int $importId, User $owner): int
+    {
+        return DB::transaction(function () use ($business, $importId, $owner) {
+            $locked = Business::query()->lockForUpdate()->findOrFail($business->id);
+            Gate::forUser($owner)->authorize('update', $locked);
+            $import = $locked->imports()->lockForUpdate()->findOrFail($importId);
+            $mapping = $import->column_mapping ?? [];
+            if ($import->status !== ImportStatus::Committed || $import->dataset_type !== DatasetClassifier::TYPE_DETAILED
+                || $import->superseded_revision !== null || ! isset($mapping['sale_id'], $mapping['sale_date'])) {
+                throw ValidationException::withMessages(['customer' => 'Choose a current committed detailed import with original invoice IDs and dates.']);
+            }
+            if ($locked->workflows()->whereIn('status', AiWorkflow::ACTIVE)->exists()) {
+                throw ValidationException::withMessages(['customer' => 'Wait for the active analysis before enriching the source.']);
+            }
+            if (array_key_exists('customer_id', $mapping)) {
+                if ($mapping['customer_id'] === null) {
+                    throw ValidationException::withMessages(['customer' => 'This import explicitly omitted customer identifiers.']);
+                }
+
+                return 0;
+            }
+            $csv = $this->read($import);
+            $columns = [];
+            foreach ($csv->headers as $index => $header) {
+                if (($field = CustomerFields::column($header)) !== null) {
+                    $columns[$field][] = $index;
+                }
+            }
+            if (count($columns['customer_id'] ?? []) !== 1 || count($columns['customer_segment'] ?? []) > 1) {
+                throw ValidationException::withMessages(['customer' => 'A single unambiguous customer identifier column is required.']);
+            }
+            $sourceRows = DB::table('transaction_items as item')
+                ->join('transactions as document', 'document.id', '=', 'item.transaction_id')
+                ->where('document.business_id', $locked->id)->where('document.data_import_id', $import->id)
+                ->select(['item.source_row_number', 'document.id', 'document.external_id', 'document.business_date'])->get()
+                ->keyBy('source_row_number');
+            $updates = [];
+            $format = $import->format_options['date_format'] ?? 'Y-m-d';
+            foreach ($csv->rows() as $row => $cells) {
+                $document = $sourceRows[$row] ?? null;
+                if ($document === null) {
+                    continue;
+                }
+                if ($cells === null || strtoupper(trim($cells[$mapping['sale_id']] ?? '')) !== $document->external_id
+                    || ValueNormalizer::parseDate($cells[$mapping['sale_date']] ?? '', $format, true) !== $document->business_date) {
+                    throw ValidationException::withMessages(['customer' => 'The mapped source row no longer matches its stored document. No updates were made.']);
+                }
+                $sourceRows->forget($row);
+                $key = CustomerFields::key($locked->id, $import->source_system, $cells[$columns['customer_id'][0]] ?? '');
+                $segment = CustomerFields::segment($cells[$columns['customer_segment'][0] ?? -1] ?? '');
+                $current = $updates[$document->id] ?? ['customer_key' => null, 'customer_segment' => null];
+                foreach (['customer_key' => $key, 'customer_segment' => $segment] as $field => $value) {
+                    if ($current[$field] !== null && $value !== null && $current[$field] !== $value) {
+                        throw ValidationException::withMessages(['customer' => 'A stored document contains conflicting customer fields.']);
+                    }
+                    $current[$field] ??= $value;
+                }
+                $updates[$document->id] = $current;
+            }
+            if ($sourceRows->isNotEmpty() || $updates === []) {
+                throw ValidationException::withMessages(['customer' => 'Stored documents could not all be matched to the original file.']);
+            }
+            $revision = $locked->data_revision + 1;
+            foreach ($updates as $id => $fields) {
+                $locked->sales()->whereKey($id)->update([...$fields, 'customer_revision' => $revision]);
+            }
+            $import->update(['column_mapping' => [...$mapping, 'customer_id' => $columns['customer_id'][0], 'customer_segment' => $columns['customer_segment'][0] ?? null]]);
+            $locked->increment('data_revision');
+            $locked->auditLogs()->create(['actor_user_id' => $owner->id, 'action' => 'sales_import.customers_enriched',
+                'occurred_at' => now(), 'safe_metadata' => ['import_id' => $import->id, 'documents' => count($updates), 'revision' => $revision]]);
+
+            return count($updates);
+        }, 3);
+    }
+
     private function automaticOptions(array $semantic, array $profile, ?DataImport $import = null): ImportOptions
     {
         $mapping = $semantic['mapping'];
@@ -684,6 +763,8 @@ class SalesImports
                 'data_import_id' => $current->id, 'source_system' => $options->source,
                 'external_id' => $saleData['external_id'], 'business_date' => $saleData['date'],
                 'source_fingerprint' => $saleData['fingerprint'],
+                'customer_key' => $saleData['customer_key'],
+                'customer_segment' => $saleData['customer_segment'],
                 ...$saleData['document'],
             ]);
 
@@ -705,6 +786,28 @@ class SalesImports
         if ($rows !== []) {
             DB::table('transaction_items')->insert($rows);
         }
+    }
+
+    public function resolveCustomerIdentifier(DataImport $import, string $key): ?string
+    {
+        $column = $import->column_mapping['customer_id'] ?? null;
+        if ($column === null || $import->source_system === null) {
+            return null;
+        }
+        try {
+            $csv = $this->read($import);
+        } catch (ValidationException) {
+            return null;
+        }
+        foreach ($csv->rows() as $cells) {
+            $identifier = trim($cells[$column] ?? '');
+            $candidate = CustomerFields::key($import->business_id, $import->source_system, $identifier);
+            if ($candidate !== null && hash_equals($key, $candidate)) {
+                return $identifier;
+            }
+        }
+
+        return null;
     }
 
     private function read(DataImport $import): CsvFile

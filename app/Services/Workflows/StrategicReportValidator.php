@@ -87,6 +87,11 @@ final class StrategicReportValidator
 
         $c = $plan['consultancy'];
         $this->reconcileFinancials($c['financial_analysis'] ?? []);
+        $annual = $c['historical_context']['customers']['comparison'] ?? $c['customer_intelligence']['comparison'] ?? null;
+        if ($annual !== null) {
+            $this->reconcileDrivers($annual);
+            $checks[] = 'annual_revenue_driver_reconciliation';
+        }
         foreach ($c['summary_performance']['total'] ?? [] as $totals) {
             $grossProfit = $this->decimal($totals['gross_profit'] ?? null);
             $shipping = $this->decimal($totals['shipping'] ?? null);
@@ -273,7 +278,7 @@ final class StrategicReportValidator
         $kpiCovered = [];
         foreach ($c['kpi_framework'] ?? [] as $kpi) {
             $rid = (string) ($kpi['recommendation_id'] ?? '');
-            if (isset($recById[$rid])) {
+            if (isset($recById[$rid]) && $this->hasCompleteKpi($kpi)) {
                 $kpiCovered[$rid] = true;
             }
         }
@@ -328,10 +333,10 @@ final class StrategicReportValidator
                 $c['kpi_framework'][] = [
                     'name' => (string) ($rec['title'] ?? $id),
                     'definition' => $objectives[0] ?? (string) ($rec['objective'] ?? 'Owner-defined measure for this recommendation.'),
-                    'baseline' => 'Establish the recorded baseline before setting a target',
+                    'baseline' => 'Baseline pending measurement',
                     'baseline_period' => 'Current analysis period',
                     'proposed_target' => $objectives[0] ?? 'Owner-defined target, reviewed each cycle',
-                    'formula' => 'Owner-defined; review the measurable objective each cycle',
+                    'formula' => $objectives[0] ?? 'Measure the stated objective at each checkpoint',
                     'unit' => 'Owner-defined',
                     'frequency' => 'Monthly',
                     'owner' => (string) ($rec['owner'] ?? 'Business owner'),
@@ -344,6 +349,14 @@ final class StrategicReportValidator
             }
         }
 
+        $renderedRoadmap = collect($c['roadmap_30_60_90'] ?? [])->flatMap(static fn (array $phase) => array_column($phase['actions'], 'recommendation_id'))->unique();
+        $renderedKpis = collect($c['kpi_framework'] ?? [])->filter($this->hasCompleteKpi(...))->pluck('recommendation_id')->unique();
+        $roadmapCount = $renderedRoadmap->intersect(array_keys($recById))->count();
+        $kpiCount = $renderedKpis->intersect(array_keys($recById))->count();
+        if ($roadmapCount !== count($recById) || $kpiCount !== count($recById)) {
+            throw new DomainException('Published priorities require a complete roadmap and KPI coverage.');
+        }
+
         $c['validation'] = [
             'passed' => true,
             'checks_run' => count($checks),
@@ -352,8 +365,8 @@ final class StrategicReportValidator
             'review_warnings' => $this->reviewRecommendations($c['recommendations'] ?? [], $items),
             'recommendation_coverage' => [
                 'recommendations' => count($recById),
-                'roadmap_covered' => count($recById),
-                'kpi_covered' => count($recById),
+                'roadmap_covered' => $roadmapCount,
+                'kpi_covered' => $kpiCount,
                 'roadmap_gaps_closed' => count($missingRoadmap),
                 'kpi_gaps_closed' => count($missingKpi),
             ],
@@ -363,6 +376,45 @@ final class StrategicReportValidator
         $plan['consultancy'] = $c;
 
         return $plan;
+    }
+
+    private function hasCompleteKpi(array $kpi): bool
+    {
+        foreach (['name', 'baseline', 'baseline_period', 'proposed_target', 'formula', 'owner', 'review_date'] as $key) {
+            if (trim((string) ($kpi[$key] ?? '')) === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function reconcileDrivers(?array $comparison): void
+    {
+        if ($comparison === null) {
+            return;
+        }
+        $change = BigDecimal::of($comparison['change']);
+        foreach ($comparison['drivers'] as $driver) {
+            $reconciled = BigDecimal::of($driver['other_change']);
+            foreach ([...$driver['declines'], ...$driver['gains']] as $row) {
+                if (! BigDecimal::of($row['current'])->minus($row['prior'])->isEqualTo($row['change'])) {
+                    throw new DomainException('A revenue driver does not reconcile to the two observed periods.');
+                }
+                $reconciled = $reconciled->plus($row['change']);
+            }
+            if (! $reconciled->isEqualTo($change)) {
+                throw new DomainException('A revenue dimension does not reconcile to the annual change.');
+            }
+        }
+        $largest = $comparison['largest_account_decline'];
+        if ($largest !== null && ! BigDecimal::of($largest['change'])->plus($largest['other_accounts_change'])->isEqualTo($change)) {
+            throw new DomainException('The major account change and remaining sales do not reconcile.');
+        }
+        if ($comparison['purchase_frequency_effect'] !== null
+            && ! BigDecimal::of($comparison['purchase_frequency_effect'])->plus($comparison['purchase_value_effect'])->plus($comparison['credit_effect'])->isEqualTo($change)) {
+            throw new DomainException('Purchase frequency, value, and credits do not reconcile to the annual change.');
+        }
     }
 
     private function reconcileFinancials(array $analysis): void

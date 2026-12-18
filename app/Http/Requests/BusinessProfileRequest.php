@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Business;
 use App\Models\User;
+use App\Services\Analytics\OperatingModel;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -31,6 +32,7 @@ class BusinessProfileRequest extends FormRequest
             'business_type_id' => ['required', 'integer', Rule::exists('business_types', 'id')],
             'currency_code' => ['required', Rule::in(self::CURRENCIES)],
             'timezone' => ['required', 'string', 'max:64', 'timezone:all'],
+            'operating_model' => ['nullable', Rule::in(array_keys(OperatingModel::LABELS))],
         ];
     }
 }

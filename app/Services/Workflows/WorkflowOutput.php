@@ -15,6 +15,14 @@ final class WorkflowOutput
     public function materialSalesOptions(array $items): array
     {
         $options = [];
+        if ((float) ($items['customer.account_decline']['value'] ?? 0) < 0 && (float) ($items['customer.prior_share']['value'] ?? 0) >= 10) {
+            $options['review_major_account'] = 'customer.account_decline';
+        } elseif ((float) ($items['sales.annual_growth_rate']['value'] ?? 0) <= -10) {
+            $options['review_annual_decline'] = 'sales.annual_change';
+        }
+        if ((float) ($items['sales.shipping_rate']['value'] ?? 0) >= 5) {
+            $options['review_fulfillment_cost'] = 'sales.shipping_rate';
+        }
         if (($items['summary.contribution_loss']['value'] ?? null) !== null) {
             $options['investigate_contribution_loss'] = 'summary.contribution_loss';
         }
@@ -70,6 +78,7 @@ final class WorkflowOutput
         $marketingOptions = ($items['product.leading_revenue']['value'] ?? null) === null
             ? ['measure_order_baseline' => ($items['sales.transactions']['value'] ?? null) !== null ? 'sales.transactions' : 'sales.revenue']
             : [($task->revision_number === 0 ? 'test_product_visibility' : 'compare_product_visibility') => 'product.leading_revenue'];
+        $operating = $intel['operating_model'] ?? [];
         if (($items['product.profit_opportunity']['value'] ?? null) !== null) {
             $marketingOptions['promote_high_margin_products'] = 'product.profit_opportunity';
         }
@@ -81,6 +90,15 @@ final class WorkflowOutput
                 ? 'product.top_profit'
                 : 'trading.observed_pair';
         }
+        if (! empty($operating['channels']) && empty($operating['storefront'])) {
+            $marketingOptions = array_intersect_key($materialOptions, ['review_major_account' => true, 'review_fulfillment_cost' => true])
+                + (in_array('ecommerce', $operating['channels'], true)
+                    ? ['market_online_catalog' => 'sales.revenue']
+                    : ['review_channel_delivery' => 'sales.revenue']);
+            if (isset($materialOptions['review_major_account']) && in_array('wholesale', $operating['channels'], true)) {
+                $marketingOptions['diversify_b2b_accounts'] = 'customer.prior_share';
+            }
+        }
 
         $options = match ($task->role_code) {
             WorkflowRole::Sales => $salesOptions,
@@ -91,7 +109,14 @@ final class WorkflowOutput
         };
         $claims = in_array($task->role_code, [WorkflowRole::Review, WorkflowRole::Strategy], true)
             ? $this->latestFindings($workflow) : $options;
-        $visibleEvidence = array_intersect_key($items, array_flip(array_values(array_intersect_key($claims, $options))));
+        $relevantIds = array_values(array_intersect_key($claims, $options));
+        $visibleEvidence = array_intersect_key($items, array_flip($relevantIds));
+        if ($task->role_code !== WorkflowRole::Data) {
+            $supplementalIds = ['sales.annual_change', 'sales.annual_growth_rate', 'sales.channel_annual_gain', 'sales.shipping_rate',
+                'customer.observed_count', 'customer.account_decline', 'customer.prior_share', 'customer.other_change',
+                'customer.current_discount_rate', 'customer.current_after_shipping', 'customer.current_after_shipping_margin'];
+            $visibleEvidence += array_filter(array_intersect_key($items, array_flip($supplementalIds)), static fn (array $item) => $item['value'] !== null);
+        }
         $evidence = array_map(static fn (array $item) => [
             'value' => $item['value'], 'unit' => $item['unit'], 'period' => $item['period'],
         ], $visibleEvidence);
@@ -100,6 +125,11 @@ final class WorkflowOutput
 
         return new WorkflowRequest($workflow->workflow_version, $workflow->model, $task->role_code, $task->revision_number, $evidence, $options, [
             'reporting_frequency' => $quality['reporting_frequency'] ?? null,
+            'operating_model' => [
+                'key' => $operating['key'] ?? 'unverified',
+                'channels' => $operating['channels'] ?? [],
+                'storefront' => $operating['storefront'] ?? false,
+            ],
             'measures' => $capabilities,
         ]);
     }
@@ -130,7 +160,7 @@ final class WorkflowOutput
                 continue;
             }
             foreach ($task->output['findings'] as $finding) {
-                $reports[$finding['id']] = $value($finding, $task);
+                $reports[$finding['id']] ??= $value($finding, $task);
             }
         }
 
@@ -168,11 +198,19 @@ final class WorkflowOutput
             ],
             WorkflowRole::Data => throw ValidationException::withMessages(['output' => 'Data preparation has no provider output.']),
         };
-        Validator::make(['output' => $output], $rules)->validate();
+        $validator = Validator::make(['output' => $output], $rules);
+        if ($validator->fails()) {
+            foreach ($validator->failed() as $checks) {
+                if (isset($checks['In'])) {
+                    throw ValidationException::withMessages(['evidence' => 'The response used an ID outside the verified options.']);
+                }
+            }
+            throw ValidationException::withMessages(['output' => 'The response did not meet the task schema.']);
+        }
         if (isset($output['findings'])) {
             foreach ($output['findings'] as $finding) {
                 if ($request->options[$finding['id']] !== $finding['evidence']) {
-                    throw ValidationException::withMessages(['output' => 'The finding references unrelated evidence.']);
+                    throw ValidationException::withMessages(['evidence' => 'The finding references unrelated evidence.']);
                 }
             }
         }
@@ -181,7 +219,7 @@ final class WorkflowOutput
             $rejectedRoles = array_values(array_intersect_key($request->options, array_flip($output['rejected'])));
             if (count($seen) !== count($request->options) || count(array_unique($seen)) !== count($seen)
                 || array_diff($output['revise'], $rejectedRoles) !== []) {
-                throw ValidationException::withMessages(['output' => 'The review must disposition every finding and justify each revision.']);
+                throw ValidationException::withMessages(['evidence' => 'The review must disposition every finding and justify each revision.']);
             }
         }
 

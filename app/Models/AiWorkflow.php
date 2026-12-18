@@ -2,7 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -15,9 +18,9 @@ class AiWorkflow extends Model
     public const ACTIVE = ['queued', 'running', 'waiting', 'reviewing'];
 
     protected $fillable = [
-        'requested_by', 'analytics_result_id', 'forecast_id', 'data_revision', 'currency_code', 'business_timezone',
+        'requested_by', 'analytics_result_id', 'forecast_id', 'data_revision', 'calculation_version', 'currency_code', 'business_timezone',
         'forecast_cutoff', 'fingerprint', 'workflow_version', 'provider', 'model', 'budget_microusd', 'status',
-        'review_round', 'evidence', 'disposition', 'failure_code', 'finished_at', 'started_at_ms', 'finished_at_ms',
+        'review_round', 'evidence', 'disposition', 'failure_code', 'finished_at', 'started_at_ms', 'finished_at_ms', 'resumed_at',
         'ai_provider_id', 'ai_credential_id', 'provider_settings', 'purpose', 'source_system', 'input_import_id',
         'analysis_preset', 'analysis_label', 'analysis_from', 'analysis_to', 'analysis_group', 'analysis_days',
     ];
@@ -28,7 +31,9 @@ class AiWorkflow extends Model
             'evidence' => 'array',
             'disposition' => 'array',
             'provider_settings' => 'array',
+            'calculation_version' => 'integer',
             'finished_at' => 'immutable_datetime',
+            'resumed_at' => 'immutable_datetime',
             'started_at_ms' => 'integer',
             'finished_at_ms' => 'integer',
         ];
@@ -37,6 +42,23 @@ class AiWorkflow extends Model
     public function isActive(): bool
     {
         return in_array($this->status, self::ACTIVE, true);
+    }
+
+    public function analyticsResult(): BelongsTo
+    {
+        return $this->belongsTo(AnalyticsResult::class);
+    }
+
+    public function forecast(): BelongsTo
+    {
+        return $this->belongsTo(Forecast::class);
+    }
+
+    #[Scope]
+    protected function withEvidenceCalculation(Builder $query, int $version): Builder
+    {
+        return $query->whereRelation('analyticsResult', 'calculation_version', $version)
+            ->whereRelation('forecast.analyticsResult', 'calculation_version', $version);
     }
 
     /** @return HasMany<AiTask, $this> */

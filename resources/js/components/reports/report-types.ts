@@ -365,6 +365,8 @@ export type ForecastFreshness = {
     generated_date?: string | null;
     age_days?: number | null;
     latest_sales_date?: string | null;
+    latest_confirmed_date?: string | null;
+    dataset_status?: string;
     dataset_age_days?: number | null;
     cutoff?: string | null;
     cutoff_lag_days?: number | null;
@@ -543,6 +545,25 @@ export type ForecastOutlookSection = {
     mae?: string | null;
     rmse?: string | null;
     mape?: string | null;
+    baseline_mae?: string | null;
+    training_window_comparison?: {
+        origins: number;
+        horizon: number;
+        standard_weeks: number;
+        available_weeks: number;
+        standard_scores: {
+            model: string;
+            label: string;
+            mae: string;
+            mape: string | null;
+        }[];
+        longer_scores: {
+            model: string;
+            label: string;
+            mae: string;
+            mape: string | null;
+        }[];
+    } | null;
     has_range?: boolean;
     reliability_label?: string;
     plain_english?: string;
@@ -568,6 +589,13 @@ export type ScenariosSection = {
     supported: boolean;
     is_undated?: boolean;
     basis_label?: string;
+    baseline_period?: {
+        from?: string | null;
+        to?: string | null;
+        label?: string;
+    } | null;
+    method?: string;
+    limitations?: string;
     reason?: string;
     disclaimer?: string;
     currency?: string;
@@ -580,6 +608,8 @@ export type ScenariosSection = {
     historical_baseline?: {
         monthly_revenue: string;
         gross_margin_pct: string | null;
+        period?: string;
+        method?: string;
     } | null;
     items?: ScenarioItem[];
 };
@@ -724,6 +754,30 @@ export type ConsultancyReport = {
         | null;
     transaction_dimensions?: import('@/components/document-performance').DocumentDimensions;
     sales_intelligence: SalesIntelligenceSection;
+    customer_intelligence?:
+        | import('@/components/customer-intelligence').CustomerIntelligenceData
+        | null;
+    customer_scenarios?: import('@/components/customer-intelligence').CustomerScenario[];
+    historical_context?: {
+        from?: string;
+        to?: string;
+        customers?: import('@/components/customer-intelligence').CustomerIntelligenceData;
+    } | null;
+    comparison_scopes?: Record<
+        string,
+        { from: string | null; to: string | null } | null
+    >;
+    customer_capabilities?: {
+        source_identifiers: string;
+        historical_source_identifiers: string;
+        pseudonymous_accounts: string;
+        repeat_purchases: string;
+        historical_inactivity: string;
+        demographics: string;
+        inactivity_reasons: string;
+        cancellation_and_permanent_churn: string;
+    };
+    operating_model?: { label: string; basis: string } | null;
     product_intelligence: ProductIntelligenceSection;
     marketing_strategies: MarketingCampaign[];
     swot: SwotSection;

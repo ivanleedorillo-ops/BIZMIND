@@ -11,5 +11,8 @@ final readonly class WorkflowProviderResult
         public ?int $outputTokens,
         public ?string $code = null,
         public ?string $requestId = null,
+        public ?int $httpStatus = null,
+        public ?string $finishReason = null,
+        public ?int $retryAfter = null,
     ) {}
 }

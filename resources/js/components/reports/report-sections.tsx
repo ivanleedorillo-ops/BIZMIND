@@ -1891,12 +1891,15 @@ export function Section08MarketingStrategies({
                             </div>
                             <div>
                                 <p className="font-semibold text-foreground">
-                                    Target products &amp; channels
+                                    {camp.products.length > 0
+                                        ? 'Target products and channels'
+                                        : 'Sales channels'}
                                 </p>
-                                <p className="mt-0.5 text-muted-foreground">
-                                    <strong>Items:</strong>{' '}
-                                    {camp.products.join(', ')}
-                                </p>
+                                {camp.products.length > 0 && (
+                                    <p className="mt-0.5 text-muted-foreground">
+                                        Items · {camp.products.join(', ')}
+                                    </p>
+                                )}
                                 <p className="mt-0.5 text-muted-foreground">
                                     <strong>Channels:</strong>{' '}
                                     {camp.channels.join(' · ')}
@@ -2119,6 +2122,64 @@ export function Section10ForecastOutlook({
                     {fc.plain_english}
                 </p>
             )}
+            {fc.baseline_mae != null && (
+                <p className="text-sm">
+                    Selected model MAE {money(fc.mae, currency)}.
+                    Last-observation baseline MAE{' '}
+                    {money(fc.baseline_mae, currency)}. MAPE{' '}
+                    {percentage(fc.mape)}.
+                </p>
+            )}
+            {!compact && fc.training_window_comparison && (
+                <div className="space-y-2 text-sm">
+                    <h3 className="font-semibold">
+                        Weekly training window comparison
+                    </h3>
+                    <p>
+                        Both windows use the same{' '}
+                        {fc.training_window_comparison.origins} historical
+                        cutoffs and {fc.training_window_comparison.horizon}-week
+                        horizon.
+                    </p>
+                    <table className="w-full text-left text-xs">
+                        <thead>
+                            <tr className="border-b">
+                                <th scope="col">Model</th>
+                                <th scope="col">Standard window MAE</th>
+                                <th scope="col">Longer window MAE</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {fc.training_window_comparison.standard_scores.map(
+                                (score) => (
+                                    <tr className="border-b" key={score.model}>
+                                        <th scope="row" className="p-1">
+                                            {score.label}
+                                        </th>
+                                        <td>{money(score.mae, currency)}</td>
+                                        <td>
+                                            {money(
+                                                fc.training_window_comparison?.longer_scores.find(
+                                                    (item) =>
+                                                        item.model ===
+                                                        score.model,
+                                                )?.mae,
+                                                currency,
+                                            )}
+                                        </td>
+                                    </tr>
+                                ),
+                            )}
+                        </tbody>
+                    </table>
+                    <p>
+                        Standard history uses up to{' '}
+                        {fc.training_window_comparison.standard_weeks} eligible
+                        weeks. The longer comparison uses up to{' '}
+                        {fc.training_window_comparison.available_weeks}.
+                    </p>
+                </div>
+            )}
 
             {freshness?.as_of && (
                 <p className="rounded-md border p-3 text-xs">
@@ -2162,6 +2223,17 @@ export function Section10ForecastOutlook({
                                     : ''}
                             </dd>
                         </div>
+                        {'latest_confirmed_date' in freshness && (
+                            <div>
+                                <dt className="text-muted-foreground">
+                                    Latest confirmed date
+                                </dt>
+                                <dd className="font-medium">
+                                    {freshness.latest_confirmed_date ??
+                                        'Unavailable'}
+                                </dd>
+                            </div>
+                        )}
                         {freshness.latest_sales_date && (
                             <div>
                                 <dt className="text-muted-foreground">
@@ -2822,6 +2894,11 @@ export function Section14Roadmap({
                                     : 'initiatives'}
                             </span>
                         </div>
+                        {phase.actions.length === 0 && (
+                            <p className="text-sm text-muted-foreground">
+                                No actions scheduled.
+                            </p>
+                        )}
                         <div
                             data-print-roadmap-actions
                             className="grid gap-3 md:grid-cols-2"
@@ -2924,6 +3001,15 @@ export function Section15KpiFramework({
                                     <div className="text-sm text-foreground">
                                         {kpi.name}
                                     </div>
+                                    <p className="text-xs text-muted-foreground">
+                                        {
+                                            consultancy.recommendations.find(
+                                                (recommendation) =>
+                                                    recommendation.id ===
+                                                    kpi.recommendation_id,
+                                            )?.title
+                                        }
+                                    </p>
                                     <p className="mt-0.5 font-normal text-muted-foreground">
                                         {kpi.definition}
                                     </p>

@@ -66,4 +66,21 @@ class RevenueForecastEngineTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         (new RevenueForecastEngine)->fit(array_fill(0, 15, '10'), 2);
     }
+
+    public function test_long_history_compares_same_four_weeks_across_origins_and_does_not_force_seasonality(): void
+    {
+        $engine = new RevenueForecastEngine;
+        $seasonal = array_map(static fn (int $week) => (string) (100 + $week % 52), range(0, 129));
+        $seasonalResult = $engine->fit($seasonal, 2);
+        $this->assertSame(['method' => 'rolling_origin', 'origins' => 23, 'horizon' => 4], $seasonalResult['evaluation']);
+        $this->assertSame('seasonal_naive', $seasonalResult['model']);
+        $this->assertSame(['126.00', '127.00', '128.00', '129.00'], array_column($seasonalResult['projection'], 'value'));
+        $this->assertSame('0.00', collect($seasonalResult['models'])->firstWhere('model', 'seasonal_naive')['mae']);
+
+        $trend = array_map(strval(...), range(100, 229));
+        $trendResult = $engine->fit($trend, 2);
+        $this->assertSame($seasonalResult['evaluation'], $trendResult['evaluation']);
+        $this->assertSame('trend_drift', $trendResult['model']);
+        $this->assertSame(['230.00', '231.00', '232.00', '233.00'], array_column($trendResult['projection'], 'value'));
+    }
 }

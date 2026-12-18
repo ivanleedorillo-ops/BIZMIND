@@ -14,6 +14,7 @@ use App\Services\Analytics\SalesAnalytics;
 use App\Services\DataImport\CsvFile;
 use App\Services\DataImport\DatasetClassifier;
 use App\Services\DataImport\ImportOptions;
+use App\Services\DataImport\SalesImports;
 use App\Services\Forecasting\RevenueForecasts;
 use App\Services\Providers\ProviderConfiguration;
 use App\Services\Workflows\HqActivity;
@@ -99,10 +100,19 @@ class WorkflowController extends Controller
             : to_route('businesses.workflows.show', [$business, $workflow]);
     }
 
-    public function show(Business $business, AiWorkflow $workflow, WorkflowBudget $budget, HqActivity $hq): Response
+    public function resume(Request $request, Business $business, AiWorkflow $workflow, Workflows $workflows): RedirectResponse
+    {
+        Gate::authorize('runAnalysis', $business);
+        $workflows->resume($business, $workflow, $request->user());
+
+        return to_route('businesses.workflows.show', [$business, $workflow]);
+    }
+
+    public function show(Business $business, AiWorkflow $workflow, WorkflowBudget $budget, HqActivity $hq, Workflows $workflows): Response
     {
         Gate::authorize('view', $business);
         $report = $business->reports()->where('ai_workflow_id', $workflow->id)->first();
+        $canRun = Gate::allows('runAnalysis', $business);
 
         return Inertia::render('businesses/workflows/show', [
             'business' => $this->business($business),
@@ -113,7 +123,8 @@ class WorkflowController extends Controller
             ]),
             'events' => $workflow->events()->orderBy('sequence_no')->get()->map(fn (AiWorkflowEvent $event) => $this->event($event, $workflow->provider)),
             'usage' => $budget->totals($workflow),
-            'cancelUrl' => $workflow->isActive() && Gate::allows('runAnalysis', $business)
+            'failureDetails' => $workflows->failureDetails($business, $workflow, $canRun),
+            'cancelUrl' => $workflow->isActive() && $canRun
                 ? route('businesses.workflows.cancel', [$business, $workflow]) : null,
             'reportUrl' => $report === null ? null : route('businesses.reports.show', [$business, $report]),
             'hqUrl' => $hq->enabled() ? route('businesses.workflows.hq', [$business, $workflow]) : null,
@@ -312,12 +323,45 @@ class WorkflowController extends Controller
             ->header('Content-Disposition', 'attachment; filename="bizmind-report-'.$saved->id.'.json"');
     }
 
+    public function resolveAccount(Request $request, Business $business, StrategicPlan $report, SalesAnalytics $sales, SalesImports $imports): JsonResponse
+    {
+        Gate::authorize('update', $business);
+        $alias = $request->validate(['account' => ['required', 'string', 'regex:/\AAccount [0-9A-F]{12}\z/']])['account'];
+        $workflow = $business->workflows()->findOrFail($report->ai_workflow_id);
+        $consultancy = $report->content['consultancy'] ?? [];
+        $allowed = [];
+        foreach ([$consultancy['customer_intelligence'] ?? [], $consultancy['historical_context']['customers'] ?? []] as $accounts) {
+            $allowed = [...$allowed, ...array_column($accounts['accounts'] ?? [], 'label'),
+                $accounts['comparison']['largest_account_decline']['label'] ?? null];
+        }
+        abort_unless(in_array($alias, $allowed, true), 404);
+        $snapshot = $business->analyticsResults()->findOrFail($workflow->analytics_result_id);
+        $matches = $sales->committedSales($business, $workflow->source_system, $workflow->data_revision)
+            ->where('business_date', '<=', $snapshot->date_to)
+            ->where('customer_key', 'like', strtolower(substr($alias, 8)).'%')
+            ->where(fn ($query) => $query->whereNull('customer_revision')->orWhere('customer_revision', '<=', $workflow->data_revision));
+        $keys = (clone $matches)->distinct()->limit(2)->pluck('customer_key');
+        abort_unless($keys->count() === 1, 404);
+        $sources = $business->imports()->whereIn('id', (clone $matches)->select('data_import_id'))->cursor();
+        foreach ($sources as $source) {
+            $identifier = $imports->resolveCustomerIdentifier($source, $keys->sole());
+            if ($identifier !== null) {
+                $business->auditLogs()->create(['actor_user_id' => $request->user()->id, 'action' => 'report.account_resolved',
+                    'occurred_at' => now(), 'safe_metadata' => ['report_id' => $report->id, 'import_id' => $source->id]]);
+
+                return response()->json(['identifier' => $identifier, 'source' => $source->source_system])
+                    ->header('Cache-Control', 'no-store, private');
+            }
+        }
+        abort(404);
+    }
+
     private function reportData(Business $business, StrategicPlan $report, bool $office = false): array
     {
         Gate::authorize('view', $business);
         $workflow = $business->workflows()->findOrFail($report->ai_workflow_id);
         $analytics = $business->analyticsResults()->findOrFail($workflow->analytics_result_id);
-        $forecast = $business->forecasts()->findOrFail($workflow->forecast_id);
+        $forecast = $business->forecasts()->with('analyticsResult:id,calculation_version')->findOrFail($workflow->forecast_id);
         $metrics = $analytics->metrics_and_provenance;
         $summary = $metrics['summary'];
         $projection = $forecast->forecast_and_evaluation;
@@ -337,7 +381,9 @@ class WorkflowController extends Controller
             'publishedAt' => $report->created_at?->toISOString(),
             'latestRevision' => $business->data_revision,
             'jsonExportUrl' => route('businesses.reports.export', [$business, $report]),
-            'historicalCalculation' => $analytics->calculation_version < SalesAnalytics::VERSION,
+            'accountResolutionUrl' => Gate::allows('update', $business) ? route('businesses.reports.resolve-account', [$business, $report]) : null,
+            'historicalCalculation' => $analytics->calculation_version < SalesAnalytics::VERSION
+                || $forecast->analyticsResult->calculation_version < SalesAnalytics::VERSION,
             'correctedDataUrl' => $business->imports()->whereIn('id', array_column($metrics['sources'] ?? [], 'id'))->whereNotNull('superseded_revision')->exists()
                 ? ($office ? OfficeLinks::panel($business, 'analytics', ['source' => $workflow->source_system, 'preset' => 'all'])
                     : route('businesses.analytics.index', ['business' => $business, 'source' => $workflow->source_system, 'preset' => 'all']))
@@ -435,6 +481,7 @@ class WorkflowController extends Controller
                 'days' => $workflow->analysis_days,
             ],
             'url' => $office ? OfficeLinks::panel($business, 'runs', ['run' => $workflow->id]) : route('businesses.workflows.show', [$business, $workflow]),
+            'details_url' => route('businesses.workflows.show', [$business, $workflow]),
         ];
     }
 

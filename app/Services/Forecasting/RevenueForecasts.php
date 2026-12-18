@@ -28,7 +28,7 @@ final class RevenueForecasts
 
     public const UNDATED_SPEC = 'undated-product-summary-v1';
 
-    private const HISTORY_WEEKS = 104;
+    private const HISTORY_WEEKS = 260;
 
     private const MONTHLY_REQUIRED = 6;
 
@@ -115,11 +115,15 @@ final class RevenueForecasts
      *
      * @param  list<string>  $availableSources
      */
-    public function loadMonthlySummary(Business $business, ?string $source, array $availableSources): Forecast
+    public function loadMonthlySummary(Business $business, ?string $source, array $availableSources, ?string $through = null): Forecast
     {
         $range = $this->analytics->availableDateRange($business, $source);
         $today = CarbonImmutable::today($business->timezone)->toDateString();
         $closed = CarbonImmutable::parse($today, 'UTC')->startOfMonth()->subDay()->toDateString();
+        if ($through !== null) {
+            $limit = CarbonImmutable::parse($through, 'UTC');
+            $closed = min($closed, ($limit->day === $limit->daysInMonth ? $limit : $limit->startOfMonth()->subDay())->toDateString());
+        }
         $latestClosed = $this->analytics->committedSummaries($business, $source)->where('period_end', '<=', $closed)
             ->where('reporting_period_status', '!=', 'partial')->max('period_end');
         $to = $latestClosed ?? $closed;
@@ -275,11 +279,14 @@ final class RevenueForecasts
             }
         }
 
+        $extended = $eligible;
+        $eligible = array_slice($eligible, -RevenueForecastEngine::STANDARD_LOOKBACK);
         $eligibleWeeks = count($eligible);
         $requiredWeeks = RevenueForecastEngine::REQUIRED_WEEKS;
         $context = [
             'granularity' => 'week',
-            'history' => $history,
+            'history' => array_slice($history, -RevenueForecastEngine::STANDARD_LOOKBACK),
+            'training_start' => $eligible[0]['from'] ?? null,
             'eligible_weeks' => $eligibleWeeks,
             'required_weeks' => $requiredWeeks,
         ];
@@ -301,10 +308,10 @@ final class RevenueForecasts
         $scale = in_array($snapshot->currency_code, ['JPY', 'VND'], true) ? 0 : 2;
         $results = $this->engine->fit(array_column($eligible, 'revenue'), $scale);
         $holdout = [];
-        foreach (array_slice($eligible, -RevenueForecastEngine::HORIZON) as $week) {
+        foreach (array_slice($eligible, -RevenueForecastEngine::HORIZON) as $step => $week) {
             $holdout[] = [
                 'from' => $week['from'], 'to' => $week['to'],
-                'actual' => $week['revenue'], 'predicted' => $results['holdout_prediction'],
+                'actual' => $week['revenue'], 'predicted' => $results['holdout_predictions'][$step] ?? $results['holdout_prediction'],
             ];
         }
         $projection = [];
@@ -320,6 +327,8 @@ final class RevenueForecasts
             ...$context, 'reason' => null, 'model' => $results['model'], 'model_label' => $results['label'],
             'training_weeks' => $eligibleWeeks - RevenueForecastEngine::HORIZON, 'holdout' => $holdout,
             'models' => $results['models'], 'projection' => $projection, 'range_blocks' => $results['range_blocks'],
+            'evaluation' => $results['evaluation'] ?? null,
+            'training_window_comparison' => $this->engine->compareTrainingWindows(array_column($extended, 'revenue'), $scale),
         ];
     }
 
@@ -360,6 +369,7 @@ final class RevenueForecasts
         $eligibleCount = count($eligible);
         $context = [
             'granularity' => 'month',
+            'training_start' => $eligible[0]['from'] ?? null,
             'confirmed_complete' => $eligibleCount >= self::MONTHLY_REQUIRED && $allConfirmed,
             'history' => $history,
             'eligible_weeks' => $eligibleCount,

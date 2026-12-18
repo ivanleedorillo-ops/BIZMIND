@@ -264,7 +264,7 @@ class StrategicDiagnosticsTest extends TestCase
         $this->assertSame('stale', $freshness['cutoff_status']);
         $this->assertSame('stale', $freshness['generation_status']);
         $this->assertSame(61, $freshness['cutoff_lag_days']);
-        $this->assertStringContainsString('explicit freshness disclosure', $freshness['note']);
+        $this->assertStringContainsString('cutoff is behind the latest recorded sales', $freshness['note']);
         $this->assertStringContainsString('Regenerate the forecast', $freshness['refresh_recommendation']);
     }
 
@@ -431,7 +431,8 @@ class StrategicDiagnosticsTest extends TestCase
             ->isEqualTo($receipts['revenue_change']));
         $this->assertSame('Recently stabilized at a lower baseline', $intel['health'][0]['status']);
         $freshness = $intel['diagnostics']['forecast_freshness'];
-        $this->assertSame('fresh', $freshness['status']);
+        $this->assertSame('aging', $freshness['status']);
+        $this->assertSame('aligned', $freshness['cutoff_status']);
         $this->assertSame('2026-11-30', $freshness['latest_sales_date']);
         $this->assertSame(15, $freshness['dataset_age_days']);
         $this->assertSame(1, $freshness['cutoff_lag_days']);

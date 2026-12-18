@@ -75,6 +75,21 @@ Artisan::command('sales-imports:refresh-document-preview {business} {import} {ow
     return $review['error_count'] === 0 ? 0 : 1;
 })->purpose('Refresh an uncommitted detailed invoice preview without re-uploading or committing sales');
 
+Artisan::command('sales-imports:enrich-customers {business} {import} {owner}', function (SalesImports $imports) {
+    $business = Business::query()->findOrFail($this->argument('business'));
+    $owner = User::query()->findOrFail($this->argument('owner'));
+    try {
+        $count = $imports->backfillCustomerIdentity($business, (int) $this->argument('import'), $owner);
+    } catch (ValidationException $error) {
+        $this->error($error->validator->errors()->first());
+
+        return 1;
+    }
+    $this->info('Customer fields enriched for '.$count.' existing documents.');
+
+    return 0;
+})->purpose('Add scoped customer references from an existing private invoice CSV');
+
 Artisan::command('platform:role {userId} {action}', function () {
     $id = filter_var($this->argument('userId'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $action = $this->argument('action');

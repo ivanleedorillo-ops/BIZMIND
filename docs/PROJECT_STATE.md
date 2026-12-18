@@ -1,5 +1,35 @@
 # Project state
 
+## V1.6 strategic intelligence and report quality (18 December 2026)
+
+Clifton business #73 Runs #99 and #100 use the same revision 2. The restricted Automatic report lacked annual account evidence, while the all-history scenario averaged five years. Calculation version 10 retains primary reporting totals and separately pins available history through the selected end date. It includes annual account economics, canonical capability statuses, scale-aware cost and campaign materiality, owner-only private account resolution, recent scenario baselines, paired weekly forecast backtests, evidence-driven playbooks and validated roadmap/KPI coverage. The unchanged source reconciles to GBP 347,356.70 in 2025 and GBP 1,954,774.77 over five years. The largest declining account lost GBP 171,621.57, and all remaining sales gained GBP 57,630.28. The 2025 monthly scenario baseline is GBP 28,946.39. Its five-year context is GBP 32,579.58. The longer weekly training window did not improve the GBP 2,528.81 MAE on the same 49 origins, and forecast error remains high.
+
+Verification passed 219 SQLite tests (4,503 assertions), 10 MariaDB tests (218 assertions), 41 Vitest tests, 29 office tests, changed PHP style checks, TypeScript, frontend lint and the production build. Chrome validated isolated full and restricted Clifton mock reports, their private lookup, JSON and all three A4 PDFs, and reopened existing local Clifton, HarvestMart and Copperline reports. Both original Clifton report hashes match. The local server and workflow worker are running. No live inference or saved-report regeneration was performed. The existing showcase PHP seed file still has unrelated Pint issues. Owner acceptance and independent strategic quality scoring remain pending. [Detailed investigation, verification and retest](V1_6_STRATEGIC_REPORT_QUALITY.md)
+
+## V1.5 workflow failure recovery (17 December 2026)
+
+Clifton business #71, Gemini Run #96, failed at Amara's second review after six provider attempts. The last attempt settled with `invalid_output` and recorded 764 input and 60 output tokens. The older worker did not keep the exact validation subtype or HTTP metadata. Run #96 did not publish a report.
+
+Failed rows now link to details. Gemini reviews use an explicit decision for each finding. The workflow queues bounded retries, respects provider delay and quota signals, and permits one compatible owner-initiated resume. Migration `2026_12_17_002300` adds safe attempt metadata and records manual resumption. Run #96 needs a new analysis because its original environment credential was not pinned. [Investigation and retest](V1_5_WORKFLOW_RECOVERY.md)
+
+Both local MariaDB schemas received the migration, and the local workflow worker was restarted. Chrome opened Run #96's failure from the analysis history and verified an isolated mock resume that preserved completed work and published one plan. Verification passed 219 SQLite tests, 10 MariaDB tests, 40 Vitest tests, 29 office tests, Pint, TypeScript, lint and the production build. Live-provider testing remains pending.
+
+## V1.5 historical report warning follow-up (17 December 2026)
+
+Clifton business #69 submitted Gemini Run #93 with a version 9 fingerprint while the local queue worker still had version 8 code loaded. Version 8 analytics and forecast snapshots were saved under dataset revision 2. The app had no route or configuration cache. The historical warning accurately describes that saved report.
+
+Calculation version is now pinned independently of dataset revision. Both saved snapshot versions gate completed-run reuse, upcoming provider work and the historical calculation notice. Migration `2026_12_17_002200` was applied to development and test MariaDB, and the local worker was restarted. Chrome opened historical Run #93 with its original report hash, showed the dataset revision warning on Run #92, and verified that new mock Run #94 at revision 2 uses version 9 for both snapshots, shows neither warning and includes the 393-account analysis. Verification passed 212 SQLite tests, 10 MariaDB tests, 40 Vitest tests and the production build. [V1.5 verification](V1_5_CUSTOMER_INTELLIGENCE.md#historical-report-warning-follow-up)
+
+## V1.5 customer intelligence and context-aware strategy (17 December 2026)
+
+The unchanged Clifton invoices reconcile to GBP 1,954,774.77 net revenue and GBP 797,258.73 gross profit. The new intelligence identifies 393 source-scoped accounts. In 2025 the largest declining account fell GBP 171,621.57 while remaining sales improved GBP 57,630.28, for a GBP 113,991.29 company decline. Gross profit after mapped shipping was GBP 629,325.75. Account review and fulfillment profitability lead the new mock strategy.
+
+The additive migration is applied to local development and test MariaDB. Clifton business #67, import #90 was enriched locally at revision 3. All 4,524 documents matched the private original. Financial totals and the hashes of both existing saved reports matched before and after. Analytics calculation version 9 exposes the new evidence. The earlier saved reports remain pinned.
+
+V1.5 adds scoped customer mappings, annual drivers, quarterly and monthly profitability, operating model verification, hypothetical scenarios and source-aware forecast freshness. Clifton exponential smoothing ranked first at 49 rolling weekly cutoffs. The source was 351 days old at verification and all four projected weeks had elapsed.
+
+Verification passed 210 SQLite tests, 10 MariaDB tests, 40 Vitest tests, 29 office tests and a final 50-test forecast and strategy run. Pint, TypeScript, frontend lint and formatting, and the production build passed. Chrome reopened local Runs #89 and #90 and verified the new analysis against an isolated database, including its exports and three A4 PDF modes. Independent owner acceptance remains pending. See [V1.5 implementation and verification](V1_5_CUSTOMER_INTELLIGENCE.md).
+
 ## Code-Driven Cinematic Motion Graphics Showcase (17 December 2026)
 
 Built a standalone, 100% code-driven Remotion + React + TypeScript motion graphics project inside `media/bizmind-showcase/` (`IMAGINE. PLAN. BUILD.`) with zero modifications to core application files, database schemas, or development data. Directly reuses the live pixel character renderer (`resources/js/features/headquarters/office-characters.ts`), official BIZMIND brand SVGs (`public/images/brand/*`), authentic Daytime/Nighttime office color tokens (`resources/css/app.css`), and 9 authentic UI/Phaser Pixel AI Headquarters screenshots captured via an isolated temporary SQLite fixture seeded from `tests/Fixtures/HarvestMart_12_Month_Strategic_Business_Test.csv` (zero live AI calls, zero private business data).

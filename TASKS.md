@@ -1,5 +1,40 @@
 # BIZMIND tasks
 
+## V1.6 final strategic intelligence and report quality (18 December 2026)
+
+- [x] Inspect saved Clifton Runs #99 and #100, reconcile unchanged file totals, and identify the immaterial GBP 0.57 cost recommendation.
+- [x] Preserve selected periods, independent historical comparisons and forecast training cutoff. Extend account and annual dimension profitability with canonical capabilities.
+- [x] Restrict private source identifier resolution to authorized owners, pinned report sources and verified original uploads. Test privacy-safe reports and provider input.
+- [x] Apply scale-aware materiality, recent scenario baselines and identical rolling-origin weekly training comparisons. Improve business-specific playbooks, roadmap phases and actual KPI coverage validation.
+- [x] Pass 219 SQLite, 10 MariaDB, 41 Vitest and 29 office tests, TypeScript, frontend lint, changed PHP style checks and the production build.
+- [x] Verify isolated Clifton full/restricted reports, private lookup, exports and three A4 PDFs in Chrome. Reopen available local historical reports and confirm unchanged Clifton content hashes. Restart the local workflow worker.
+- [ ] Owner retests the V1.6 mock workflow and obtains a new independent evaluation. Live inference remains subject to owner approval.
+
+## V1.5 workflow reliability and failure recovery
+
+- [x] Inspect Run #96 and distinguish response validation failure from historical provider HTTP errors.
+- [x] Harden Gemini review responses, classify provider errors and queue bounded retries with provider delays.
+- [x] Add failed-run navigation and safe failure details, and preserve compatible completed stages on owner resume.
+- [x] Verify Run #96's failure details and complete an isolated mock resume in Chrome.
+- [x] Pass 219 Laravel tests, 10 MariaDB tests, 40 frontend tests, 29 office tests and the production build.
+- [ ] Owner retests the configured live provider if desired.
+
+## V1.5 historical report warning
+
+- [x] Trace Clifton Run #93 from the version 9 request fingerprint to the version 8 analytics and forecast snapshots written by the older queue worker.
+- [x] Pin the calculation version, verify saved snapshot versions before provider work and reuse, and restart the local workflow worker.
+- [x] Verify version and dataset warnings independently in regression tests. Verify Runs #92, #93 and new mock Run #94 in Chrome and confirm Run #93's saved evidence hash.
+
+## V1.5 customer intelligence and context-aware strategy (17 December 2026)
+
+- [x] Trace the Clifton customer column, legacy strategy assumptions and forecast freshness discrepancy.
+- [x] Add optional scoped customer mapping, privacy safeguards, account insights, revenue drivers and period profitability.
+- [x] Generate channel-aware priorities, operating scenarios, report evidence checks and actionable roadmaps.
+- [x] Add calendar freshness and compare weekly trend and seasonal candidates on identical rolling horizons.
+- [x] Enrich Clifton import #90 from the unchanged private original and verify financial and saved-report integrity.
+- [x] Pass 210 SQLite tests, 10 MariaDB tests, 40 Vitest tests, 29 office tests, and a final 50-test forecast and strategy run. Verify local saved plans, the new mock analysis, CSV and JSON exports, and all three A4 PDF modes in Chrome.
+- [ ] Obtain independent owner acceptance before release.
+
 ## Code-driven cinematic motion graphics showcase (17 December 2026)
 
 - [x] Audit repository assets, branding, pixel-art character renderer (`office-characters.ts`), and local rendering toolchain (Node 24, Chrome, FFmpeg 9.1).

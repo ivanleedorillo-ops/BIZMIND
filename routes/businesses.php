@@ -43,9 +43,12 @@ Route::middleware(['auth', 'verified'])->scopeBindings()->group(function () {
         Route::get('reports', [WorkflowController::class, 'reports'])->name('reports.index');
         Route::get('reports/{report}', [WorkflowController::class, 'report'])->name('reports.show');
         Route::get('reports/{report}/export', [WorkflowController::class, 'exportReport'])->name('reports.export');
+        Route::post('reports/{report}/account-identity', [WorkflowController::class, 'resolveAccount'])
+            ->middleware('throttle:12,1')->name('reports.resolve-account');
         Route::middleware('throttle:15,1')->group(function () {
             Route::post('workflows', [WorkflowController::class, 'store'])->name('workflows.store');
             Route::post('workflows/{workflow}/cancel', [WorkflowController::class, 'cancel'])->name('workflows.cancel');
+            Route::post('workflows/{workflow}/resume', [WorkflowController::class, 'resume'])->name('workflows.resume');
         });
         Route::get('catalog', [CatalogController::class, 'index'])->name('catalog');
         Route::post('products', [CatalogController::class, 'saveProduct'])->name('products.store');

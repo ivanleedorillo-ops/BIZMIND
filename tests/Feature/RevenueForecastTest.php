@@ -66,8 +66,8 @@ class RevenueForecastTest extends TestCase
         $this->get(route('businesses.forecasts.index', ['business' => $business, 'basis' => 'confirmed']))->assertInertia(fn (AssertableInertia $page) => $page
             ->where('forecast.data.reason', 'cutoff_unconfirmed')
             ->where('forecast.data.eligible_weeks', 0)
-            ->where('forecast.data.history.103.confirmed_days', 6)
-            ->where('forecast.data.history.103.revenue', null)
+            ->where('forecast.data.history.155.confirmed_days', 6)
+            ->where('forecast.data.history.155.revenue', null)
             ->has('forecast.data.models', 0));
 
         $this->get(route('businesses.forecasts.index', [$business, 'through' => '2026-11-29']))->assertInertia(fn (AssertableInertia $page) => $page
@@ -79,6 +79,25 @@ class RevenueForecastTest extends TestCase
 
         $this->get(route('businesses.forecasts.index', [$business, 'through' => '2026-11-22', 'basis' => 'confirmed']))->assertInertia(fn (AssertableInertia $page) => $page
             ->where('forecast.data.reason', 'short_history')->where('forecast.data.eligible_weeks', 15));
+    }
+
+    public function test_recently_generated_forecast_on_old_actuals_has_stale_source_and_expired_projections(): void
+    {
+        [$business, $owner] = $this->makeBusiness();
+        $this->import($business, $owner, 'counter', ['A,1,2025-11-30,X,1,20,,,SGD,Sample,Demo'], '2025-08-11', '2025-11-30');
+
+        $this->get(route('businesses.forecasts.index', [$business, 'through' => '2025-11-30', 'source' => 'counter']))->assertInertia(
+            fn (AssertableInertia $page) => $page->where('forecast.status', 'ready')
+                ->where('forecast.review.generated_date', '2026-12-12')
+                ->where('forecast.review.latest_confirmed_date', '2025-11-30')
+                ->where('forecast.review.cutoff_status', 'aligned')
+                ->where('forecast.review.generation_status', 'fresh')
+                ->where('forecast.review.dataset_status', 'stale')
+                ->where('forecast.review.status', 'stale')
+                ->where('forecast.review.calendar_status', 'expired')
+                ->where('forecast.review.elapsed_periods', 4)
+                ->where('forecast.review.upcoming_total', null),
+        );
     }
 
     public function test_synthetic_forecast_is_reused_and_remains_pinned_when_source_coverage_changes(): void

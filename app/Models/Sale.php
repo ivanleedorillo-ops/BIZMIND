@@ -19,6 +19,7 @@ class Sale extends Model
     protected $fillable = [
         'data_import_id', 'source_system', 'external_id', 'source_fingerprint', 'business_date',
         'document_kind', 'document_status', 'original_document', 'fiscal_period', 'sales_channel', 'region',
+        'customer_key', 'customer_segment', 'customer_revision',
     ];
 
     /** @return HasMany<SaleLine, $this> */

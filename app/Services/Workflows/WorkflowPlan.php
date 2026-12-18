@@ -4,6 +4,7 @@ namespace App\Services\Workflows;
 
 use App\Models\AiWorkflow;
 use App\Models\Business;
+use App\Services\Analytics\OperatingModel;
 use App\Services\Forecasting\ForecastReviewCalendar;
 use LogicException;
 
@@ -47,6 +48,9 @@ final class WorkflowPlan
                     'At publication on %s, %d forecast periods had elapsed, %d were ongoing, and %d were fully upcoming.',
                     $publicationDate, $updatedCalendar['elapsed_periods'], $updatedCalendar['ongoing_periods'], $updatedCalendar['upcoming_periods'],
                 );
+                if ($updatedCalendar['upcoming_periods'] === 0 || $updatedCalendar['status'] === 'stale') {
+                    $intel['forecast_interpretation']['implications'] = 'Use this forecast to compare past projections with confirmed actuals. Refresh the sales source before making upcoming commitments.';
+                }
             }
         }
         $items = $evidence['items'] ?? [];
@@ -63,7 +67,12 @@ final class WorkflowPlan
         if (($intel['contribution_alert'] ?? null) !== null) {
             $recommendations = array_values(array_unique(['investigate_contribution_loss', ...$recommendations]));
         }
-        $materialIds = ['investigate_contribution_loss', 'investigate_receipt_decline', 'investigate_unit_cost', 'investigate_loss_sales'];
+        $customerActions = array_intersect_key($this->output->materialSalesOptions($items), array_flip(['review_major_account', 'review_annual_decline', 'review_fulfillment_cost']));
+        $recommendations = array_values(array_unique([...array_keys($customerActions), ...$recommendations]));
+        if (isset($customerActions['review_major_account']) && in_array('wholesale', $intel['operating_model']['channels'] ?? [], true)) {
+            $recommendations = array_values(array_unique([...$recommendations, 'diversify_b2b_accounts']));
+        }
+        $materialIds = [...array_keys($customerActions), 'investigate_contribution_loss', 'investigate_receipt_decline', 'investigate_unit_cost', 'investigate_loss_sales'];
         $investigations = array_values(array_intersect($materialIds, $recommendations));
         $recommendations = [...$investigations, ...array_values(array_diff($recommendations, $investigations))];
 
@@ -234,6 +243,12 @@ final class WorkflowPlan
                 'financial_analysis' => $this->buildFinancialNarrative($planning, $intel, $quality),
                 'summary_performance' => $intel['summary_performance'] ?? null,
                 'transaction_dimensions' => $intel['transaction_dimensions'] ?? [],
+                'customer_intelligence' => $intel['customer_intelligence'] ?? null,
+                'historical_context' => $intel['historical_context'] ?? null,
+                'comparison_scopes' => $intel['comparison_scopes'] ?? null,
+                'customer_capabilities' => $intel['customer_capabilities'] ?? null,
+                'operating_model' => $intel['operating_model'] ?? null,
+                'customer_scenarios' => $intel['customer_scenarios'] ?? [],
                 'contribution_alert' => $intel['contribution_alert'] ?? null,
                 'sales_intelligence' => $this->buildSalesIntelligence($intel, $quality, $diagnostics),
                 'product_intelligence' => $intel['products'] ?? ['supported' => false],
@@ -306,6 +321,37 @@ final class WorkflowPlan
         };
 
         $keyFindings = [];
+        $yearChange = $intel['historical_context']['customers']['comparison'] ?? $intel['customer_intelligence']['comparison'] ?? null;
+        $account = $yearChange['largest_account_decline'] ?? null;
+        if ($yearChange !== null && (float) $yearChange['change'] < 0) {
+            $annualSummary = sprintf('%s recorded %s %s less net revenue in %s than in %s (%s%%). %s',
+                $biz, $cur, $this->fmt(ltrim($yearChange['change'], '-')), $yearChange['to_year'], $yearChange['from_year'], $yearChange['change_pct'],
+                $yearChange['status'] === 'confirmed' ? 'Both years have confirmed reporting coverage.' : 'Both recorded years span all 12 months. Confirm source completeness before treating this as official growth.');
+            if (empty($intel['historical_context'])) {
+                $headline = $annualSummary;
+            } else {
+                $keyFindings[] = ['title' => 'Historical annual comparison', 'detail' => $annualSummary, 'evidence_ids' => ['sales.annual_change']];
+            }
+        }
+        if ($account !== null && (float) $account['prior_share'] >= 10) {
+            $after = $account['current_profitability'] ?? [];
+            $keyFindings[] = [
+                'title' => 'Major account decline and observed inactivity',
+                'detail' => sprintf('%s fell from %s %s to %s %s, a decline of %s %s. It represented %s%% of prior-year net revenue. All remaining sales changed by %s %s. Last observed purchase was %s. Review the relationship and source coverage before interpreting inactivity.',
+                    $account['label'], $cur, $this->fmt($account['prior']), $cur, $this->fmt($account['current']), $cur, $this->fmt(ltrim($account['change'], '-')), $account['prior_share'],
+                    $cur, $this->fmt($account['other_accounts_change']), $account['last_purchase'] ?? 'unavailable')
+                    .(isset($after['after_shipping_margin'], $after['discount_rate']) ? sprintf(' In %s, discounts were %s%% of gross sales and gross profit after shipping was %s%% of net revenue.',
+                        $after['period'], $after['discount_rate'], $after['after_shipping_margin']) : ''),
+                'evidence_ids' => ['customer.account_decline', 'customer.prior_share', 'customer.other_change', 'sales.annual_change'],
+            ];
+        }
+        $gainingChannel = $yearChange['drivers']['channel']['gains'][0] ?? null;
+        if ($gainingChannel !== null && $gainingChannel['label'] !== 'Unassigned' && $yearChange['status'] === 'confirmed') {
+            $keyFindings[] = ['title' => 'A sales channel gained revenue',
+                'detail' => sprintf('%s gained %s %s between %s and %s. Compare verified shipping-adjusted profitability before moving sales or budget into the channel.',
+                    $gainingChannel['label'], $cur, $this->fmt($gainingChannel['change']), $yearChange['from_year'], $yearChange['to_year']),
+                'evidence_ids' => ['sales.channel_annual_gain', 'sales.annual_change']];
+        }
         $receipts = $intel['trading']['receipts'] ?? null;
         if ($receipts !== null && (float) $receipts['revenue_change_pct'] < -12.0) {
             $keyFindings[] = [
@@ -378,10 +424,11 @@ final class WorkflowPlan
         }
 
         if (! empty($fc['ready'])) {
+            $calendar = $intel['diagnostics']['forecast_freshness'] ?? [];
             $keyFindings[] = [
-                'title' => 'Forward revenue outlook',
+                'title' => ($calendar['upcoming_periods'] ?? 0) > 0 && ($calendar['status'] ?? null) !== 'stale' ? 'Forward revenue outlook' : 'Historical forecast review',
                 'detail' => $fc['plain_english'],
-                'evidence_ids' => ['forecast.next_week', 'forecast.holdout_mae'],
+                'evidence_ids' => ['forecast.next_week', 'forecast.reviewable_periods', 'forecast.holdout_mae'],
             ];
         }
 
@@ -416,11 +463,9 @@ final class WorkflowPlan
             array_slice($recommendations, 0, 4),
         );
 
-        $direction = $isUndated
-            ? 'Prioritize controlled, gross-profit-positive merchandising and bundle pilots on your highest-margin products while logging a fresh dated sales baseline before rolling out broader changes.'
-            : ($confirmed
-                ? 'Execute the prioritized revenue, product-profitability, and marketing pilots on a disciplined weekly review cadence while monitoring gross profit contribution rather than top-line sales alone.'
-                : 'Confirm reporting completeness immediately to unlock official growth metrics, while launching low-risk controlled visibility and cadence baselines that require minimal capital exposure.');
+        $first = $recommendations[0] ?? null;
+        $direction = $first === null ? 'Establish a comparable sales baseline and verify costs before committing operating spend.'
+            : sprintf('Start with this action led by %s. %s. %s', $first['owner'], $first['title'], $first['decision_rule']);
 
         return [
             'headline' => $headline,
@@ -613,10 +658,29 @@ final class WorkflowPlan
         $weekday = $intel['weekday_analysis'] ?? [];
         $isSyn = ! empty($quality['synthetic_transactions']);
         $campaigns = [];
+        $model = $intel['operating_model'] ?? [];
+        if (! empty($model['channels']) && empty($model['storefront'])) {
+            $playbooks = array_values(array_intersect($recommendations, ['review_major_account', 'diversify_b2b_accounts', 'market_online_catalog', 'review_channel_delivery', 'review_fulfillment_cost']));
+            if ($playbooks === []) {
+                $playbooks[] = in_array('ecommerce', $model['channels'], true) ? 'market_online_catalog' : 'review_channel_delivery';
+            }
 
-        $channelSet = match ($industry) {
-            'restaurant' => ['Menu highlight / table tent', 'Front-of-house verbal suggestion', 'Local social media post'],
-            'e-commerce' => ['Homepage/category featured slot', 'Product page cross-sell banner', 'Email or social storefront feature'],
+            return array_map(function (string $id) use ($intel, $planning, $quality): array {
+                $spec = $this->recommendationSpec($id, $planning, $intel, $quality, false, false);
+
+                return [
+                    'id' => $id, 'name' => $spec['title'], 'opportunity' => $spec['opportunity'], 'evidence_ids' => $spec['supporting'],
+                    'objective' => $spec['objective'], 'products' => $spec['products'] ?? [], 'audience_hypothesis' => 'Use only the channel and scope identified in the evidence.',
+                    'channels' => [$spec['channel']], 'steps' => $spec['steps'], 'resources' => $spec['resources'],
+                    'budget' => $spec['budget'], 'kpis' => [$spec['kpi_summary']], 'proposed_target' => implode('. ', $spec['measurable_objectives']),
+                    'duration' => $spec['duration'], 'risks' => $spec['risk'], 'mitigation' => $spec['risk_mitigation'], 'review_schedule' => $spec['review_schedule'],
+                ];
+            }, $playbooks);
+        }
+
+        $channelSet = match (true) {
+            empty($model['storefront']) => ['Existing sales channel', 'Customer-facing catalog', 'Owner-verified outreach channel'],
+            $industry === 'restaurant' => ['Menu highlight / table tent', 'Front-of-house verbal suggestion', 'Local social media post'],
             default => ['Eye-level shelf / end-cap display', 'Checkout counter signage', 'Local community & social page showcase'],
         };
 
@@ -633,7 +697,7 @@ final class WorkflowPlan
                 'evidence_ids' => ['product.profit_opportunity', 'sales.gross_margin'],
                 'objective' => 'Increase unit volume and gross profit dollars on high-margin items without broad store-wide discounting.',
                 'products' => $names,
-                'audience_hypothesis' => 'Existing walk-in or repeat buyers purchasing everyday core items (hypothesis — customer identity data is unavailable in V1 sales records).',
+                'audience_hypothesis' => 'Existing buyers of the selected items. Verify the reachable audience before launch.',
                 'channels' => $channelSet,
                 'steps' => [
                     'Record the prior 14-day baseline units, net revenue, and gross profit for the selected items and one unpromoted control item.',
@@ -641,8 +705,8 @@ final class WorkflowPlan
                     'If testing a price offer, cap discounts well below half of the item gross margin so every incremental sale stays gross-profit positive.',
                     'Compare 14-day test gross profit minus any promotional cost against the baseline and control item.',
                 ],
-                'resources' => 'Existing staff time (1–2 hours setup) and simple display/signage materials.',
-                'budget' => 'Low/zero-cash signage pilot or owner-approved micro-budget (evaluate break-even in Scenario Planner).',
+                'resources' => 'Existing staff time and the verified channel’s product placement tools.',
+                'budget' => 'Use existing resources or request approval for a capped pilot.',
                 'kpis' => ['Incremental units sold', 'Incremental gross profit', 'Discount cost vs. baseline'],
                 'proposed_target' => 'Owner-defined (e.g., positive net incremental gross profit after campaign expenses over 14 days).',
                 'duration' => '14 days (+ 7-day baseline & 7-day post-review)',
@@ -653,7 +717,7 @@ final class WorkflowPlan
         }
 
         // Campaign 2: Weekday / Off-Peak Demand Campaign (when weekday analysis is supported)
-        if (! empty($weekday['supported']) && ! empty($weekday['weakest_day']) && ! empty($weekday['strongest_day'])) {
+        if (! empty($weekday['campaign_supported'])) {
             $weak = $weekday['weakest_day'];
             $strong = $weekday['strongest_day'];
             $campaigns[] = [
@@ -663,7 +727,7 @@ final class WorkflowPlan
                 'evidence_ids' => ['sales.weekday_pattern', 'sales.revenue'],
                 'objective' => 'Test whether a targeted slow-day feature lifts '.$weak['weekday'].' revenue without shifting sales away from '.$strong['weekday'].'.',
                 'products' => array_map(static fn (array $p) => $p['name'], array_slice($prod['top_by_revenue'] ?? [], 0, 2)),
-                'audience_hypothesis' => 'Local regular shoppers who can be nudged to visit on '.$weak['weekday'].' (hypothesis — no customer tracking data).',
+                'audience_hypothesis' => 'Buyers who may respond to a '.$weak['weekday'].' offer. Track whether purchases shift between days.',
                 'channels' => [$channelSet[0], $channelSet[2]],
                 'steps' => [
                     'Log the prior four '.$weak['weekday'].'s and '.$strong['weekday'].'s as the comparison baseline.',
@@ -762,10 +826,19 @@ final class WorkflowPlan
         $weaknesses = [];
         $opportunities = [];
         $threats = [];
+        $annual = $intel['historical_context']['customers']['comparison'] ?? $intel['customer_intelligence']['comparison'] ?? null;
+        if ($annual !== null && (float) $annual['change_pct'] < -10) {
+            $weaknesses[] = [
+                'point' => sprintf('Net revenue fell %s%% between %s and %s', ltrim($annual['change_pct'], '-'), $annual['from_year'], $annual['to_year']),
+                'basis' => $annual['status'] === 'confirmed' ? 'Observed across confirmed years' : 'Observed across recorded years, completeness unconfirmed',
+                'evidence_ids' => ['sales.annual_change', 'customer.account_decline'],
+            ];
+        }
 
         // Strengths
         foreach ($comps as $comp) {
-            if ($comp['growth_pct'] !== null && (float) $comp['growth_pct'] >= 3.0) {
+            if ($comp['status'] === 'confirmed' && in_array($comp['key'], ['full_window', 'year_over_year', 'half_comparison'], true)
+                && $comp['growth_pct'] !== null && (float) $comp['growth_pct'] >= 3.0) {
                 $strengths[] = [
                     'point' => sprintf('Positive comparable momentum (+%s%% in %s)', $comp['growth_pct'], strtolower($comp['label'])),
                     'basis' => $comp['status'] === 'confirmed' ? 'Observed (confirmed)' : 'Observed (provisional)',
@@ -861,7 +934,7 @@ final class WorkflowPlan
                 'evidence_ids' => ['product.profit_opportunity', 'sales.gross_margin'],
             ];
         }
-        if (! empty($weekday['supported']) && ! empty($weekday['weakest_day'])) {
+        if (! empty($weekday['campaign_supported'])) {
             $opportunities[] = [
                 'point' => sprintf('Test targeted slow-day offers on %s to narrow the gap with peak %s demand', $weekday['weakest_day']['weekday'], $weekday['strongest_day']['weekday'] ?? 'peak'),
                 'basis' => 'Internally supported',
@@ -930,6 +1003,21 @@ final class WorkflowPlan
         $prod = $intel['products'] ?? [];
         $fc = $intel['forecast_interpretation'] ?? [];
         $risks = [];
+        $account = $intel['historical_context']['customers']['comparison']['largest_account_decline'] ?? $intel['customer_intelligence']['comparison']['largest_account_decline'] ?? null;
+        if ($account !== null && (float) $account['prior_share'] >= 10) {
+            $risks[] = [
+                'title' => 'Major account exposure',
+                'category' => 'Account concentration',
+                'basis' => $account['label'].' represented '.$account['prior_share'].'% of prior-year net revenue.',
+                'impact' => 'A further fall in purchase frequency could reduce revenue and make other sales gains harder to see.',
+                'severity' => (float) $account['prior_share'] >= 25 ? 'High' : 'Medium',
+                'likelihood' => 'Recorded decline. Future purchase activity is uncertain.',
+                'mitigation' => 'Reconcile invoices and credits, verify account status and plan growth across several existing or new accounts.',
+                'owner' => 'Account lead',
+                'review_frequency' => 'Day 7, then at each monthly close',
+                'early_warning' => 'No repeat order within the previously observed order cadence.',
+            ];
+        }
 
         if (! empty($quality['undated_summary'])) {
             $risks[] = [
@@ -1071,7 +1159,14 @@ final class WorkflowPlan
 
                 continue;
             }
-            $material = str_starts_with($id, 'investigate_');
+            $reviewDue = match ($id) {
+                'review_major_account' => 'Day 7 review',
+                'review_annual_decline' => 'Day 14 review',
+                'review_fulfillment_cost', 'review_channel_delivery' => 'Day 30 review',
+                'market_online_catalog' => 'Day 28 review',
+                default => null,
+            };
+            $material = str_starts_with($id, 'investigate_') || $reviewDue !== null;
             if ($material || in_array($id, ['review_cost_coverage', 'track_sales', 'measure_order_baseline'], true)) {
                 $p30[] = [
                     'title' => $rec['title'],
@@ -1080,22 +1175,22 @@ final class WorkflowPlan
                     'tasks' => array_slice($rec['steps'], 0, 3),
                     'owner' => $rec['owner'],
                     'start' => 'Week 1',
-                    'target' => $material ? 'Day 7 review' : 'Day 14–30',
+                    'target' => $reviewDue ?? ($material ? 'Day 7 review' : 'Day 14–30'),
                     'dependencies' => $rec['dependencies'],
                     'resources' => $rec['resources'],
                     'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
                     'success_criteria' => $material ? $rec['measurable_objectives'][0] : 'Verified baseline logged and reporting completeness/costs reconciled.',
                     'review_method' => $rec['review_schedule'],
                 ];
-            } elseif (in_array($id, ['test_product_visibility', 'compare_product_visibility', 'promote_high_margin_products', 'launch_period_demand_campaign', 'test_bundle_experiment', 'stabilize_sales_cadence'], true)) {
+            } elseif (in_array($id, ['diversify_b2b_accounts', 'test_product_visibility', 'compare_product_visibility', 'promote_high_margin_products', 'launch_period_demand_campaign', 'test_bundle_experiment', 'stabilize_sales_cadence'], true)) {
                 $p60[] = [
                     'title' => $rec['title'],
                     'recommendation_id' => $id,
                     'objective' => $rec['objective'],
                     'tasks' => array_slice($rec['steps'], 0, 3),
                     'owner' => $rec['owner'],
-                    'start' => $coverageMissing && ! in_array($id, ['stabilize_sales_cadence'], true) ? 'Day 15–31 (after quick baseline)' : 'Day 15–31',
-                    'target' => 'Day 45–60',
+                    'start' => $coverageMissing ? 'Day 31, after baseline checks' : 'Day 31',
+                    'target' => $id === 'diversify_b2b_accounts' ? 'Day 45 review' : 'Day 60 review',
                     'dependencies' => $rec['dependencies'],
                     'resources' => $rec['resources'],
                     'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
@@ -1120,33 +1215,11 @@ final class WorkflowPlan
             }
         }
 
-        // Ensure Days 61-90 always closes the strategic planning loop when recommendations exist
-        if ($recommendations !== [] && $p90 === []) {
-            $p90[] = [
-                'title' => 'Quarterly strategic review & selective scaling',
-                'recommendation_id' => $recommendations[0]['id'],
-                'objective' => 'Evaluate 60-day pilot outcomes, stop ineffective offers, and regenerate the BIZMIND strategic plan on updated confirmed data.',
-                'tasks' => [
-                    'Reconcile all pilot gross profit outcomes against baseline and control items.',
-                    'Upload the newest confirmed sales export and re-run BIZMIND AI Workforce analysis.',
-                    'Expand only initiatives that repeatedly delivered positive gross profit contribution.',
-                ],
-                'owner' => 'Business owner',
-                'start' => 'Day 61',
-                'target' => 'Day 90',
-                'dependencies' => 'Completed 30-day baselines and 60-day pilot evaluations.',
-                'resources' => '2-hour quarterly owner review session.',
-                'kpi_ref' => 'Cumulative net revenue, gross profit, and confirmed coverage %',
-                'success_criteria' => 'Documented keep/stop decisions and next-quarter growth plan published.',
-                'review_method' => 'Day 90 executive review.',
-            ];
-        }
-
         return array_values(array_filter([
             $operational !== [] ? ['phase' => 'Forecast Review', 'theme' => 'Calendar-dated operating tasks', 'actions' => $operational] : null,
-            $p30 !== [] ? ['phase' => 'First 30 Days', 'theme' => 'Establish Baselines & Confirm Data', 'actions' => $p30] : null,
-            $p60 !== [] ? ['phase' => 'Days 31–60', 'theme' => 'Run Controlled Pilots & Optimize Margin', 'actions' => $p60] : null,
-            $p90 !== [] ? ['phase' => 'Days 61–90', 'theme' => 'Evaluate, Recalibrate & Selectively Scale', 'actions' => $p90] : null,
+            $recommendations !== [] ? ['phase' => 'First 30 Days', 'theme' => 'Establish baselines and verify data', 'actions' => $p30] : null,
+            $recommendations !== [] ? ['phase' => 'Days 31–60', 'theme' => 'Run approved tests', 'actions' => $p60] : null,
+            $recommendations !== [] ? ['phase' => 'Days 61–90', 'theme' => 'Review results and decide what to scale', 'actions' => $p90] : null,
         ]));
     }
 
@@ -1346,14 +1419,17 @@ final class WorkflowPlan
 
         $trading = $intel['trading'] ?? [];
         $receipt = $trading['receipts']['recent'] ?? [];
-        $cost = collect($trading['cost_changes'] ?? [])->first(fn ($row) => (float) $row['unit_cost_change'] > 0
-            && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
-            && (float) $row['after']['gross_margin_pct'] < (float) $row['before']['gross_margin_pct']) ?? [];
+        $cost = $trading['material_cost_pressure'] ?? [];
         $loss = $trading['loss_making_sales'][0]['loss'] ?? [];
+        $account = $intel['historical_context']['customers']['comparison']['largest_account_decline'] ?? $intel['customer_intelligence']['comparison']['largest_account_decline'] ?? [];
+        $after = $account['current_profitability'] ?? [];
         $investigationMetrics = [
             'investigate_receipt_decline' => ['Average receipt value', $receipt['average_receipt'] ?? null, 'Recorded net revenue ÷ verified receipt count', $trading['receipts']['current_period'] ?? $range],
             'investigate_unit_cost' => ['Observed unit cost', $cost['latest_unit_cost'] ?? null, 'Verified supplier unit cost for the same SKU and pack size', $cost['after']['from'] ?? $range],
             'investigate_loss_sales' => ['Gross profit on below-cost sales', $loss['gross_profit'] ?? null, 'Sum of net revenue less recorded product cost for lines sold below cost', $trading['recent_from'] ?? $range],
+            'review_major_account' => ['Account gross profit after shipping', $after['after_shipping'] ?? null, 'Account net revenue less verified COGS and mapped shipping', $after['period'] ?? $range, 'Day 7 review'],
+            'review_fulfillment_cost' => ['Recorded shipping expense', $fin['shipping'] ?? null, 'Sum signed attributable shipping charges', $range, 'Day 30 review'],
+            'diversify_b2b_accounts' => ['Wholesale prospect conversion and gross profit after shipping', null, 'New accounts placing an order ÷ qualified prospects, with gross profit after shipping tracked for these orders', $range, 'Day 45 review'],
         ];
         foreach ($recommendations as $recommendation) {
             $id = $recommendation['id'];
@@ -1364,14 +1440,14 @@ final class WorkflowPlan
             $kpis[] = [
                 'name' => $name,
                 'definition' => $formula,
-                'baseline' => $baseline === null ? 'Unavailable' : $cur.' '.$this->fmt($baseline),
+                'baseline' => $baseline === null ? 'Measure during baseline review' : $cur.' '.$this->fmt($baseline),
                 'baseline_period' => $period,
-                'proposed_target' => 'Owner-defined after verifying the comparison',
+                'proposed_target' => $recommendation['measurable_objectives'][0],
                 'formula' => $formula,
                 'unit' => $cur,
                 'frequency' => 'Weekly during the investigation',
                 'owner' => $recommendation['owner'],
-                'review_date' => 'Day 7 review',
+                'review_date' => $investigationMetrics[$id][4] ?? 'Day 7 review',
                 'recommendation_id' => $id,
                 'required_data' => $recommendation['resources'],
                 'limitations' => $recommendation['data_limitations'],
@@ -1495,13 +1571,13 @@ final class WorkflowPlan
                         $quality['dataset_type'] ?? 'detailed',
                         $quality['reporting_frequency'] ?? 'daily',
                     ),
-                'limitations' => ! empty($quality['warnings']) ? implode(' ', $quality['warnings']) : 'Operating expenses, inventory, and customer identities remain outside V1 CSV data.',
+                'limitations' => ! empty($quality['warnings']) ? implode(' ', $quality['warnings']) : 'The source may omit operating expenses and inventory. Customer analysis uses private, source-scoped account labels.',
             ],
             [
                 'code' => 'A02',
                 'name' => 'Jon',
                 'role' => 'Sales Intelligence Specialist',
-                'responsibilities' => 'Financial performance analysis, multi-period growth comparison, product profitability, concentration, and forecast interpretation.',
+                'responsibilities' => 'Reconcile sales, rank annual revenue drivers, measure account concentration and analyze profitability after mapped shipping.',
                 'key_findings' => sprintf(
                     'Evaluated net revenue (%s), gross profitability (%s), %d catalog items%s, and %s.',
                     $fin['net_revenue'] !== null ? $workflow->currency_code.' '.$this->fmt($fin['net_revenue']) : 'unavailable',
@@ -1516,17 +1592,17 @@ final class WorkflowPlan
                 'code' => 'A03',
                 'name' => 'Lina',
                 'role' => 'Marketing Intelligence Specialist',
-                'responsibilities' => 'Demand-pattern interpretation, high-margin spotlight pilots, cadence offers, and controlled bundle experiments.',
-                'key_findings' => ! empty($prod['supported'])
-                    ? 'Designed evidence-backed merchandising, high-margin product spotlight, and controlled companion-bundle pilots tailored to observed demand.'
-                    : 'Recommended disciplined baseline logging prior to paid campaigns because product-level breakdown is absent.',
-                'limitations' => 'Customer audiences are explicitly framed as hypotheses; online trend & competitor intelligence belong to V2.',
+                'responsibilities' => 'Design measurable playbooks for verified sales channels and use a matched baseline when testing demand.',
+                'key_findings' => ($intel['operating_model']['basis'] ?? 'unverified') === 'unverified'
+                    ? 'Kept campaign ideas conditional on an owner-verified channel.'
+                    : 'Selected actions for the '.$intel['operating_model']['label'].' operating model.',
+                'limitations' => 'Audience response and acquisition efficiency require campaign measurement.',
             ],
             [
                 'code' => 'A04',
                 'name' => 'Amara',
                 'role' => 'Strategic Intelligence Specialist',
-                'responsibilities' => 'Cross-agent consistency review, feasibility screening, risk register evaluation, and readiness gating.',
+                'responsibilities' => 'Prioritize material issues, assess feasibility and test deterministic operating scenarios.',
                 'key_findings' => sprintf(
                     'Reviewed specialist findings across %d revision round(s): %d accepted, %d rejected/refined; enforced coverage and margin guardrails.',
                     (int) $workflow->review_round,
@@ -1539,7 +1615,7 @@ final class WorkflowPlan
                 'code' => 'A05',
                 'name' => 'Dev',
                 'role' => 'Executive Intelligence Specialist',
-                'responsibilities' => 'Executive synthesis, strategic prioritization, 30-60-90 day roadmap alignment, and decision framework assembly.',
+                'responsibilities' => 'Check evidence consistency and material action coverage before publishing the strategy, roadmap and KPIs.',
                 'key_findings' => sprintf(
                     'Integrated %d prioritized strategic recommendations into a sequenced 30-60-90 day action plan, KPI framework, and management decision playbook.',
                     count($recommendations),
@@ -1571,19 +1647,16 @@ final class WorkflowPlan
             if ($rec['id'] === 'review_cost_coverage' && ! $confirmed) {
                 continue;
             }
-            $nextActions[] = $rec['title'].' — '.$rec['objective'].'.';
+            $nextActions[] = rtrim($rec['title'], '.').' · '.rtrim($rec['objective'], '.').'.';
         }
         if ($nextActions === []) {
             $nextActions[] = 'Upload a complete item-level sales CSV with unit costs and re-run analysis to unlock product and profitability actions.';
         }
 
         return [
-            'overall_direction' => sprintf(
-                'Focus %s on disciplined, gross-profit-positive execution: protect core revenue drivers, test high-margin product visibility in controlled 14-day pilots, and maintain complete weekly data coverage.',
-                $planning['business_name'] ?? 'the business',
-            ),
+            'overall_direction' => $recommendations[0]['objective'] ?? 'Establish a reliable baseline and measure net revenue and verified profitability.',
             'what_to_do_next' => array_slice($nextActions, 0, 4),
-            'medium_term_objectives' => 'Over the next 60–90 days, convert validated 14-day pilots into repeatable merchandising routines, track forecast variance weekly against historical MAE, and capture verified receipt IDs and supplier costs on every export.',
+            'medium_term_objectives' => 'Over the next 60–90 days, repeat measures that met the decision rule. Reconcile revenue, fulfillment and known costs at each reporting close.',
             'key_risks_to_monitor' => ! empty($fc['ready']) && $fc['mape'] !== null
                 ? sprintf('Monitor forecast variance (historical MAPE %s%%), promotional margin erosion, and top-SKU stock availability.', $fc['mape'])
                 : 'Monitor reporting completeness, promotional margin protection, and operating overhead outside sales exports.',
@@ -1632,6 +1705,9 @@ final class WorkflowPlan
         $topProfitName = $topProfit !== null ? $topProfit['name'] : $leadName;
         if (str_starts_with($id, 'investigate_')) {
             return $this->investigation($id, [...($intel['trading'] ?? []), 'contribution_alert' => $intel['contribution_alert'] ?? null], $cur);
+        }
+        if (in_array($id, ['review_major_account', 'review_annual_decline', 'review_fulfillment_cost', 'market_online_catalog', 'review_channel_delivery', 'diversify_b2b_accounts'], true)) {
+            return $this->channelRecommendation($id, $intel, $cur);
         }
 
         return match ($id) {
@@ -1793,7 +1869,7 @@ final class WorkflowPlan
                 'budget' => 'Low-cost display refresh; no deep discounting required.',
                 'steps' => [
                     'Confirm current supplier unit cost and physical stock availability for '.$oppName.' and 1–2 other Profit Opportunity items.',
-                    'Improve visibility (eye-level placement, menu highlight, or homepage feature) without cutting price below target margin.',
+                    'Test one placement or offer change in a verified sales channel. Keep pricing above the approved margin floor.',
                     'Review unit volume, revenue share, and total category gross profit at Day 15 and Day 30.',
                 ],
                 'measurable_objectives' => ['Grow unit volume and gross profit dollars on selected Profit Opportunity items over 30 days'],
@@ -1802,7 +1878,7 @@ final class WorkflowPlan
                 'risk' => 'Low baseline sales could reflect limited customer awareness or past stockouts.',
                 'risk_mitigation' => 'Test on a modest stock batch first and measure demand response over 14–30 days.',
                 'dependencies' => 'Verified unit costs and physical stock verification.',
-                'decision_rule' => 'Scale shelf/menu priority when featured items generate repeatable incremental gross profit across two periods.',
+                'decision_rule' => 'Expand the change when featured items generate repeatable incremental gross profit across two periods.',
                 'review_schedule' => 'Day 15 and Day 30.',
                 'data_limitations' => 'Low historical sales do not prove low demand if stockouts or late launches occurred.',
                 'supporting' => ['product.profit_opportunity', 'sales.gross_profit', 'sales.gross_margin'],
@@ -1844,19 +1920,19 @@ final class WorkflowPlan
                 'owner' => match ($industry) {
                     'restaurant' => 'Menu or front-of-house lead',
                     'e-commerce' => 'Storefront merchandiser',
-                    default => 'Store or merchandising lead',
+                    default => 'Sales channel lead',
                 },
                 'effort' => 'Moderate',
                 'readiness' => $costsMissing ? 'Requires additional information' : 'Pilot or controlled experiment',
                 'duration' => 'Record a baseline week, run one comparable test week and review the following week',
-                'resources' => 'Existing store display, menu layout, or storefront slot + weekly tracking.',
+                'resources' => 'An existing placement in the chosen sales channel and weekly tracking.',
                 'budget' => 'Minimal — placement change only (no mandatory discount).',
                 'steps' => [
                     'For '.$leadName.', record units, revenue and stock availability on comparable weekdays. Choose one similar item to leave unchanged as a comparison.',
                     match ($industry) {
                         'restaurant' => 'Move the item to a more visible menu position for the test. Keep the price, portion and serving schedule consistent.',
                         'e-commerce' => 'Change one category or product listing position for the test. Keep the price, discounts and marketing spend consistent.',
-                        default => 'Move the item to one more visible shelf or display position. Keep its price and promotional terms consistent.',
+                        default => 'Give the item a more visible placement in the verified sales channel. Keep price and promotional terms consistent.',
                     },
                     'Compare units and revenue against the baseline and the comparison item. Record stockouts, traffic changes and any difference in gross profit where costs are available.',
                 ],
@@ -1881,7 +1957,7 @@ final class WorkflowPlan
                 'effort' => 'Moderate',
                 'readiness' => 'Pilot or controlled experiment',
                 'duration' => '14-day campaign (+ 7-day baseline)',
-                'resources' => 'Display signage, staff suggestion script, or social/storefront feature.',
+                'resources' => 'Use a placement or outreach tool already available in the verified channel.',
                 'budget' => 'Owner-defined low-cost pilot; verify break-even in Scenario Planner before paid spend.',
                 'steps' => [
                     'Establish a clean 14-day baseline for '.$oppName.' (units, revenue, and gross profit) plus one control item.',
@@ -1911,7 +1987,7 @@ final class WorkflowPlan
                 'effort' => 'Low',
                 'readiness' => 'Pilot or controlled experiment',
                 'duration' => '4 consecutive weeks',
-                'resources' => 'In-store/social notice and weekly sales tracking.',
+                'resources' => 'Announcement in an existing customer channel and weekly sales tracking.',
                 'budget' => 'Low-cost organic announcement; no mandatory paid ads.',
                 'steps' => [
                     'Record the prior 4 weeks of daily revenue for your weakest and strongest weekdays.',
@@ -1943,7 +2019,7 @@ final class WorkflowPlan
                 'budget' => 'Minimal — any small bundle incentive must remain fully gross-profit positive.',
                 'steps' => [
                     'Log 14 days of standalone baseline sales for both the anchor item and companion item.',
-                    'Place both items together with clear value-led signage (avoid heavy discounting on the anchor item).',
+                    'Offer both items together through a verified channel and track the offer terms separately.',
                     'Track combined gross profit and companion unit sales over 14 days before deciding whether to keep the pairing.',
                 ],
                 'measurable_objectives' => ['Increase companion item unit volume while growing combined gross profit over 14 days'],
@@ -1989,12 +2065,127 @@ final class WorkflowPlan
         };
     }
 
+    private function channelRecommendation(string $id, array $intel, string $currency): array
+    {
+        $comparison = $intel['historical_context']['customers']['comparison'] ?? $intel['customer_intelligence']['comparison'] ?? [];
+        $account = $comparison['largest_account_decline'] ?? [];
+        $profitability = $account['current_profitability'] ?? [];
+        $onlineProducts = [];
+        foreach ($intel['customer_intelligence']['channel_products'] ?? [] as $channel => $products) {
+            if (OperatingModel::describe(null, [(string) $channel])['key'] === 'ecommerce') {
+                $onlineProducts = array_slice(array_values(array_unique([...$onlineProducts, ...$products])), 0, 3);
+            }
+        }
+        $metrics = $intel['financials'] ?? [];
+        $definitions = [
+            'review_annual_decline' => [
+                'title' => 'Investigate the annual revenue decline', 'category' => 'Revenue performance',
+                'channel' => 'Recorded sales channels', 'owner' => 'Commercial lead', 'duration' => '14 days',
+                'opportunity' => sprintf('Annual net revenue changed by %s %s (%s%%) across the two comparable recorded years.',
+                    $currency, $this->fmt($comparison['change'] ?? null), $comparison['change_pct'] ?? 'unavailable'),
+                'steps' => ['Reconcile both annual periods against accounting and mark coverage differences.',
+                    'Review the largest drivers in each dimension separately. Start with the largest recorded channel or product loss.',
+                    'Check purchasing frequency, realized prices and credit activity before selecting a recovery measure.'],
+                'kpi_summary' => 'Net revenue by comparable period, purchase frequency, realized purchase value and credits',
+                'target' => 'By day 14, reconcile the decline and agree on one measured response with an owner and a baseline.',
+                'risk' => 'Multiple dimensions describe the same sales and can double-count the loss if added.',
+                'decision_rule' => 'Start the response only after validating the baseline. Revisit it if sales or profitability weaken across the next two comparable closes.',
+                'supporting' => ['sales.annual_change', 'sales.annual_growth_rate', 'data.coverage'],
+                'force_priority' => 'High',
+            ],
+            'review_major_account' => [
+                'title' => 'Review the largest observed account decline', 'category' => 'Account management',
+                'channel' => 'Private account review', 'owner' => 'Account lead', 'duration' => '7 days',
+                'opportunity' => sprintf('%s recorded a %s %s revenue change and represented %s%% of prior-year revenue.',
+                    $account['label'] ?? 'The affected account', $currency, $this->fmt($account['change'] ?? null), $account['prior_share'] ?? 'unavailable')
+                    .(isset($profitability['after_shipping'], $profitability['discount_rate']) ? sprintf(' In %s, gross profit after shipping was %s %s, and discounts were %s%% of gross sales.',
+                        $profitability['period'], $currency, $this->fmt($profitability['after_shipping']), $profitability['discount_rate']) : ''),
+                'steps' => ['Reconcile the account’s invoices and credits against the export and review its previous ordering cadence.',
+                    'Ask the account owner to verify open orders, service issues, contract dates and any stated reason for reduced orders.',
+                    'Compare recovery with a diversified replacement. Set a discount ceiling, an after-shipping margin floor and a maximum account share before making any offer.'],
+                'kpi_summary' => 'Account net revenue, last purchase date, share of company revenue and gross profit after shipping',
+                'target' => 'Verify the account’s status and decide on a recovery or diversification plan by day 7.',
+                'risk' => 'Inactivity may reflect incomplete data, seasonality or a change in ordering channel.',
+                'decision_rule' => 'Review on day 7. Pause recovery offers if the customer declines or the verified offer fails the approved profitability floor.',
+                'supporting' => ['customer.account_decline', 'customer.prior_share', 'customer.other_change', 'sales.annual_change', 'customer.current_discount_rate', 'customer.current_after_shipping', 'customer.current_after_shipping_margin'],
+                'force_priority' => 'High',
+            ],
+            'review_fulfillment_cost' => [
+                'title' => 'Review shipping and fulfillment profitability', 'category' => 'Fulfillment',
+                'channel' => 'Delivery and fulfillment', 'owner' => 'Operations lead', 'duration' => '30 days',
+                'opportunity' => sprintf('Recorded net revenue is %s %s. Mapped shipping meets the materiality threshold of 5%% of net revenue.', $currency, $this->fmt($metrics['net_revenue'] ?? null)),
+                'steps' => ['Reconcile shipping charges, credits and surcharges to invoices and confirm the actual channel allocation.',
+                    'Rank routes and channels by shipping-adjusted gross profit and select one costly, comparable delivery lane.',
+                    'Pilot a carrier or shipment consolidation change while recording delivery time, claims and return costs.'],
+                'kpi_summary' => 'Shipping per shipment, shipping share of net revenue, gross profit after shipping and on-time delivery',
+                'target' => 'Lower shipping cost per shipment on the pilot route while meeting the owner-approved delivery standard.',
+                'risk' => 'A cheaper shipment can increase delivery delays or damage costs.',
+                'decision_rule' => 'Review at day 30. Stop if delivery service worsens or verified gross profit after shipping falls.',
+                'supporting' => ['sales.shipping_rate', 'sales.revenue', 'sales.gross_profit'],
+                'force_priority' => 'High',
+            ],
+            'market_online_catalog' => [
+                'title' => 'Test an online catalog improvement', 'category' => 'Channel growth',
+                'products' => $onlineProducts,
+                'channel' => 'E-commerce', 'owner' => 'E-commerce lead', 'duration' => '28 days',
+                'opportunity' => 'The operating model supports an online catalog test using existing traffic and verified item economics.',
+                'steps' => ['Record two weeks of product visits, orders and gross profit after shipping for the item and a comparable control.',
+                    $onlineProducts === [] ? 'Identify an eligible online listing from verified sales before starting a product test.'
+                        : 'Update one verified listing from the listed items without changing price during the trial.',
+                    'Reconcile test and control results with refunds and fulfillment costs before considering paid acquisition.'],
+                'kpi_summary' => 'Comparable conversion, return rate and gross profit after shipping',
+                'target' => 'Improve verified gross profit after shipping against the control without raising return rates.',
+                'risk' => 'Traffic mix or stockouts can distort comparisons.',
+                'decision_rule' => 'Review at day 28. Stop if contribution deteriorates or sufficient comparable traffic is unavailable.',
+                'supporting' => ['sales.revenue', 'sales.shipping_rate'],
+            ],
+            'diversify_b2b_accounts' => [
+                'title' => 'Build a diversified wholesale account pipeline', 'category' => 'Account acquisition',
+                'channel' => 'Wholesale / B2B', 'owner' => 'Commercial lead', 'duration' => '45 days',
+                'opportunity' => isset($account['prior_share'])
+                    ? 'A major account represented '.$account['prior_share'].'% of prior-year revenue. Several smaller profitable accounts can reduce reliance on a single relationship.'
+                    : 'Evaluate diversification using recorded wholesale sales and verified delivery economics.',
+                'steps' => ['Set an owner-approved maximum account share and a minimum gross margin after shipping.',
+                    'Use the verified wholesale mix to define eligible prospects and record outreach, qualified conversations and sample orders.',
+                    'Compare realized gross profit after shipping and payment terms before increasing volume.'],
+                'kpi_summary' => 'Qualified wholesale prospects, order conversion and verified gross profit after shipping',
+                'target' => 'Set a qualified prospect target after the baseline review and approve only offers above the profitability floor.',
+                'risk' => 'Discount-led acquisition can replace lost revenue while eroding profitability.',
+                'decision_rule' => 'Review at day 45. Stop offers that miss the margin floor or increase account concentration beyond the approved limit.',
+                'supporting' => ['customer.prior_share', 'customer.other_change', 'customer.current_after_shipping_margin'],
+            ],
+            'review_channel_delivery' => [
+                'title' => 'Review commercial channel economics', 'category' => 'Channel performance',
+                'channel' => $intel['operating_model']['label'] ?? 'Verified sales channel', 'owner' => 'Commercial lead', 'duration' => '30 days',
+                'opportunity' => 'The verified operating model supports channel-based reviews using reported sales, direct costs and delivery obligations.',
+                'steps' => ['Group recent invoices by channel. Separate recurring work, one-off orders and credits where the source supports it.',
+                    'Check current contract terms or service commitments and compare sales and attributable costs within each channel.',
+                    'Run one owner-approved renewal, scheduling or channel offer pilot with a comparable baseline.'],
+                'kpi_summary' => 'Channel net revenue, verified direct costs and on-time fulfillment or service',
+                'target' => 'Identify one demonstrably profitable renewal or service improvement within 30 days.',
+                'risk' => 'Different contracts, lead times or service effort can make channels hard to compare.',
+                'decision_rule' => 'Review on day 30. Expand only when the owner verifies profitability and applicable service obligations are met.',
+                'supporting' => ['sales.revenue', 'sales.gross_profit'],
+            ],
+        ];
+        $plan = $definitions[$id];
+
+        return $plan + [
+            'why_it_matters' => $plan['opportunity'], 'objective' => $plan['target'], 'effort' => 'Medium',
+            'readiness' => 'Ready for verification', 'resources' => 'Owner-approved access to the private ledger, the sales channel and the records named in the steps.',
+            'budget' => 'Record any incremental cost and obtain owner approval before committing funds.',
+            'measurable_objectives' => [$plan['target']], 'potential_benefits' => 'Test the proposed improvement against the same channel and reporting scope.',
+            'risk_mitigation' => 'Reconcile the baseline and document operational constraints before making changes.',
+            'dependencies' => 'Access to current sales and operating records.',
+            'review_schedule' => 'First review after the stated implementation window, then monthly if adopted.',
+            'data_limitations' => 'Review reporting completeness and omitted expenses. Recorded changes do not establish operational causes.',
+        ];
+    }
+
     private function investigation(string $id, array $trading, string $currency): array
     {
         $receipts = $trading['receipts'] ?? [];
-        $cost = collect($trading['cost_changes'] ?? [])->first(fn ($row) => (float) $row['unit_cost_change'] > 0
-            && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
-            && (float) $row['after']['gross_margin_pct'] < (float) $row['before']['gross_margin_pct']) ?? [];
+        $cost = $trading['material_cost_pressure'] ?? [];
         $loss = $trading['loss_making_sales'][0] ?? [];
         $contribution = $trading['contribution_alert'] ?? [];
         $observed = $contribution['observed'] ?? [];

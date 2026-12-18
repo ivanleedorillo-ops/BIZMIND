@@ -299,7 +299,9 @@ class IntelligentCsvIngestionTest extends TestCase
         $this->assertSame('Contact [email]', ValueNormalizer::sanitizeSampleForAi('Contact owner@example.com'));
 
         // Ambiguous non-standard header ("ColZ" for selling price) triggers Mira AI semantic call
-        $unfamiliarCsv = "Date,Item,Qty,ColZ\n2026-12-01,Coffee Beans,2,350.00\n2026-12-02,Tea Box,1,210.00\n";
+        $unfamiliarCsv = "Date,Item,Qty,ColZ,Account_ID,Customer_Name,ContactPhone,Email,Shipping_Address\n"
+            ."2026-12-01,Coffee Beans,2,350.00,secret-account,Private Person,123-555-9292,private@example.test,Private Road\n"
+            ."2026-12-02,Tea Box,1,210.00,another-account,Private Person,123-555-9292,private@example.test,Private Road\n";
 
         Http::fake([
             'generativelanguage.googleapis.com/*' => Http::sequence()
@@ -330,6 +332,15 @@ class IntelligentCsvIngestionTest extends TestCase
         $this->assertSame(ImportStatus::Committed, $ok->status);
         $this->assertTrue((bool) ($ok->ingestion_metadata['semantic']['ai_assisted'] ?? false));
         $this->assertSame(2, $business->sales()->count());
+        Http::assertSent(function ($request) {
+            $body = $request->body();
+            $this->assertStringContainsString('ColZ', $body);
+            foreach (['secret-account', 'Private Person', '123-555-9292', 'private@example.test', 'Private Road', 'Coffee Beans', 'Account_ID', 'Customer_Name', 'ContactPhone', 'Shipping_Address'] as $private) {
+                $this->assertStringNotContainsString($private, $body);
+            }
+
+            return true;
+        });
 
         // Clear profile so next calls hit the AI fallback path
         ImportProfile::query()->delete();

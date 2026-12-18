@@ -16,6 +16,7 @@ use App\Services\Workflows\WorkflowRequest;
 use App\Services\Workflows\Workflows;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ProviderRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class GeminiProviderTest extends TestCase
@@ -207,12 +209,12 @@ class GeminiProviderTest extends TestCase
             'ai-providers.gemini_model' => 'gemini-2.5-flash',
         ]);
 
-        // Two consecutive 503 UNAVAILABLE responses trigger in-request retry + queue retry -> succeeds cleanly!
+        // Each 503 gets its own recorded queue attempt and releases the worker.
         $calls = 0;
         Http::fake([
             self::API_PATTERN => function (ProviderRequest $request) use (&$calls) {
-                $calls++;
-                if ($calls <= 2) {
+                $data = json_decode($request['contents'][0]['parts'][0]['text'], true, 16, JSON_THROW_ON_ERROR);
+                if (isset($data['options']['track_sales']) && ++$calls <= 2) {
                     return Http::response([
                         'error' => ['code' => 503, 'message' => 'This model is currently experiencing high demand.', 'status' => 'UNAVAILABLE'],
                     ], 503);
@@ -230,13 +232,17 @@ class GeminiProviderTest extends TestCase
         $this->assertDatabaseHas('ai_tasks', [
             'ai_workflow_id' => $run->id,
             'status' => 'waiting',
-            'failure_code' => 'rate_limited',
+            'failure_code' => 'provider_unavailable',
         ]);
-        $this->assertNotSame('usage_unknown', $run->failure_code);
+        $this->assertDatabaseHas('api_usage_logs', ['ai_workflow_id' => $run->id, 'status' => 'unknown', 'http_status' => 503, 'attempt_no' => 1]);
 
-        // Advance past the 10-second retry delay and drain remaining stages -> completes cleanly!
         $this->travel(11)->seconds();
         $engine = app(Workflows::class);
+        $task = $run->tasks()->where('status', 'waiting')->sole();
+        (new RunWorkflowTask($business->id, $run->id, $task->id))->handle($engine);
+        $this->assertSame('waiting', $task->refresh()->status);
+        $this->assertSame(2, $task->attempts);
+        $this->travel(15)->seconds();
         for ($step = 0; $step < 15; $step++) {
             $task = $run->tasks()->whereIn('status', ['queued', 'waiting'])
                 ->where('available_at', '<=', now())->orderBy('id')->first();
@@ -265,6 +271,136 @@ class GeminiProviderTest extends TestCase
         $imports->commit($business, $import, $owner, $import->fresh()->preview_token);
     }
 
+    #[DataProvider('failedResponses')]
+    public function test_provider_failure_metadata_and_permanent_errors(string $kind, string $code, ?int $httpStatus): void
+    {
+        [$business, $run] = $this->startGeminiFixture();
+        Http::fake([
+            self::API_PATTERN => static fn () => match ($kind) {
+                'missing-model' => Http::response(['error' => ['message' => 'Model not found']], 404),
+                'daily-quota' => Http::response(['error' => ['message' => 'See usage',
+                    'details' => [['violations' => [['quotaId' => 'GenerateRequestsPerDayPerProjectPerModel-FreeTier']]]]]], 429),
+                'timeout' => throw new ConnectionException('Fake connection timeout'),
+                default => Http::response([
+                    'usageMetadata' => ['promptTokenCount' => 100, 'candidatesTokenCount' => 4],
+                    'candidates' => [['finishReason' => $kind === 'truncated' ? 'MAX_TOKENS' : 'STOP',
+                        'content' => ['parts' => [['text' => '{PRIVATE FAKE CONTENT']]]]],
+                ]),
+            },
+        ]);
+        $this->drain($run);
+        $task = $run->tasks()->where('role_code', WorkflowRole::Sales->value)->sole();
+        $this->assertSame($kind === 'timeout' ? 'waiting' : 'failed', $task->status);
+        $this->assertSame($code, $task->failure_code);
+        $this->assertDatabaseHas('api_usage_logs', ['ai_task_id' => $task->id, 'error_code' => $code,
+            'http_status' => $httpStatus, 'finish_reason' => match ($kind) {
+                'truncated' => 'MAX_TOKENS', 'bad-json' => 'STOP', default => null,
+            }]);
+        if ($kind !== 'timeout') {
+            $this->get(route('businesses.workflows.show', [$business, $run]))
+                ->assertDontSee('PRIVATE FAKE CONTENT')
+                ->assertDontSee(self::KEY)
+                ->assertInertia(fn (AssertableInertia $page) => $page->where('failureDetails.http_status', $httpStatus)
+                    ->where('failureDetails.agent', 'Jon')->where('failureDetails.attempts', 1)
+                    ->where('failureDetails.resume_url', in_array($kind, ['bad-json', 'truncated'], true)
+                        ? route('businesses.workflows.resume', [$business, $run]) : null));
+        }
+        $this->assertDatabaseCount('api_usage_logs', $kind === 'timeout' ? 2 : 1);
+    }
+
+    public static function failedResponses(): array
+    {
+        return [
+            ['missing-model', 'provider_model', 404],
+            ['daily-quota', 'provider_quota', 429],
+            ['timeout', 'timeout', null],
+            ['bad-json', 'invalid_json', 200],
+            ['truncated', 'truncated_output', 200],
+        ];
+    }
+
+    public function test_retry_hint_delays_retries_and_caps_attempts(): void
+    {
+        [$business, $run] = $this->startGeminiFixture();
+        Http::fake([self::API_PATTERN => Http::response(['error' => ['details' => [[
+            '@type' => 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay' => '18.5s',
+        ]]]], 429, ['Retry-After' => '12'])]);
+        $this->drain($run);
+        $task = $run->tasks()->where('role_code', WorkflowRole::Sales->value)->sole();
+        $this->assertSame(now()->addSeconds(19)->timestamp, $task->available_at->timestamp);
+        $job = new RunWorkflowTask($business->id, $run->id, $task->id);
+        $job->handle(app(Workflows::class));
+        $this->assertSame(1, $task->refresh()->attempts);
+        $this->travel(19)->seconds();
+        $job->handle(app(Workflows::class));
+        $this->travel(19)->seconds();
+        $job->handle(app(Workflows::class));
+        $this->assertSame('failed', $run->refresh()->status);
+        $this->assertSame(3, $task->refresh()->attempts);
+        $job->handle(app(Workflows::class));
+        $this->assertSame(3, $task->refresh()->attempts);
+        $this->assertFalse($business->reports()->exists());
+        $this->post(route('businesses.workflows.resume', [$business, $run]))->assertSessionHasErrors('resume');
+    }
+
+    public function test_failed_review_resumes_without_rerunning_validated_analysts_or_publishing_twice(): void
+    {
+        [$business, $run] = $this->startGeminiFixture();
+        $first = true;
+        Http::fake([self::API_PATTERN => function (ProviderRequest $request) use (&$first) {
+            if ($first && str_contains($request['systemInstruction']['parts'][0]['text'], 'As Amara')) {
+                $first = false;
+
+                return Http::response(['usageMetadata' => ['promptTokenCount' => 100, 'candidatesTokenCount' => 2],
+                    'candidates' => [['finishReason' => 'STOP', 'content' => ['parts' => [['text' => '{}']]]]]]);
+            }
+
+            return $this->geminiReply($request);
+        }]);
+        $this->drain($run);
+        $this->assertSame('invalid_output', $run->refresh()->failure_code);
+        $review = $run->tasks()->where('role_code', WorkflowRole::Review->value)->sole();
+        $completed = $run->tasks()->where('status', 'completed')->pluck('output', 'id')->all();
+        $resume = route('businesses.workflows.resume', [$business, $run]);
+        $viewer = User::factory()->create();
+        $business->members()->create(['user_id' => $viewer->id, 'role' => BusinessRole::Viewer]);
+        $this->actingAs($viewer)->post($resume)->assertForbidden();
+        $this->actingAs(User::findOrFail($run->requested_by));
+
+        config(['ai-providers.gemini_api_key' => self::KEY.'Different']);
+        $this->post($resume)->assertSessionHasErrors('resume');
+        config(['ai-providers.gemini_api_key' => self::KEY]);
+        $business->increment('data_revision');
+        $this->post($resume)->assertSessionHasErrors('resume');
+        $business->decrement('data_revision');
+        $run->update(['calculation_version' => $run->calculation_version - 1]);
+        $this->post($resume)->assertSessionHasErrors('resume');
+        $run->update(['calculation_version' => $run->calculation_version + 1]);
+        $this->assertSame('failed', $run->refresh()->status);
+
+        $this->post($resume)->assertRedirect(route('businesses.workflows.show', [$business, $run]));
+        $this->post($resume)->assertSessionHasErrors('resume');
+        $this->assertSame($completed, $run->tasks()->where('status', 'completed')->pluck('output', 'id')->all());
+        $this->drain($run);
+        $this->assertSame('completed', $run->refresh()->status);
+        $this->assertSame(2, $review->refresh()->attempts);
+        (new RunWorkflowTask($business->id, $run->id, $review->id))->handle(app(Workflows::class));
+        $this->assertSame(1, $business->reports()->count());
+        $this->assertSame(1, $run->events()->where('type', 'workflow_resumed')->count());
+    }
+
+    private function startGeminiFixture(): array
+    {
+        $owner = User::factory()->create();
+        $business = Business::factory()->create(['currency_code' => 'SGD', 'timezone' => 'Asia/Singapore']);
+        $business->members()->create(['user_id' => $owner->id, 'role' => BusinessRole::Owner]);
+        $this->actingAs($owner);
+        $this->importCustomCsv($business, $owner);
+        config(['ai-providers.gemini_live_enabled' => true, 'ai-providers.gemini_api_key' => self::KEY]);
+
+        return [$business, app(Workflows::class)->start($business, $owner, 'gemini')];
+    }
+
     private function drain(AiWorkflow $workflow): void
     {
         $engine = app(Workflows::class);
@@ -284,7 +420,7 @@ class GeminiProviderTest extends TestCase
         $data = json_decode($text, true, 16, JSON_THROW_ON_ERROR);
         $properties = $request['generationConfig']['responseSchema']['properties'];
         $role = match (true) {
-            isset($properties['accepted']) => WorkflowRole::Review,
+            str_contains($request['systemInstruction']['parts'][0]['text'], 'As Amara') => WorkflowRole::Review,
             isset($properties['recommendations']) => WorkflowRole::Strategy,
             isset($data['options']['track_sales']) => WorkflowRole::Sales,
             default => WorkflowRole::Marketing,
@@ -292,12 +428,21 @@ class GeminiProviderTest extends TestCase
         $output = (new MockWorkflowProvider)->run(new WorkflowRequest(
             'test', 'gemini-2.5-flash', $role, $data['task_revision'], $data['evidence'], $data['options'],
         ));
+        $payload = $output->output;
+        if ($role === WorkflowRole::Review) {
+            $payload = [];
+            foreach ($data['options'] as $id => $analyst) {
+                $payload[$id] = in_array($id, $output->output['accepted'], true) ? 'accept'
+                    : (in_array($analyst, $output->output['revise'], true) ? 'revise' : 'reject');
+            }
+            $payload = (object) $payload;
+        }
 
         return Http::response([
             'candidates' => [[
                 'content' => [
                     'role' => 'model',
-                    'parts' => [['text' => json_encode($output->output, JSON_THROW_ON_ERROR)]],
+                    'parts' => [['text' => json_encode($payload, JSON_THROW_ON_ERROR)]],
                 ],
                 'finishReason' => 'STOP',
             ]],

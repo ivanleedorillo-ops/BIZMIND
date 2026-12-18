@@ -18,6 +18,12 @@ final class WorkflowBudget
 
     private const MAX_ATTEMPTS = 20;
 
+    public function hasAttemptCapacity(AiWorkflow $workflow): bool
+    {
+        return DB::table('api_usage_logs')->where('business_id', $workflow->business_id)
+            ->where('ai_workflow_id', $workflow->id)->count() < self::MAX_ATTEMPTS;
+    }
+
     public function __construct(private ProviderConfiguration $configuration) {}
 
     public function lock(): void
@@ -35,7 +41,7 @@ final class WorkflowBudget
         $isFreeTier = $workflow->provider === 'gemini' && ($workflow->provider_settings['free_tier'] ?? false) === true;
         $reserve = $isFreeTier ? 0 : $this->estimate($workflow, $maxInput, $this->maxOutput($workflow));
         $limits = $this->limits($workflow);
-        if ($limits === [] || (! $isFreeTier && $reserve < 1) || $run->count() >= self::MAX_ATTEMPTS
+        if ($limits === [] || (! $isFreeTier && $reserve < 1) || ! $this->hasAttemptCapacity($workflow)
             || (! $isFreeTier && (
                 $run->sum('accounted_microusd') + $reserve > min($workflow->budget_microusd, $limits['run'])
                 || ! $this->withinWindows($tenant, $limits['business_day'], $limits['business_month'], $time, $reserve)
@@ -120,7 +126,8 @@ final class WorkflowBudget
 
     public function settle(AiWorkflow $workflow, AiTask $task, WorkflowProviderResult $result, ?string $failure): void
     {
-        $update = ['status' => 'unknown', 'settled_at' => CarbonImmutable::now('UTC'), 'error_code' => $failure, 'provider_request_id' => $result->requestId];
+        $update = ['status' => 'unknown', 'settled_at' => CarbonImmutable::now('UTC'), 'error_code' => $failure, 'provider_request_id' => $result->requestId,
+            'http_status' => $result->httpStatus, 'finish_reason' => $result->finishReason, 'retry_after_seconds' => $result->retryAfter];
         if ($this->hasUsage($result)) {
             $update = array_replace($update, [
                 'status' => 'settled', 'input_tokens' => $result->inputTokens, 'output_tokens' => $result->outputTokens,

@@ -7,6 +7,7 @@ use App\Models\Business;
 use App\Models\DataImport;
 use App\Models\Sale;
 use App\Models\SalesSummary;
+use App\Services\DataImport\CustomerFields;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class SalesAnalytics
 {
-    public const VERSION = 8;
+    public const VERSION = 10;
 
     public function __construct(
         private SalesCoverage $coverage,
@@ -155,7 +156,7 @@ final class SalesAnalytics
         $allImports = $this->committedImports($business, $window->source)->get([
             'id', 'original_name', 'source_system', 'file_hash', 'committed_revision',
             'coverage_start', 'coverage_end', 'recorded_start', 'recorded_end', 'recorded_periods',
-            'dataset_type', 'completeness_status', 'reporting_frequency', 'confirmed_zero_dates', 'ingestion_metadata', 'column_mapping',
+            'dataset_type', 'completeness_status', 'reporting_frequency', 'confirmed_zero_dates', 'ingestion_metadata', 'column_mapping', 'headers',
         ]);
         $coverageImports = $allImports->filter(static fn (DataImport $import): bool => (
             $import->coverage_start !== null
@@ -186,10 +187,11 @@ final class SalesAnalytics
             $recordedDates[$date] = true;
         }
 
-        $products = $categories = [];
+        $products = $categories = $customerImports = [];
         $documentDimensions = ['channel' => [], 'region' => []];
+        $customerIntelligence = new CustomerIntelligence($scale);
         $lines = DB::table('transaction_items as item')
-            ->joinSub((clone $sales)->select(['id', 'business_date', 'document_kind', 'sales_channel', 'region'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
+            ->joinSub((clone $sales)->select(['id', 'data_import_id', 'business_date', 'document_kind', 'sales_channel', 'region', 'customer_key', 'customer_segment', 'customer_revision'])->toBase(), 'selected_sale', 'selected_sale.id', '=', 'item.transaction_id')
             ->join('products as product', function ($join) {
                 $join->on('product.id', '=', 'item.product_id')->on('product.business_id', '=', 'item.business_id');
             })
@@ -198,15 +200,17 @@ final class SalesAnalytics
             })
             ->where('item.business_id', $business->id)
             ->select([
-                'item.id as item_id', 'selected_sale.business_date', 'item.quantity', 'item.unit_price', 'item.line_discount', 'item.unit_cost',
+                'item.id as item_id', 'item.transaction_id', 'selected_sale.business_date', 'item.quantity', 'item.unit_price', 'item.line_discount', 'item.unit_cost',
                 'item.reported_gross', 'item.reported_cogs', 'item.shipping', 'selected_sale.document_kind', 'selected_sale.sales_channel', 'selected_sale.region',
+                'selected_sale.data_import_id', 'selected_sale.customer_key', 'selected_sale.customer_segment', 'selected_sale.customer_revision',
                 'product.id as product_id', 'product.sku', 'product.name as product_name', 'category.id as category_id', 'category.name as category_name',
             ])->lazyById(500, 'item.id', 'item_id');
 
         foreach ($lines as $line) {
             $date = (string) $line->business_date;
             $quantity = $this->decimal($line->quantity, 3);
-            ['net' => $revenue, 'cost' => $cost] = TransactionAmounts::calculate($line, $scale);
+            $amounts = TransactionAmounts::calculate($line, $scale);
+            ['net' => $revenue, 'cost' => $cost] = $amounts;
             $shipping = $line->shipping === null ? null : $this->decimal($line->shipping, 4);
             $credit = $line->document_kind === Sale::CREDIT_NOTE;
             ($daily[$date] ??= new SalesTotals)->record($revenue, $cost, $quantity, $credit, $shipping);
@@ -215,6 +219,13 @@ final class SalesAnalytics
             if ($date < $window->from) {
                 continue;
             }
+            if ($line->customer_revision !== null && $line->customer_revision > $business->data_revision) {
+                $line->customer_key = $line->customer_segment = null;
+            }
+            if ($line->customer_key !== null) {
+                $customerImports[(int) $line->data_import_id] = true;
+            }
+            $customerIntelligence->record($line, $amounts);
             foreach (['channel' => $line->sales_channel, 'region' => $line->region] as $dimension => $label) {
                 if ($label !== null) {
                     ($documentDimensions[$dimension][$label] ??= new SalesTotals)->record($revenue, $cost, $quantity, $credit, $shipping);
@@ -462,6 +473,7 @@ final class SalesAnalytics
                 'source' => $import->source_system,
                 'file_hash' => $import->file_hash,
                 'simulated' => $import->isSimulated(),
+                'customer_state' => isset($customerImports[$import->id]) ? 'available' : $this->customerState($import),
                 'invoice_export_without_line_ids' => isset($import->column_mapping['document_status'], $import->column_mapping['sale_id'])
                     && ! isset($import->column_mapping['line_id']),
                 'revision' => $import->committed_revision,
@@ -477,6 +489,7 @@ final class SalesAnalytics
         ksort($provenance, SORT_NUMERIC);
         $coverageIntelligence['simulated_data'] = in_array(true, array_column($provenance, 'simulated'), true);
         $coverageIntelligence['invoice_export_without_line_ids'] = in_array(true, array_column($provenance, 'invoice_export_without_line_ids'), true);
+        $summaryMetrics = $summaryPerformance->result($scale);
 
         return [
             'summary' => $current->metrics($scale, $currentComplete),
@@ -506,7 +519,7 @@ final class SalesAnalytics
             'products' => $this->rank($products, $scale),
             'categories' => $this->rank($categories, $scale),
             'weekday_profile' => $this->weekdayProfile($hasAggregatedPeriods ? [] : $weekdays, $scale),
-            'summary_performance' => $summaryPerformance->result($scale),
+            'summary_performance' => $summaryMetrics,
             'transaction_dimensions' => array_map(static function (array $groups) use ($scale) {
                 ksort($groups, SORT_NATURAL | SORT_FLAG_CASE);
                 $rows = [];
@@ -516,12 +529,35 @@ final class SalesAnalytics
 
                 return $rows;
             }, $documentDimensions),
+            'customer_intelligence' => $customerIntelligence->describe($window->from, $window->to, $confirmed, $provenance, $summaryMetrics !== null, now($business->timezone)->toDateString()),
             'aggregate_periods_present' => $hasAggregatedPeriods,
             'sources' => array_values($provenance),
             'selected_sources' => $sources,
             'undated_summary' => false,
             'has_undated_summaries' => $this->hasUndatedSummaries($business, $window->source),
         ];
+    }
+
+    private function customerState(DataImport $import): string
+    {
+        if (isset($import->column_mapping['customer_id'])) {
+            return 'mapped_without_observations';
+        }
+        $headers = $import->headers ?? [];
+        $customerHeaders = array_count_values(array_filter(array_map(CustomerFields::column(...), $headers)));
+        if (($customerHeaders['customer_id'] ?? 0) > 1) {
+            return 'present_unmapped';
+        }
+        if (isset($customerHeaders['customer_id'])) {
+            return array_key_exists('customer_id', $import->column_mapping ?? []) ? 'present_excluded' : 'present_unprocessed';
+        }
+        foreach ($headers as $header) {
+            if (CustomerFields::personalColumn($header) && CustomerFields::column($header) === null) {
+                return 'present_unsupported';
+            }
+        }
+
+        return 'absent';
     }
 
     /**

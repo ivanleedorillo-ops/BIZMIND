@@ -17,7 +17,7 @@ class Business extends Model
     /** @use HasFactory<BusinessFactory> */
     use HasFactory, SoftDeletes;
 
-    protected $fillable = ['business_type_id', 'name', 'currency_code', 'timezone'];
+    protected $fillable = ['business_type_id', 'name', 'currency_code', 'timezone', 'operating_model'];
 
     /** @return BelongsTo<BusinessType, $this> */
     public function businessType(): BelongsTo

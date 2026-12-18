@@ -20,6 +20,7 @@ final class BusinessIntelligenceEngine
         private SalesCoverage $salesCoverage,
         private StrategicDiagnostics $diagnostics,
         private TradingIntelligence $trading,
+        private AnalyticsSnapshots $snapshots,
     ) {}
 
     /**
@@ -69,6 +70,23 @@ final class BusinessIntelligenceEngine
         $aggregatePeriods = ! empty($metrics['aggregate_periods_present']);
         $financials = $this->buildFinancials($summary, $coverage, $raw, $from, $to, $scale, $isUndated, $aggregatePeriods);
         $summaryPerformance = $metrics['summary_performance'] ?? null;
+        $customers = $metrics['customer_intelligence'] ?? [];
+        $historical = ! $isUndated && ! $aggregatePeriods ? $this->historicalCustomers($business, $snapshot, $customers) : [];
+        $trajectory = $historical['customers'] ?? $customers;
+        $customerStatus = match ($customers['availability'] ?? $trajectory['availability'] ?? 'absent') {
+            'available' => 'supported', 'partial' => 'provisional', default => 'unsupported',
+        };
+        $accountCapability = [
+            'source_identifiers' => $customers['availability'] ?? 'absent',
+            'historical_source_identifiers' => $trajectory['availability'] ?? 'absent',
+            'pseudonymous_accounts' => $customerStatus,
+            'repeat_purchases' => $customerStatus,
+            'historical_inactivity' => isset($trajectory['observed_customers']) ? 'observable' : 'unavailable',
+            'demographics' => 'unavailable', 'inactivity_reasons' => 'unknown', 'cancellation_and_permanent_churn' => 'unverified',
+        ];
+        $operatingModel = OperatingModel::describe($business->operating_model, array_unique([
+            ...($customers['channels'] ?? []), ...($trajectory['channels'] ?? []), ...array_column($summaryPerformance['channel'] ?? [], 'label'),
+        ]));
 
         // 3. Centralized multi-horizon diagnostics, revenue drivers, profit leakage, and forecast freshness
         $diagnostics = $this->diagnostics->analyze(
@@ -84,6 +102,17 @@ final class BusinessIntelligenceEngine
         // 4. Comparable multi-horizon comparisons derived from the centralized diagnostics
         $comparisons = $this->buildComparisons($metrics, $diagnostics, $from, $to, $isUndated);
         $trading = $this->trading->analyze($business, $snapshot, $diagnostics['horizons']['items'], $scale);
+        $businessNet = BigDecimal::of($financials['net_revenue'] ?? '0');
+        $trading['material_cost_pressure'] = collect($trading['cost_changes'] ?? [])->filter(static function (array $row) use ($businessNet): bool {
+            $impact = BigDecimal::of($row['higher_cost_at_observed_units']);
+
+            return $impact->isPositive() && $businessNet->isPositive()
+                && $row['before']['lines'] >= 2 && $row['after']['lines'] >= 2
+                && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
+                && BigDecimal::of($row['after']['gross_margin_pct'])->isLessThan($row['before']['gross_margin_pct'])
+                && $impact->isGreaterThanOrEqualTo($businessNet->multipliedBy('0.00025'))
+                && $impact->isGreaterThanOrEqualTo(BigDecimal::of($row['product_revenue'])->abs()->multipliedBy('0.0025'));
+        })->sort(static fn (array $a, array $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->compareTo($a['higher_cost_at_observed_units']))->first();
 
         // 5. Weekday & Weekend Demand Patterns
         $weekdayAnalysis = $this->buildWeekdayAnalysis($metrics, $raw, $coverage, $scale, $isUndated);
@@ -94,15 +123,33 @@ final class BusinessIntelligenceEngine
         // 7. Forecast Plain-English Interpretation
         $forecastInterpretation = $this->buildForecastInterpretation($forecast, $snapshot->currency_code, $scale);
         $calendar = $diagnostics['forecast_freshness'];
-        if ($forecastInterpretation['ready'] && $calendar['elapsed_periods'] > 0) {
+        if ($forecastInterpretation['ready'] && ($calendar['elapsed_periods'] > 0 || $calendar['status'] === 'stale')) {
             $forecastInterpretation['plain_english'] = sprintf(
-                'As of %s, %d forecast periods have closed, %d are in progress, and %d are fully upcoming. Review elapsed projections against confirmed actuals and use upcoming projections for forward planning.',
+                'As of %s, %d forecast periods have closed, %d are in progress, and %d are fully upcoming. Compare elapsed projections with confirmed actuals.',
                 $calendar['as_of'], $calendar['elapsed_periods'], $calendar['ongoing_periods'], $calendar['upcoming_periods'],
             );
+        }
+        if ($forecastInterpretation['ready'] && ($calendar['upcoming_periods'] === 0 || $calendar['status'] === 'stale')) {
+            $forecastInterpretation['implications'] = 'Use this forecast for historical comparisons with confirmed actuals. Update the source before using a projection for staffing, inventory or campaign commitments.';
         }
 
         // 8. Mira's Structured Evidence Capability Matrix
         $capabilities = $this->buildCapabilities($summary, $coverage, $productIntelligence, $weekdayAnalysis, $forecast, $comparisons, $isUndated);
+        $capabilities[] = [
+            'key' => 'customer_intelligence', 'label' => 'Source-scoped customer intelligence',
+            'status' => match ($customers['availability'] ?? 'absent') {
+                'available' => 'supported', 'partial' => 'provisional', default => 'unsupported',
+            },
+            'reason' => match ($customers['availability'] ?? 'absent') {
+                'available', 'partial' => 'Observed account identifiers are scoped to their declared sales source. Customer behavior describes recorded purchases.',
+                'present_unprocessed' => 'The source contains customer identifiers that have not been processed for this revision.',
+                'present_excluded' => 'The source contains customer identifiers that were not mapped or were excluded.',
+                'present_unmapped' => 'More than one customer identifier column was detected. Choose the intended identifier in the mapping.',
+                'present_unsupported' => 'Customer-related fields exist, but the source has no supported unambiguous customer ID.',
+                'mapped_without_observations' => 'A customer identifier is mapped but there are no usable account observations in this scope.',
+                default => 'No supported customer identifier column was detected in the selected sources.',
+            },
+        ];
         if ($summaryPerformance !== null) {
             $summaryTotals = $summaryPerformance['total'][0];
             $capabilities[] = [
@@ -119,6 +166,17 @@ final class BusinessIntelligenceEngine
 
         // 9. Transparent Business Health Assessment
         $health = $this->buildHealthAssessment($financials, $comparisons, $productIntelligence, $forecastInterpretation, $coverage, $inputImport, $isUndated, $trading);
+        $longComparison = $trajectory['comparison'] ?? null;
+        if ($longComparison !== null && (float) ($longComparison['change_pct'] ?? 0) < -10) {
+            array_unshift($health, [
+                'category' => 'Long-term revenue', 'status' => 'At risk',
+                'evidence' => sprintf('Recorded net revenue declined %s%% from %s to %s.', abs((float) $longComparison['change_pct']), $longComparison['from_year'], $longComparison['to_year']),
+                'interpretation' => 'The selected closed calendar years show a material decline in documented sales.',
+                'implication' => 'A shorter improvement does not establish a sustained recovery.',
+                'recommended_response' => 'Reconcile the annual drivers and investigate the largest supported losses before expanding spend.',
+                'evidence_ids' => ['sales.annual_change', 'customer.account_decline'],
+            ]);
+        }
 
         // 10. Deterministic Hypothetical Scenario Planning (not AI forecasts!)
         $monthlyPerformance = ($coverage['reporting_frequency'] ?? null) === 'monthly' ? ($summaryPerformance['month'] ?? []) : [];
@@ -128,6 +186,7 @@ final class BusinessIntelligenceEngine
                 $financials, $snapshot->currency_code, $scale, $isUndated, $trading['receipts'] ?? null,
                 $monthlyPerformance, ($forecast->forecast_and_evaluation['granularity'] ?? null) === 'month'
                     ? ($forecast->forecast_and_evaluation['projection'] ?? []) : [],
+                $trajectory, $from, $to,
             );
 
         return [
@@ -143,6 +202,17 @@ final class BusinessIntelligenceEngine
                 'optional_reporting_period' => $inputImport?->ingestion_metadata['optional_reporting_period'] ?? null,
             ],
             'financials' => $financials,
+            'customer_intelligence' => $customers,
+            'customer_capabilities' => $accountCapability,
+            'historical_context' => $historical,
+            'comparison_scopes' => [
+                'primary' => ['from' => $from, 'to' => $to],
+                'previous' => ['from' => $metrics['previous']['from'] ?? null, 'to' => $metrics['previous']['to'] ?? null],
+                'history' => $trajectory['scope'] ?? null,
+                'forecast_training' => ['from' => $forecast->forecast_and_evaluation['training_start'] ?? null, 'to' => $forecast->cutoff_date],
+            ],
+            'operating_model' => $operatingModel,
+            'customer_scenarios' => $this->customerScenarios($trajectory, $scale),
             'summary_performance' => $summaryPerformance,
             'transaction_dimensions' => $metrics['transaction_dimensions'] ?? [],
             'contribution_alert' => $this->contributionAlert($summaryPerformance['channel_year'] ?? []),
@@ -156,6 +226,91 @@ final class BusinessIntelligenceEngine
             'diagnostics' => $diagnostics,
             'trading' => $trading,
         ];
+    }
+
+    private function historicalCustomers(Business $business, AnalyticsResult $snapshot, array $customers): array
+    {
+        $source = $snapshot->source_system;
+        $first = $this->analytics->availableDateRange($business, $source)['min'];
+        $to = $snapshot->date_to;
+        if ($first === null || $first >= $snapshot->date_from) {
+            return [];
+        }
+        $from = max($first, SalesWindow::date(SalesWindow::dayNumber($to) - 3659)->toDateString());
+        if ($from >= $snapshot->date_from) {
+            return [];
+        }
+        $context = $this->snapshots->load($business, new SalesWindow($from, $to, 'month', $source), $this->analytics->sources($business));
+        $history = $context->metrics_and_provenance['customer_intelligence'] ?? [];
+        if (($history['scope']['detailed_only'] ?? true) || ($history['years'] ?? []) === []) {
+            return [];
+        }
+
+        return ['from' => $from, 'to' => $to, 'customers' => $history];
+    }
+
+    private function customerScenarios(array $customers, int $scale): array
+    {
+        $comparison = $customers['comparison'] ?? null;
+        if ($comparison === null) {
+            return [];
+        }
+        $year = collect($customers['years'])->firstWhere('period', (string) $comparison['to_year']);
+        if ($year === null || ! BigDecimal::of($year['net_revenue'])->isPositive()) {
+            return [];
+        }
+        $cases = [];
+        $add = static function (string $label, string $assumption, ?string $basis, string $factor, string $measure, ?string $period = null) use (&$cases, $scale, $year): void {
+            if ($basis !== null) {
+                $cases[] = ['label' => $label, 'assumption' => $assumption, 'baseline' => $basis,
+                    'baseline_period' => $period ?? $year['period'], 'method' => 'Multiply the baseline by '.$factor.'.',
+                    'limitations' => 'Recorded margins and demand can change. Review operating expenses and capacity before committing.',
+                    'change' => (string) BigDecimal::of($basis)->multipliedBy($factor)->toScale($scale, RoundingMode::HalfUp), 'measure' => $measure];
+            }
+        };
+        $account = $comparison['largest_account_decline'];
+        if ($account !== null) {
+            $add('Account inactivity', 'Assume the account stops placing new orders and all other revenue holds.', $account['current'], '-1', 'annual net revenue');
+            $add('Account recovery', 'Assume recovery of one quarter of the recorded decline with other accounts unchanged.', $account['change'], '-0.25', 'annual net revenue', $comparison['from_year'].' to '.$comparison['to_year']);
+            $margin = $account['current_profitability']['after_shipping_margin'] ?? null;
+            if ($margin !== null) {
+                $income = (string) BigDecimal::of($account['change'])->multipliedBy('-0.25')->toScale($scale, RoundingMode::HalfUp);
+                $add('Profitability of account recovery', 'Assume the recovery scenario at the latest recorded account margin after shipping of '.$margin.'%.',
+                    $income, (string) BigDecimal::of($margin)->dividedBy(100, 6, RoundingMode::HalfUp), 'annual gross profit after shipping');
+            }
+            $net = BigDecimal::of($year['net_revenue']);
+            $accountNet = BigDecimal::of($account['current']);
+            if ($accountNet->isPositive() && (float) $account['prior_share'] >= 10) {
+                $target = BigDecimal::min('20', $accountNet->multipliedBy(80)->dividedBy($net, 4, RoundingMode::HalfUp));
+                if ($target->isPositive()) {
+                    $additional = $accountNet->multipliedBy(100)->dividedBy($target, $scale, RoundingMode::HalfUp)->minus($net);
+                    $cases[] = ['label' => 'Reduce concentration',
+                        'assumption' => 'Hold account revenue constant and grow other sales until the account represents '.$target.'% of annual net revenue.',
+                        'baseline' => $year['net_revenue'], 'baseline_label' => 'observed company net revenue',
+                        'baseline_period' => $year['period'], 'method' => 'Divide account revenue by the target share and subtract total company revenue.',
+                        'limitations' => 'The calculation holds existing account revenue constant and assumes additional sales come from other accounts.',
+                        'change' => (string) $additional, 'measure' => 'annual net revenue from other sales'];
+                }
+            }
+        }
+        $add('Reduce shipping costs', 'Assume a 10% reduction with volume and service levels held constant.', $year['shipping'], '0.10', 'gross profit after shipping');
+        $add('Supplier cost pressure', 'Assume a 3% COGS increase at current sales volume and prices.', $year['cogs'], '-0.03', 'gross profit');
+        $add('Discount policy', 'Assume one percentage point less discount on gross sales with volume and mix held constant.', $year['gross_revenue'], '0.01', 'gross profit');
+        foreach (['channel' => 'Channel mix', 'product' => 'Product mix'] as $dimension => $label) {
+            $groups = array_values(array_filter($customers['dimensions'][$dimension] ?? [], fn ($entry) => $entry['after_shipping_margin'] !== null && BigDecimal::of($entry['net_revenue'])->isPositive()));
+            usort($groups, fn ($a, $b) => BigDecimal::of($b['after_shipping_margin'])->compareTo($a['after_shipping_margin']));
+            if (count($groups) < 2) {
+                continue;
+            }
+            $best = $groups[0];
+            $worst = $groups[array_key_last($groups)];
+            $marginGap = BigDecimal::of($best['after_shipping_margin'])->minus($worst['after_shipping_margin'])->dividedBy(100, 6, RoundingMode::HalfUp);
+            $add($label, 'Shift 5% of '.$worst['label'].' revenue to '.$best['label'].' at their observed shipping-adjusted margins. This comparison uses the selected historical span.',
+                $worst['net_revenue'], (string) $marginGap->multipliedBy('0.05'), 'gross profit after shipping over the selected span',
+                $customers['scope']['from'].' to '.$customers['scope']['to']);
+        }
+
+        return $cases;
     }
 
     /**
@@ -807,7 +962,7 @@ final class BusinessIntelligenceEngine
                 'Net profit (operating expenses, payroll, rent, utilities, and taxes are not in sales CSVs)',
                 'Cash flow, accounts receivable, and liquidity balances',
                 'Inventory stock on hand, supplier lead times, and reorder points',
-                'Customer identities, repeat purchase frequency, and acquisition cost',
+                'Verified customer demographics, acquisition cost, reasons for inactivity and permanent churn',
             ],
         ];
     }
@@ -999,6 +1154,8 @@ final class BusinessIntelligenceEngine
             'weekday_avg' => $wdAvg !== null ? (string) $wdAvg : null,
             'weekend_avg' => $weAvg !== null ? (string) $weAvg : null,
             'weekend_lift_pct' => $lift,
+            'campaign_supported' => $basis === 'confirmed' && $lift !== null && abs((float) $lift) >= 15
+                && $usable[0]['observations'] >= 8 && $usable[count($usable) - 1]['observations'] >= 8,
             'strongest_day' => $usable[0],
             'weakest_day' => $usable[count($usable) - 1],
             'days' => $days,
@@ -1270,8 +1427,10 @@ final class BusinessIntelligenceEngine
             number_format((float) $projTotal->toScale($scale)->__toString(), $scale),
         );
         if ($evaluation !== null && $mae !== null) {
-            $plain .= sprintf(' Across %d rolling cutoffs at a %d-month horizon, this model had the lowest MAE (%s %s). WAPE was %s%% and signed bias was %s%%.',
-                $evaluation['origins'], $evaluation['horizon'], $currency, $mae, $selected['wape'] ?? 'unavailable', $selected['bias_pct'] ?? 'unavailable');
+            $plain .= sprintf(' Across %d rolling cutoffs at a %d-%s horizon, this model had the lowest MAE (%s %s). WAPE was %s and signed bias was %s.',
+                $evaluation['origins'], $evaluation['horizon'], $unit, $currency, $mae,
+                isset($selected['wape']) ? $selected['wape'].'%' : 'unavailable',
+                isset($selected['bias_pct']) ? $selected['bias_pct'].'%' : 'unavailable');
         } elseif ($mape !== null) {
             $plain .= sprintf(
                 ' Historical holdout mean absolute percentage error (MAPE) was %s%% (MAE %s %s), indicating that actual sales may vary meaningfully around this projection. Treat it as a planning benchmark rather than a guaranteed outcome.',
@@ -1304,13 +1463,17 @@ final class BusinessIntelligenceEngine
             'evaluation' => $evaluation,
             'wape' => $selected['wape'] ?? null,
             'bias_pct' => $selected['bias_pct'] ?? null,
+            'baseline_mae' => $modelsByKey['naive']['mae'] ?? null,
+            'training_window_comparison' => $data['training_window_comparison'] ?? null,
             'has_range' => $hasRange,
             'reliability_label' => $reliability,
             'plain_english' => $plain,
             'limitations' => $limitations,
-            'implications' => $mapeNum !== null && $mapeNum > 25.0
-                ? 'Keep inventory and campaign spend flexible. Review actuals at each period close against the historical MAE.'
-                : 'Use the projected baseline for staffing and promotional planning. Compare actuals at each period close with the historical MAE benchmark.',
+            'implications' => match (true) {
+                ($mapeNum !== null && $mapeNum > 35.0) || (float) ($selected['wape'] ?? 0) > 30.0 => 'Use this series for directional review. Require confirmed recent sales and an operational buffer before committing inventory, staffing or campaign spend.',
+                $mapeNum !== null && $mapeNum > 25.0 => 'Keep inventory and campaign spend flexible. Review actuals at each period close against the historical MAE.',
+                default => 'Use the projected baseline for staffing and promotional planning. Compare actuals at each period close with the historical MAE benchmark.',
+            },
         ];
     }
 
@@ -1407,7 +1570,7 @@ final class BusinessIntelligenceEngine
                 'key' => 'customer_retention',
                 'label' => 'Customer demographics & retention',
                 'status' => 'unsupported',
-                'reason' => 'Sales CSV records do not contain verified customer identifiers or demographic fields.',
+                'reason' => 'Recorded purchases can establish repeat activity and observed inactivity where an account is mapped. Demographics, reasons for inactivity and permanent churn require separate evidence.',
             ],
             [
                 'key' => 'inventory_planning',
@@ -1653,7 +1816,7 @@ final class BusinessIntelligenceEngine
      * @param  non-negative-int  $scale
      * @return array<string, mixed>
      */
-    private function buildScenarios(array $financials, string $currency, int $scale, bool $isUndated = false, ?array $receipts = null, array $monthlyPerformance = [], array $monthlyProjection = []): array
+    private function buildScenarios(array $financials, string $currency, int $scale, bool $isUndated = false, ?array $receipts = null, array $monthlyPerformance = [], array $monthlyProjection = [], array $trajectory = [], ?string $from = null, ?string $to = null): array
     {
         if ($financials['net_revenue'] === null || ! BigDecimal::of((string) $financials['net_revenue'])->isPositive()) {
             return [
@@ -1674,6 +1837,7 @@ final class BusinessIntelligenceEngine
             'gross_margin_pct' => $marginPct === null ? null : (string) $marginPct,
         ];
         $basisLabel = $isUndated ? 'Recorded aggregate product total (undated)' : 'Selected history monthly average';
+        $baselinePeriod = $isUndated ? null : ['from' => $from, 'to' => $to];
         $baselineOptions = [];
         $otherBaselines = [];
         $complete = array_values(array_filter($monthlyPerformance, static fn (array $month) => ! $month['partial']));
@@ -1705,6 +1869,7 @@ final class BusinessIntelligenceEngine
             $basisLabel = $count === 3
                 ? 'Latest three consecutive closed reporting months ('.$baseline['from'].' to '.$baseline['to'].'). This smooths the most recent month without including the open month.'
                 : 'Latest closed reporting month ('.$baseline['to'].'). Three consecutive closed months are unavailable.';
+            $baselinePeriod = ['from' => $baseline['from'], 'to' => $baseline['to']];
             if ($monthlyProjection !== []) {
                 $closedByMonth = array_column($complete, null, 'label');
                 $seasonalMonths = [];
@@ -1735,6 +1900,26 @@ final class BusinessIntelligenceEngine
                 ? BigDecimal::of($recentGrossProfit)->multipliedBy(100)->dividedBy($recentRevenue, 2, RoundingMode::HalfUp)
                 : null;
             $basisLabel = 'Recent 90-day operating baseline, divided by three for a monthly planning estimate';
+            $baselinePeriod = ['label' => $receipts['current_period']];
+        }
+
+        $trajectoryYears = $trajectory['years'] ?? [];
+        $latestYear = collect($trajectoryYears)->last(static fn (array $year) => $year['confirmed']);
+        if ($latestYear !== null && count($trajectoryYears) >= 2 && $complete === [] && BigDecimal::of($latestYear['net_revenue'])->isPositive()) {
+            $months = count($trajectory['months']);
+            $net = $sum(array_column($trajectoryYears, 'net_revenue'));
+            $costed = ! in_array(null, array_column($trajectoryYears, 'gross_profit'), true);
+            $historical = [
+                'monthly_revenue' => (string) $net->dividedBy($months, $scale, RoundingMode::HalfUp),
+                'gross_margin_pct' => $costed && $net->isPositive()
+                    ? (string) $sum(array_column($trajectoryYears, 'gross_profit'))->multipliedBy(100)->dividedBy($net, 2, RoundingMode::HalfUp) : null,
+                'period' => $trajectory['scope']['from'].' to '.$trajectory['scope']['to'],
+                'method' => 'Recorded net revenue divided by the number of observed months.',
+            ];
+            $baseRev = BigDecimal::of($latestYear['net_revenue'])->dividedBy(12, $scale, RoundingMode::HalfUp);
+            $marginPct = $latestYear['gross_margin'] === null ? null : BigDecimal::of($latestYear['gross_margin']);
+            $baselinePeriod = ['from' => $latestYear['period'].'-01-01', 'to' => $latestYear['period'].'-12-31'];
+            $basisLabel = 'Latest confirmed complete calendar year ('.$latestYear['period'].') converted to a monthly equivalent';
         }
         $marginFrac = $marginPct?->dividedBy(100, 6, RoundingMode::HalfUp);
 
@@ -1775,6 +1960,9 @@ final class BusinessIntelligenceEngine
             'supported' => true,
             'is_undated' => $isUndated,
             'basis_label' => $basisLabel,
+            'baseline_period' => $baselinePeriod,
+            'method' => 'Apply each stated revenue change to the baseline and apply the stated margin-point adjustment before computing gross profit.',
+            'limitations' => 'Seasonal mix and operating expenses may change. These scenarios assume the stated baseline and do not estimate net profit.',
             'historical_baseline' => $isUndated ? null : $historical,
             'baseline_options' => $baselineOptions,
             'other_baselines' => $otherBaselines,

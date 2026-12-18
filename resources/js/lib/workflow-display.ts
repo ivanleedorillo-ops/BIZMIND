@@ -24,6 +24,7 @@ export type WorkflowSummary = {
     started_at_ms?: number | null;
     finished_at_ms?: number | null;
     url: string;
+    details_url?: string;
 };
 
 export type WorkflowBusiness = {
@@ -44,6 +45,7 @@ const labels: Record<string, string> = {
     report_sent: 'Analyst reports sent for review',
     revision_requested: 'Revision requested',
     workflow_completed: 'Strategic plan published',
+    workflow_resumed: 'Analysis resumed',
     workflow_failed: 'Analysis failed',
     workflow_cancelled: 'Analysis cancelled',
 };
@@ -51,7 +53,16 @@ const labels: Record<string, string> = {
 const errors: Record<string, string> = {
     budget_limit: 'The simulated usage budget was reached.',
     processing_error: 'Data preparation could not finish.',
+    calculation_version_mismatch:
+        'This analysis used a different calculation version. Start a new analysis after the workflow worker has been restarted.',
     invalid_output: 'The response failed structured output or evidence checks.',
+    invalid_json:
+        'The provider returned a response that could not be read as JSON.',
+    invalid_evidence:
+        'The response did not match the verified findings or evidence required for this stage.',
+    truncated_output:
+        'The provider reached its output token limit before completing the response.',
+    provider_unavailable: 'The provider reported a temporary service problem.',
     financial_evidence_conflict:
         'The report could not be published because its financial calculations did not reconcile. Review the source sales and costs before starting another run.',
     worker_interrupted: 'The queue worker stopped before finishing the task.',

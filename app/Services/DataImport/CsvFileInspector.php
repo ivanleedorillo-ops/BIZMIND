@@ -26,6 +26,7 @@ final class CsvFileInspector
     {
         $headers = $csv->headers;
         $colCount = count($headers);
+        $privateColumns = array_map(CustomerFields::personalColumn(...), $headers);
 
         $stats = [];
         for ($i = 0; $i < $colCount; $i++) {
@@ -94,6 +95,9 @@ final class CsvFileInspector
                 $stats[$i]['non_empty']++;
                 if (count($stats[$i]['unique']) < 300) {
                     $stats[$i]['unique'][$raw] = true;
+                }
+                if ($privateColumns[$i]) {
+                    continue;
                 }
                 if (count($stats[$i]['samples']) < 5) {
                     $safe = ValueNormalizer::sanitizeSampleForAi($raw);

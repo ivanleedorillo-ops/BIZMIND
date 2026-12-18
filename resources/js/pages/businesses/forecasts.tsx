@@ -495,7 +495,24 @@ const periodStatus = {
 function ForecastDates({ review }: { review: ForecastFreshness }) {
     return (
         <section aria-label="Forecast dates" className={panel}>
+            <p className="text-sm font-semibold">
+                Overall freshness · {review.status}
+            </p>
             <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                <div>
+                    <dt className="text-muted-foreground">
+                        Latest confirmed date
+                    </dt>
+                    <dd className="font-medium">
+                        {review.latest_confirmed_date ?? 'Unavailable'}
+                    </dd>
+                </div>
+                <div>
+                    <dt className="text-muted-foreground">Model cutoff</dt>
+                    <dd className="font-medium">
+                        {review.cutoff ?? 'Unavailable'}
+                    </dd>
+                </div>
                 <div>
                     <dt className="text-muted-foreground">
                         Forecast generated
@@ -565,10 +582,11 @@ function Accuracy({ forecast }: { forecast: Forecast }) {
                     <p className="mt-1 text-sm text-muted-foreground">
                         Compared all candidates at {data.evaluation.origins}{' '}
                         historical cutoffs over the same{' '}
-                        {data.evaluation.horizon}-month horizon. Each test
-                        trained on months before its cutoff. The model with the
-                        lowest mean absolute error was refit on all eligible
-                        months.
+                        {data.evaluation.horizon}-{isMonthly ? 'month' : 'week'}{' '}
+                        horizon. Each test trained on {unitPlural} before its
+                        cutoff. The model with the lowest mean absolute error
+                        was refit on all eligible
+                        {unitPlural}.
                     </p>
                 ) : (
                     <p className="mt-1 text-sm text-muted-foreground">

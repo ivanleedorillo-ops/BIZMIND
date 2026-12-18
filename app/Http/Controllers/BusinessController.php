@@ -7,6 +7,7 @@ use App\Http\Requests\BusinessProfileRequest;
 use App\Models\Business;
 use App\Models\BusinessType;
 use App\Models\User;
+use App\Services\Analytics\OperatingModel;
 use App\Services\BusinessLifecycle;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
@@ -159,7 +160,7 @@ class BusinessController extends Controller
 
         return Inertia::render('businesses/profile', [
             ...$this->formOptions(),
-            'business' => $business->only(['name', 'business_type_id', 'currency_code', 'timezone']),
+            'business' => $business->only(['name', 'business_type_id', 'currency_code', 'timezone', 'operating_model']),
             'submitUrl' => route('businesses.update', $business),
             'backUrl' => route('businesses.show', $business),
             'archiveUrl' => route('businesses.archive', $business),
@@ -180,7 +181,7 @@ class BusinessController extends Controller
             }
 
             if ($lockedBusiness->isDirty()) {
-                if ($frozenFields !== []) {
+                if ($frozenFields !== [] || $lockedBusiness->isDirty('operating_model')) {
                     $lockedBusiness->data_revision++;
                 }
                 $lockedBusiness->save();
@@ -262,6 +263,7 @@ class BusinessController extends Controller
             'businessTypes' => BusinessType::query()->orderBy('name')->get(['id', 'name']),
             'currencies' => BusinessProfileRequest::CURRENCIES,
             'timezones' => DateTimeZone::listIdentifiers(),
+            'operatingModels' => OperatingModel::LABELS,
         ];
     }
 }

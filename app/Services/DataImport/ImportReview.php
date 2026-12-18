@@ -90,7 +90,7 @@ final class ImportReview
             }
             $rowCount++;
             try {
-                $line = $this->normalize($cells, $csv->headers, $options, $business->currency_code, $resolver);
+                $line = $this->normalize($cells, $csv->headers, $options, $business, $resolver);
                 $lines[$row] = $line;
                 $minDate = $minDate === null || $line['sale_date'] < $minDate ? $line['sale_date'] : $minDate;
                 $maxDate = $maxDate === null || $line['sale_date'] > $maxDate ? $line['sale_date'] : $maxDate;
@@ -130,8 +130,8 @@ final class ImportReview
             $repeatedRows += $repeated;
             $existing = $business->sales()->where('source_system', $options->source)
                 ->whereIn('external_id', array_column($groups, 'external_id'))
-                ->get(['external_id', 'source_fingerprint'])
-                ->mapWithKeys(fn (Sale $sale) => [$sale->external_id => $sale->source_fingerprint])->all();
+                ->get(['external_id', 'source_fingerprint', 'customer_key', 'customer_segment'])
+                ->keyBy('external_id');
 
             $pending = [];
             foreach ($groups as $group) {
@@ -157,7 +157,9 @@ final class ImportReview
                 }
                 $stored = $existing[$group['external_id']] ?? null;
                 if ($stored !== null) {
-                    if (hash_equals($stored, $fingerprint)) {
+                    $customerConflict = ($stored->customer_key !== null && $group['customer_key'] !== null && $stored->customer_key !== $group['customer_key'])
+                        || ($stored->customer_segment !== null && $group['customer_segment'] !== null && $stored->customer_segment !== $group['customer_segment']);
+                    if (hash_equals($stored->source_fingerprint, $fingerprint) && ! $customerConflict) {
                         $duplicateSales++;
                         $duplicateLines += count($group['lines']);
                     } else {
@@ -172,6 +174,8 @@ final class ImportReview
                 $pending[] = [
                     'external_id' => $group['external_id'], 'date' => $group['date'],
                     'document' => $group['document'],
+                    'customer_key' => $group['customer_key'],
+                    'customer_segment' => $group['customer_segment'],
                     'fingerprint' => $fingerprint, 'lines' => $group['lines'],
                 ];
                 foreach ($group['lines'] as $row => $line) {
@@ -225,8 +229,9 @@ final class ImportReview
     /** @param list<string> $cells
      * @return Line
      */
-    private function normalize(array $cells, array $headers, ImportOptions $options, string $currency, ?IdentifierResolver $resolver): array
+    private function normalize(array $cells, array $headers, ImportOptions $options, Business $business, ?IdentifierResolver $resolver): array
     {
+        $currency = $business->currency_code;
         $get = function (string $field) use ($cells, $options): string {
             $column = $options->columns[$field] ?? null;
 
@@ -418,6 +423,8 @@ final class ImportReview
             'sale_date' => $date, 'sku' => $sku, 'quantity' => $quantity,
             'unit_price' => $price, 'line_discount' => $discount, 'unit_cost' => $unitCost,
             'reported_gross' => $grossReported, 'reported_cogs' => $cogs, 'shipping' => $shipping,
+            'customer_key' => CustomerFields::key($business->id, $options->source, $get('customer_id')),
+            'customer_segment' => CustomerFields::segment($get('customer_segment')),
             ...$document,
             'product_name' => $name, 'category' => $category,
         ];
@@ -486,6 +493,7 @@ final class ImportReview
             $document = array_intersect_key($line, array_flip(['document_kind', 'document_status', 'original_document', 'fiscal_period', 'sales_channel', 'region']));
             $group = $groups[$id] ?? [
                 'external_id' => $id, 'date' => $line['sale_date'], 'first_row' => $row, 'lines' => [], 'canonical' => [], 'document' => $document,
+                'customer_key' => null, 'customer_segment' => null,
             ];
 
             if ($group['date'] !== $line['sale_date']) {
@@ -498,6 +506,14 @@ final class ImportReview
 
                 continue;
             }
+            foreach (['customer_key', 'customer_segment'] as $field) {
+                if ($group[$field] !== null && $line[$field] !== null && $group[$field] !== $line[$field]) {
+                    $addError($row, 'A document has conflicting customer or segment values across its source lines.');
+
+                    continue 2;
+                }
+                $group[$field] ??= $line[$field];
+            }
 
             $canonical = [$line['sku'], $line['quantity'], $line['unit_price'], $line['line_discount'], $line['unit_cost']];
             if ($line['reported_gross'] !== null || $line['reported_cogs'] !== null || $line['shipping'] !== null) {
@@ -506,6 +522,7 @@ final class ImportReview
             if (isset($group['canonical'][$lineId])) {
                 if ($group['canonical'][$lineId] === $canonical) {
                     $repeated++;
+                    $groups[$id] = $group;
                 } else {
                     $addError($row, 'This sale repeats a line ID with different values.');
                 }

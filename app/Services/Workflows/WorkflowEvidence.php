@@ -12,6 +12,9 @@ use App\Services\Analytics\SalesAnalytics;
 use App\Services\Analytics\SalesWindow;
 use App\Services\DataImport\SummaryDatasetImporter;
 use App\Services\Forecasting\RevenueForecasts;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Carbon\CarbonImmutable;
 
 final class WorkflowEvidence
 {
@@ -89,15 +92,16 @@ final class WorkflowEvidence
         if ($isUndatedOnly) {
             $forecast = $this->forecasts->loadUnavailable($business, $workflow->source_system, $sources);
         } elseif ($isMonthlyOnly) {
-            $forecast = $this->forecasts->loadMonthlySummary($business, $workflow->source_system, $sources);
+            $forecast = $this->forecasts->loadMonthlySummary($business, $workflow->source_system, $sources, $window->to);
         } elseif (in_array($this->analytics->minimumSummaryGroup($business, $workflow->source_system), ['month', 'quarter', 'year'], true)) {
             $forecast = $this->forecasts->loadUnavailable($business, $workflow->source_system, $sources, undated: false);
         } else {
-            $forecast = $this->forecasts->load($business, $workflow->forecast_cutoff, $workflow->source_system, $sources);
+            $cutoff = min($workflow->forecast_cutoff, CarbonImmutable::parse($window->to, 'UTC')->startOfWeek(CarbonImmutable::SUNDAY)->toDateString());
+            $forecast = $this->forecasts->load($business, $cutoff, $workflow->source_system, $sources);
             if ($forecast->status === ForecastStatus::InsufficientHistory) {
                 $recordedSource = $workflow->source_system ?? (count($sources) === 1 ? $sources[0] : null);
                 if ($recordedSource !== null) {
-                    $recordedForecast = $this->forecasts->loadRecorded($business, $workflow->forecast_cutoff, $recordedSource, $sources);
+                    $recordedForecast = $this->forecasts->loadRecorded($business, $cutoff, $recordedSource, $sources);
                     if ($recordedForecast->status === ForecastStatus::Ready) {
                         $forecast = $recordedForecast;
                     }
@@ -166,11 +170,15 @@ final class WorkflowEvidence
         $leadCategory = $prodIntel['categories'][0] ?? null;
         $trading = $dossier['trading'];
         $summaryTotals = $dossier['summary_performance']['total'][0] ?? [];
+        $customers = $dossier['customer_intelligence'] ?? [];
+        $annual = $dossier['historical_context']['customers']['comparison'] ?? $customers['comparison'] ?? [];
+        $account = $annual['largest_account_decline'] ?? [];
+        $annualPeriod = isset($annual['to_year']) ? $annual['from_year'].' to '.$annual['to_year'] : null;
+        $shippingRate = $fin['shipping'] !== null && (float) ($summary['revenue'] ?? 0) > 0
+            ? (string) BigDecimal::of($fin['shipping'])->multipliedBy(100)->dividedBy($summary['revenue'], 2, RoundingMode::HalfUp) : null;
         $contributionAlert = $dossier['contribution_alert'] ?? null;
         $receipt = $trading['receipts'] ?? null;
-        $costPressure = collect($trading['cost_changes'] ?? [])->first(fn ($row) => (float) $row['unit_cost_change'] > 0
-            && $row['before']['gross_margin_pct'] !== null && $row['after']['gross_margin_pct'] !== null
-            && (float) $row['after']['gross_margin_pct'] < (float) $row['before']['gross_margin_pct']);
+        $costPressure = $trading['material_cost_pressure'] ?? null;
         $loss = $trading['loss_making_sales'][0] ?? null;
         $firstPair = $receipt['recent']['observed_pairs'][0] ?? null;
 
@@ -191,6 +199,17 @@ final class WorkflowEvidence
             'sales.signed_credit_net' => ['label' => 'Net sales reversed by credit notes (included in net revenue)', 'value' => $fin['signed_credit_net'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.completed_sales_net' => ['label' => 'Net revenue on completed sales before credit notes', 'value' => $fin['completed_sales_net'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.shipping' => ['label' => 'Reported shipping and fulfillment expense', 'value' => $fin['shipping'], 'unit' => $business->currency_code, 'period' => $period],
+            'sales.shipping_rate' => ['label' => 'Reported shipping expense share of net sales', 'value' => $shippingRate, 'unit' => '%', 'period' => $period],
+            'sales.annual_change' => ['label' => 'Latest comparable annual net revenue change', 'value' => $annual['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
+            'sales.annual_growth_rate' => ['label' => 'Latest comparable annual net revenue change rate', 'value' => $annual['change_pct'] ?? null, 'unit' => '%', 'period' => $annualPeriod],
+            'sales.channel_annual_gain' => ['label' => 'Largest recorded annual channel revenue gain', 'value' => $annual['drivers']['channel']['gains'][0]['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
+            'customer.observed_count' => ['label' => 'Observed source-scoped customer count', 'value' => $customers['observed_customers'] ?? null, 'unit' => 'customers', 'period' => $period],
+            'customer.account_decline' => ['label' => 'Largest observed account revenue decline', 'value' => $account['change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
+            'customer.prior_share' => ['label' => 'Prior-year revenue share of the declining account', 'value' => $account['prior_share'] ?? null, 'unit' => '%', 'period' => $annualPeriod],
+            'customer.other_change' => ['label' => 'Revenue change from all other accounts and unassigned sales', 'value' => $account['other_accounts_change'] ?? null, 'unit' => $business->currency_code, 'period' => $annualPeriod],
+            'customer.current_discount_rate' => ['label' => 'Declining account discount share of gross sales', 'value' => $account['current_profitability']['discount_rate'] ?? null, 'unit' => '%', 'period' => $account['current_profitability']['period'] ?? null],
+            'customer.current_after_shipping' => ['label' => 'Declining account gross profit after mapped shipping', 'value' => $account['current_profitability']['after_shipping'] ?? null, 'unit' => $business->currency_code, 'period' => $account['current_profitability']['period'] ?? null],
+            'customer.current_after_shipping_margin' => ['label' => 'Declining account gross profit after shipping as a share of net revenue', 'value' => $account['current_profitability']['after_shipping_margin'] ?? null, 'unit' => '%', 'period' => $account['current_profitability']['period'] ?? null],
             'sales.growth' => ['label' => $growthLabel, 'value' => $growthValue, 'unit' => '%', 'period' => $period],
             'sales.recent_growth' => ['label' => $recentComp !== null ? $recentComp['label'] : 'Short-term comparable growth', 'value' => $recentComp['growth_pct'] ?? null, 'unit' => '%', 'period' => $recentComp['current_period'] ?? null],
             'sales.growth_7d' => ['label' => $horizonByKey['7d']['label'] ?? 'Last 7 days vs prior 7 days', 'value' => $horizonByKey['7d']['growth_pct'] ?? null, 'unit' => '%', 'period' => $horizonByKey['7d']['current_period'] ?? null],
@@ -207,7 +226,7 @@ final class WorkflowEvidence
             'sales.gross_profit' => ['label' => 'Gross profit (before operating expenses)', 'value' => $summary['gross_profit'], 'unit' => $business->currency_code, 'period' => $period],
             'sales.gross_margin' => ['label' => 'Gross profit margin', 'value' => $summary['gross_margin'], 'unit' => '%', 'period' => $period],
             'sales.volatility' => ['label' => 'Period revenue volatility (CV)', 'value' => $fin['volatility_cv_pct'], 'unit' => '%', 'period' => $period],
-            'sales.weekday_pattern' => ['label' => 'Weekend vs. weekday demand difference', 'value' => $weekday['supported'] ? $weekday['weekend_lift_pct'] : null, 'unit' => '%', 'period' => $period],
+            'sales.weekday_pattern' => ['label' => 'Material confirmed weekend vs. weekday demand difference', 'value' => ! empty($weekday['campaign_supported']) ? $weekday['weekend_lift_pct'] : null, 'unit' => '%', 'period' => $period],
             'data.coverage' => ['label' => $isUndated ? 'Reporting period status' : ($workflow->source_system === null ? 'Confirmed days for all sources' : 'Confirmed days for the selected source'), 'value' => $isUndated ? null : $metrics['current_coverage'], 'unit' => $isUndated ? 'undated' : 'of '.$metrics['days'].' days', 'period' => $period],
             'data.recorded_coverage' => ['label' => $isUndated ? 'Recorded reporting dates' : 'Recorded sales days in window', 'value' => $isUndated ? null : $coverage['recorded_days'], 'unit' => $isUndated ? 'not provided' : 'of '.$metrics['days'].' days ('.$coverage['recorded_pct'].'%)', 'period' => $period],
             'data.cost_coverage' => ['label' => $isUndated ? 'Product summary rows with known product cost' : 'Recorded sales lines with known unit cost', 'value' => $summary['costed_lines'], 'unit' => 'of '.$summary['line_count'].($isUndated ? ' rows' : ' lines'), 'period' => $period],
@@ -228,6 +247,11 @@ final class WorkflowEvidence
             'analytics_result_id' => $snapshot->id,
             'forecast_id' => $forecast->id,
             'evidence' => [
+                'calculation' => [
+                    'analytics_version' => $snapshot->calculation_version,
+                    'forecast_analytics_version' => $forecast->analyticsResult->calculation_version,
+                    'forecast_spec' => $forecast->forecast_spec_key,
+                ],
                 'items' => $items,
                 'analysis_scope' => $scope,
                 'input_file' => $inputFile,
@@ -237,6 +261,7 @@ final class WorkflowEvidence
                     'business_name' => $business->name,
                     'business_type' => $business->businessType->code,
                     'business_type_label' => $business->businessType->name,
+                    'operating_model' => $dossier['operating_model'],
                     'currency' => $business->currency_code,
                     'timezone' => $business->timezone,
                     'leading_product' => $product === null ? null : ['name' => $product['name'], 'sku' => $product['sku']],

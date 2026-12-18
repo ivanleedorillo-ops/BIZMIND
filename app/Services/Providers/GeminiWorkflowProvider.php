@@ -80,22 +80,10 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             ->timeout($this->timeout);
 
         try {
-            $attempts = 0;
-            do {
-                if (! $this->permitted()) {
-                    return new WorkflowProviderResult(null, 0, 0, 'provider_disabled');
-                }
-                $response = $client->post($url, $body);
-                $attempts++;
-                if ($response->status() === 503 && $attempts < 2) {
-                    if (! app()->runningUnitTests()) {
-                        usleep(1_500_000);
-                    }
-
-                    continue;
-                }
-                break;
-            } while ($attempts < 2);
+            if (! $this->permitted()) {
+                return new WorkflowProviderResult(null, 0, 0, 'provider_disabled');
+            }
+            $response = $client->post($url, $body);
         } catch (ConnectionException) {
             Log::warning('Gemini provider connection failure.', [
                 'model' => $request->model,
@@ -105,7 +93,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             return new WorkflowProviderResult(null, null, null, 'timeout');
         }
 
-        return $response->successful() ? $this->decode($response) : $this->httpFailure($response);
+        return $response->successful() ? $this->decode($response, $request) : $this->httpFailure($response);
     }
 
     /** @phpstan-impure Rechecks the current workflow, credential and provider state. */
@@ -114,9 +102,12 @@ final class GeminiWorkflowProvider implements WorkflowProvider
         return ($this->maySend)();
     }
 
-    private function decode(Response $response): WorkflowProviderResult
+    private function decode(Response $response, WorkflowRequest $request): WorkflowProviderResult
     {
         $requestId = $this->requestId($response);
+        if ($response->json() === null && ! json_validate($response->body())) {
+            return new WorkflowProviderResult(null, null, null, 'invalid_json', $requestId, $response->status());
+        }
         $promptTokens = $response->json('usageMetadata.promptTokenCount');
         $candidateTokens = $response->json('usageMetadata.candidatesTokenCount');
         $inputTokens = is_int($promptTokens) && $promptTokens >= 0 && $promptTokens <= 2_000_000 ? $promptTokens : null;
@@ -124,23 +115,25 @@ final class GeminiWorkflowProvider implements WorkflowProvider
 
         $blockReason = $response->json('promptFeedback.blockReason');
         if (is_string($blockReason) && $blockReason !== '' && $blockReason !== 'BLOCK_REASON_UNSPECIFIED') {
-            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'provider_refused', $requestId);
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'provider_refused', $requestId, $response->status());
         }
 
         $candidate = $response->json('candidates.0');
         if (! is_array($candidate)) {
-            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'invalid_output', $requestId);
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'invalid_output', $requestId, $response->status());
         }
 
         $finishReason = $candidate['finishReason'] ?? null;
+        $safeFinish = in_array($finishReason, ['STOP', 'MAX_TOKENS', 'SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'], true)
+            ? $finishReason : null;
         if (in_array($finishReason, ['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'], true)) {
-            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'provider_refused', $requestId);
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'provider_refused', $requestId, $response->status(), $safeFinish);
         }
         if ($finishReason === 'MAX_TOKENS') {
-            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'incomplete_output', $requestId);
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'truncated_output', $requestId, $response->status(), $safeFinish);
         }
         if ($finishReason !== 'STOP') {
-            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'incomplete_output', $requestId);
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'incomplete_output', $requestId, $response->status(), $safeFinish);
         }
 
         $texts = [];
@@ -155,18 +148,46 @@ final class GeminiWorkflowProvider implements WorkflowProvider
 
         $raw = trim(implode('', $texts));
         try {
-            $decoded = $raw !== '' ? json_decode($raw, true, 16, JSON_THROW_ON_ERROR) : null;
+            $decoded = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            $decoded = null;
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'invalid_json', $requestId, $response->status(), $safeFinish);
+        }
+        $output = $decoded instanceof \stdClass ? get_object_vars($decoded) : null;
+        if ($output !== null && $request->role === WorkflowRole::Review) {
+            $output = $this->reviewOutput($request, $output);
+        } elseif ($output !== null) {
+            $output = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
         }
 
         return new WorkflowProviderResult(
-            is_array($decoded) ? $decoded : null,
+            $output,
             $inputTokens,
             $outputTokens,
-            is_array($decoded) ? null : 'invalid_output',
+            $output !== null ? null : 'invalid_output',
             $requestId,
+            $response->status(),
+            $safeFinish,
         );
+    }
+
+    private function reviewOutput(WorkflowRequest $request, array $decisions): ?array
+    {
+        if (array_diff_key($request->options, $decisions) !== [] || array_diff_key($decisions, $request->options) !== []) {
+            return null;
+        }
+        $output = ['accepted' => [], 'rejected' => [], 'revise' => []];
+        foreach ($request->options as $finding => $role) {
+            $decision = $decisions[$finding];
+            if (! in_array($decision, ['accept', 'reject', 'revise'], true)) {
+                return null;
+            }
+            $output[$decision === 'accept' ? 'accepted' : 'rejected'][] = $finding;
+            if ($decision === 'revise' && ! in_array($role, $output['revise'], true)) {
+                $output['revise'][] = $role;
+            }
+        }
+
+        return $output;
     }
 
     private function httpFailure(Response $response): WorkflowProviderResult
@@ -180,17 +201,30 @@ final class GeminiWorkflowProvider implements WorkflowProvider
                 : 'provider_rejected',
             401, 403 => 'provider_auth',
             404 => 'provider_model',
-            429 => (str_contains($message, 'daily') || str_contains($message, 'billing'))
-                ? 'provider_quota'
-                : 'rate_limited',
-            502, 503, 504 => 'rate_limited',
+            429 => $this->quotaExhausted($response, $message) ? 'provider_quota' : 'rate_limited',
+            500, 502, 503, 504 => 'provider_unavailable',
             default => null,
         };
         Log::warning('Gemini provider HTTP failure.', ['status' => $status, 'failure_code' => $code ?? 'provider_error']);
 
-        return $code === null
-            ? new WorkflowProviderResult(null, null, null, 'provider_error', $this->requestId($response))
-            : new WorkflowProviderResult(null, 0, 0, $code, $this->requestId($response));
+        $tokens = $status >= 400 && $status < 500 && $code !== null ? 0 : null;
+
+        return new WorkflowProviderResult(null, $tokens, $tokens, $code ?? 'provider_error', $this->requestId($response), $status,
+            retryAfter: ProviderRetryAdvice::seconds($response));
+    }
+
+    private function quotaExhausted(Response $response, string $message): bool
+    {
+        foreach ((array) $response->json('error.details', []) as $detail) {
+            foreach ((array) ($detail['violations'] ?? []) as $violation) {
+                $limit = (string) ($violation['quotaId'] ?? '');
+                if (preg_match('/perday|daily|permonth/i', $limit) || (string) ($violation['quotaValue'] ?? '') === '0') {
+                    return true;
+                }
+            }
+        }
+
+        return preg_match('/\bdaily\b|\bper[ _-]?day\b|requestsperday|billing (?:is )?(?:disabled|not enabled)|spend cap|insufficient quota|\blimit:\s*0\b/i', $message) === 1;
     }
 
     private function requestId(Response $response): ?string
@@ -209,7 +243,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
         $instruction = match ($role) {
             WorkflowRole::Sales => 'As Jon (Sales Intelligence), select all evidence-backed sales, profitability, concentration, volatility, coverage, and forecast findings supported by the data. Each finding must match its designated evidence ID in options.',
             WorkflowRole::Marketing => 'As Lina (Marketing Intelligence), select all supported marketing visibility, high-margin promotion, demand-cadence, and controlled bundle experiment findings. Use only the finding IDs and designated evidence IDs in options.',
-            WorkflowRole::Review => 'As Amara (Strategic Intelligence), review analyst findings against the provided evidence. Place every option ID in exactly one of accepted or rejected. Request revisions only for analyst roles with rejected findings. Options map findings to analyst role codes.',
+            WorkflowRole::Review => 'As Amara (Strategic Intelligence), review each listed finding against its evidence. Return one decision for every finding ID. Use accept for supported findings, reject for unsupported findings, or revise when the analyst should revisit a rejected finding. Options map findings to analyst role codes.',
             WorkflowRole::Strategy => 'As Dev (Executive Intelligence), prioritize up to ten accepted finding IDs into a comprehensive strategic growth plan. Retain every distinct high-value accepted finding rather than discarding valid insights. If options are empty, return an empty list.',
             WorkflowRole::Data => throw new LogicException('No external model is used for data preparation.'),
         };
@@ -230,11 +264,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
             WorkflowRole::Sales, WorkflowRole::Marketing => [
                 'findings' => $list($this->object(['id' => $item, 'evidence' => $evidence]), 8),
             ],
-            WorkflowRole::Review => [
-                'accepted' => $list($item, 12),
-                'rejected' => $list($item, 12),
-                'revise' => $list(['type' => 'STRING', 'enum' => ['A02', 'A03']], 2),
-            ],
+            WorkflowRole::Review => array_fill_keys($ids, ['type' => 'STRING', 'enum' => ['accept', 'reject', 'revise']]),
             WorkflowRole::Strategy => [
                 'recommendations' => $list($item, $ids === [] ? 0 : 10),
             ],
@@ -252,7 +282,7 @@ final class GeminiWorkflowProvider implements WorkflowProvider
     {
         return [
             'type' => 'OBJECT',
-            'properties' => $properties,
+            'properties' => $properties === [] ? (object) [] : $properties,
             'required' => array_keys($properties),
         ];
     }

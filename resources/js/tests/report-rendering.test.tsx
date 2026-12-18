@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { ReportScenarioPlanner } from '@/components/reports/report-scenarios';
 import {
     Section06SalesIntelligence,
     Section20Appendices,
@@ -14,6 +15,13 @@ import type {
 } from '@/components/reports/report-types';
 import { evidenceDisplay, exactDecimal, money } from '@/lib/sales-display';
 import type { WorkflowSummary } from '@/lib/workflow-display';
+
+vi.mock('@/components/reports/report-charts', async (importOriginal) => ({
+    ...(await importOriginal<
+        typeof import('@/components/reports/report-charts')
+    >()),
+    ScenarioComparisonChart: () => null,
+}));
 
 describe('decimal and evidence display formatting', () => {
     const grouped = (value: number) => new Intl.NumberFormat().format(value);
@@ -110,6 +118,53 @@ describe('Section20Appendices evidence ledger', () => {
 });
 
 describe('saved report diagnostics', () => {
+    it('keeps the scenario baseline and its limitations visible in print', () => {
+        render(
+            <ReportScenarioPlanner
+                currency="GBP"
+                scenarios={{
+                    supported: true,
+                    baseline_period: { label: 'Calendar 2025' },
+                    method: 'Latest confirmed year.',
+                    limitations: 'Illustrative planning only.',
+                    baseline: {
+                        monthly_revenue: '28946.39',
+                        gross_margin_pct: '40',
+                        monthly_gross_profit: '11578.56',
+                    },
+                    historical_baseline: {
+                        monthly_revenue: '32579.58',
+                        gross_margin_pct: '40',
+                        period: '2021–2025',
+                    },
+                    items: [
+                        {
+                            key: 'baseline',
+                            label: 'Baseline',
+                            rev_delta_pct: 0,
+                            margin_delta_pp: 0,
+                            monthly_revenue: '28946.39',
+                            quarterly_revenue: null,
+                            gross_margin_pct: '40',
+                            monthly_gross_profit: '11578.56',
+                            quarterly_gross_profit: null,
+                            assumptions: 'No change',
+                        },
+                    ],
+                }}
+            />,
+        );
+        for (const label of [
+            /Saved baseline period.*Calendar 2025/,
+            /Historical monthly average GBP 32,579\.58/,
+            /Latest confirmed year\. Illustrative planning only\./,
+        ]) {
+            expect(
+                screen.getByText(label).closest('[data-print-hidden]'),
+            ).toBeNull();
+        }
+    });
+
     it('renders a partial horizon without treating absent figures as zero', () => {
         const consultancy = {
             sales_intelligence: {

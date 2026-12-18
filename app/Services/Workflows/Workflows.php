@@ -35,6 +35,14 @@ final class Workflows
 
     private const READY = ['queued', 'waiting'];
 
+    private const TRANSIENT = ['rate_limited', 'provider_unavailable', 'timeout', 'processing_error'];
+
+    private const RESUMABLE = [...self::TRANSIENT, 'invalid_json', 'invalid_output', 'invalid_evidence', 'incomplete_output', 'truncated_output'];
+
+    private const MAX_AUTOMATIC_RETRY_DELAY = 300;
+
+    private const MAX_TRACKED_COOLDOWN = 604800;
+
     public function __construct(
         private SalesAnalytics $analytics,
         private RevenueForecasts $forecasts,
@@ -115,9 +123,10 @@ final class Workflows
                 $business->data_revision, $business->currency_code, $business->timezone,
                 $cutoff, $version, $pin['provider'], $pin['model'],
             ];
-            if (! $diagnostic) {
+            $calculationVersion = $diagnostic ? null : SalesAnalytics::VERSION;
+            if ($calculationVersion !== null) {
                 $fingerprintInput[] = WorkflowPlan::VERSION;
-                $fingerprintInput[] = SalesAnalytics::VERSION;
+                $fingerprintInput[] = $calculationVersion;
             }
             if ($source !== null) {
                 $fingerprintInput[] = $source;
@@ -132,13 +141,16 @@ final class Workflows
                 $fingerprintInput[] = [$purpose, $pin['ai_credential_id'], $pin['provider_settings']];
             }
             $fingerprint = hash('sha256', json_encode($fingerprintInput, JSON_THROW_ON_ERROR));
-            $completed = $diagnostic ? null : $business->workflows()->where('fingerprint', $fingerprint)->where('status', 'completed')->latest('id')->first();
+            $completed = $calculationVersion === null ? null : $business->workflows()
+                ->where('fingerprint', $fingerprint)->where('status', 'completed')
+                ->withEvidenceCalculation($calculationVersion)->latest('id')->first();
             if ($completed !== null) {
                 return $completed;
             }
 
             $workflow = $business->workflows()->create([
                 'requested_by' => $owner->id, 'data_revision' => $business->data_revision,
+                'calculation_version' => $calculationVersion,
                 'currency_code' => $business->currency_code, 'business_timezone' => $business->timezone,
                 'forecast_cutoff' => $cutoff, 'workflow_version' => $version, 'fingerprint' => $fingerprint,
                 'status' => 'queued', 'review_round' => 0, 'purpose' => $purpose, 'source_system' => $source, 'input_import_id' => $inputImportId,
@@ -174,6 +186,117 @@ final class Workflows
         abort_unless($role === BusinessRole::Owner, 403);
     }
 
+    public function resume(Business $business, AiWorkflow $workflow, User $owner): void
+    {
+        DB::transaction(function () use ($business, $workflow, $owner) {
+            $lockedBusiness = Business::query()->lockForUpdate()->findOrFail($business->id);
+            $this->requireOwner($lockedBusiness, $owner);
+            $locked = $lockedBusiness->workflows()->lockForUpdate()->findOrFail($workflow->id);
+            $task = $this->failedTask($locked);
+            if (($reason = $this->resumeBlock($lockedBusiness, $locked, $task)) !== null) {
+                throw ValidationException::withMessages(['resume' => $reason]);
+            }
+            $locked->update(['status' => 'queued', 'failure_code' => null, 'finished_at' => null, 'finished_at_ms' => null, 'resumed_at' => now()]);
+            $this->event($locked, 'workflow_resumed', $task);
+            $tasks = $locked->tasks()->where('revision_number', $task->revision_number)->where(function ($query) use ($task) {
+                $query->whereKey($task->id)->orWhere(fn ($peer) => $peer->where('status', 'cancelled')->where('attempts', 0));
+            })->lockForUpdate()->get();
+            foreach ($tasks as $ready) {
+                $ready->update(['status' => 'queued', 'available_at' => now(), 'failure_code' => null]);
+                $this->dispatch($ready);
+            }
+        }, 3);
+    }
+
+    public function failureDetails(Business $business, AiWorkflow $workflow, bool $canRun): ?array
+    {
+        if ($workflow->status !== 'failed') {
+            return null;
+        }
+        $task = $this->failedTask($workflow);
+        $attempt = $task === null ? null : DB::table('api_usage_logs')->where('business_id', $business->id)
+            ->where('ai_workflow_id', $workflow->id)->where('ai_task_id', $task->id)->latest('attempt_no')->first(['http_status', 'finish_reason']);
+        $reason = $canRun ? $this->resumeBlock($business, $workflow, $task) : 'Only a business owner can resume an analysis.';
+
+        return [
+            'agent' => match ($task?->role_code) {
+                WorkflowRole::Data => 'Mira', WorkflowRole::Sales => 'Jon', WorkflowRole::Marketing => 'Lina',
+                WorkflowRole::Review => 'Amara', WorkflowRole::Strategy => 'Dev', default => null,
+            },
+            'stage' => $task?->role_code->label(),
+            'attempts' => $task?->attempts,
+            'review_round' => $task?->revision_number,
+            'http_status' => $attempt?->http_status,
+            'finish_reason' => $attempt?->finish_reason,
+            'resume_reason' => $reason,
+            'resume_url' => $reason === null ? route('businesses.workflows.resume', [$business, $workflow]) : null,
+        ];
+    }
+
+    private function failedTask(AiWorkflow $workflow): ?AiTask
+    {
+        return $workflow->tasks()->where('status', 'failed')->where('failure_code', $workflow->failure_code)->latest('id')->first();
+    }
+
+    private function resumeBlock(Business $business, AiWorkflow $workflow, ?AiTask $task): ?string
+    {
+        if ($workflow->purpose !== 'analysis' || $workflow->status !== 'failed' || $task === null || ! in_array($task->failure_code, self::RESUMABLE, true)) {
+            return 'This failure cannot be resumed. Follow the next action before starting a new analysis.';
+        }
+        if ($workflow->resumed_at !== null) {
+            return 'This run has used its manual resume attempt. Start a new analysis when ready.';
+        }
+        if (! $this->budget->hasAttemptCapacity($workflow)) {
+            return 'This run reached its provider attempt limit. Review the failure before starting another analysis.';
+        }
+        if ($business->data_revision !== $workflow->data_revision || $workflow->calculation_version !== SalesAnalytics::VERSION
+            || ($task->role_code !== WorkflowRole::Data && ! $this->hasCurrentEvidence($workflow))) {
+            return 'The dataset or calculation version changed. Start a new analysis using the current data.';
+        }
+        if ($workflow->provider === 'gemini' && $workflow->ai_credential_id === null && empty($workflow->provider_settings['credential_fingerprint'])) {
+            return 'This older run did not record which environment credential it used. Start a new analysis with the configured Gemini credential.';
+        }
+        try {
+            if ($workflow->provider !== 'mock' && $this->configuration->enabledProvider($workflow) === null) {
+                throw ValidationException::withMessages(['resume' => 'Provider unavailable.']);
+            }
+            $provider = $this->configuration->pin($business, $workflow->provider, false);
+        } catch (ValidationException) {
+            return 'The original provider is unavailable or its configuration changed. Review the AI settings and start a new analysis.';
+        }
+        if ($provider != $workflow->only(array_keys($provider))) {
+            return 'The provider configuration or credential differs from what this run saved. Start a new analysis.';
+        }
+        if ($task->available_at->isFuture()) {
+            return 'The provider asked BIZMIND to wait until '.$task->available_at->utc()->format('Y-m-d H:i:s').' UTC. Reopen this run after that time.';
+        }
+        if (DB::table('api_usage_logs')->where('ai_workflow_id', $workflow->id)->where('ai_task_id', $task->id)
+            ->where('retry_after_seconds', '>', self::MAX_TRACKED_COOLDOWN)->exists()) {
+            return 'The provider requested an extended cooldown. Check provider availability before starting a new analysis.';
+        }
+        if ($business->workflows()->whereIn('status', AiWorkflow::ACTIVE)->exists()
+            || $workflow->tasks()->whereIn('status', ['running', 'cancelled'])->where('attempts', '>', 0)->exists()
+            || $business->reports()->where('ai_workflow_id', $workflow->id)->exists()) {
+            return 'Wait for any active work to finish. Start a new analysis if this stage cannot be safely resumed.';
+        }
+        if ($this->hasUncertainPaidUsage($workflow, $task)) {
+            return 'The previous paid attempt has unconfirmed usage. Review provider usage before starting another analysis.';
+        }
+
+        return null;
+    }
+
+    private function hasCurrentEvidence(AiWorkflow $workflow): bool
+    {
+        return AiWorkflow::query()->whereKey($workflow->id)->withEvidenceCalculation(SalesAnalytics::VERSION)->exists();
+    }
+
+    private function hasUncertainPaidUsage(AiWorkflow $workflow, AiTask $task): bool
+    {
+        return $workflow->provider !== 'mock' && empty($workflow->provider_settings['free_tier'])
+            && DB::table('api_usage_logs')->where('ai_workflow_id', $workflow->id)->where('ai_task_id', $task->id)->where('status', 'unknown')->exists();
+    }
+
     public function run(int $businessId, int $workflowId, int $taskId): void
     {
         $claim = $this->claim($businessId, $workflowId, $taskId);
@@ -198,8 +321,8 @@ final class Workflows
                     $data = $this->output->validate($request, $usage->output);
                 }
             }
-        } catch (ValidationException) {
-            $failure = 'invalid_output';
+        } catch (ValidationException $exception) {
+            $failure = isset($exception->errors()['evidence']) ? 'invalid_evidence' : 'invalid_output';
         } catch (Throwable) {
             $failure = $task->role_code === WorkflowRole::Data ? 'processing_error' : 'usage_unknown';
         }
@@ -219,8 +342,7 @@ final class Workflows
             } elseif ($current->lease_until === null || ! $current->lease_until->isFuture()) {
                 $this->failTask($workflow, $current, 'worker_interrupted', $workflow->provider === 'mock');
             } elseif ($failure !== null) {
-                $retry = in_array($failure, ['rate_limited', 'timeout', 'processing_error'], true);
-                $this->failTask($workflow, $current, $failure, $retry);
+                $this->failTask($workflow, $current, $failure, in_array($failure, self::TRANSIENT, true), $usage?->retryAfter);
             } else {
                 $this->completeTask($workflow, $current, $data);
             }
@@ -229,14 +351,22 @@ final class Workflows
 
     private function providerFailure(AiWorkflow $workflow, WorkflowProviderResult $result): ?string
     {
-        if (! $this->budget->withinReservation($workflow, $result)) {
-            return $result->inputTokens === null || $result->outputTokens === null ? 'usage_unknown' : 'usage_out_of_bounds';
+        if ($workflow->provider === 'mock' && ! $this->budget->withinReservation($workflow, $result)
+            && ($result->inputTokens === null || $result->outputTokens === null)) {
+            return 'usage_unknown';
+        }
+        if ($result->inputTokens !== null && $result->outputTokens !== null && ! $this->budget->withinReservation($workflow, $result)) {
+            return 'usage_out_of_bounds';
         }
         if ($result->code !== null) {
             return in_array($result->code, [
-                'rate_limited', 'timeout', 'provider_refused', 'provider_auth', 'provider_model', 'provider_quota',
-                'input_limit', 'provider_disabled', 'provider_rejected', 'incomplete_output', 'invalid_output',
+                'rate_limited', 'provider_unavailable', 'timeout', 'provider_refused', 'provider_auth', 'provider_model', 'provider_quota',
+                'input_limit', 'provider_disabled', 'provider_rejected', 'incomplete_output', 'truncated_output', 'invalid_output', 'invalid_json', 'usage_unknown',
             ], true) ? $result->code : 'provider_error';
+        }
+
+        if (! $this->budget->withinReservation($workflow, $result)) {
+            return 'usage_unknown';
         }
 
         return $result->output === null ? 'invalid_output' : null;
@@ -250,6 +380,15 @@ final class Workflows
             $workflow = $this->lockedWorkflow($businessId, $workflowId);
             $task = $workflow?->tasks()->lockForUpdate()->find($taskId);
             if ($workflow === null || $task === null || ! $workflow->isActive() || ! in_array($task->status, self::READY, true) || $task->available_at->isFuture()) {
+                return null;
+            }
+
+            if ($workflow->purpose === 'analysis' && (
+                ($workflow->calculation_version !== null && $workflow->calculation_version !== SalesAnalytics::VERSION)
+                || ($task->role_code !== WorkflowRole::Data && ! $this->hasCurrentEvidence($workflow))
+            )) {
+                $this->failTask($workflow, $task, 'calculation_version_mismatch', false);
+
                 return null;
             }
 
@@ -375,15 +514,19 @@ final class Workflows
         $this->dispatch($task);
     }
 
-    private function failTask(AiWorkflow $workflow, AiTask $task, string $code, bool $retry): void
+    private function failTask(AiWorkflow $workflow, AiTask $task, string $code, bool $retry, ?int $retryAfter = null): void
     {
         $maxAttempts = $task->role_code === WorkflowRole::Data || $workflow->provider === 'mock'
             ? self::MAX_ATTEMPTS : 1 + ($workflow->provider_settings['retry_limit'] ?? 0);
-        $retry = $retry && $task->attempts < $maxAttempts;
+        $delay = min(90, 5 * 2 ** min(4, max(0, $task->attempts - 1))) + random_int(0, 4);
+        $retry = $retry && $task->attempts < $maxAttempts && ($retryAfter ?? 0) <= self::MAX_AUTOMATIC_RETRY_DELAY
+            && ! $this->hasUncertainPaidUsage($workflow, $task);
         $task->update([
             'status' => $retry ? 'waiting' : 'failed', 'failure_code' => $code,
             'lease_token' => null, 'lease_until' => null,
-            'available_at' => $retry ? now()->addSeconds(10) : $task->available_at,
+            'available_at' => $retry || ($retryAfter !== null && $retryAfter <= self::MAX_TRACKED_COOLDOWN)
+                ? now()->addSeconds(max($retryAfter ?? 0, $retry ? $delay : 0))
+                : $task->available_at,
         ]);
         $this->event($workflow, 'task_failed', $task, $code);
         if ($retry) {
@@ -415,7 +558,7 @@ final class Workflows
             'code' => $code, 'occurred_at_ms' => $this->nowMs(),
         ]);
         if ($this->hq->realtime() && in_array($type, [
-            'workflow_started', 'task_assigned', 'task_started', 'meeting_started',
+            'workflow_started', 'workflow_resumed', 'task_assigned', 'task_started', 'meeting_started',
             'task_completed', 'task_failed', 'revision_requested',
             'workflow_completed', 'workflow_failed', 'workflow_cancelled',
         ], true)) {

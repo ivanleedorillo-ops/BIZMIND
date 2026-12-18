@@ -146,6 +146,35 @@ export function ReportScenarioPlanner({
                 </p>
             )}
 
+            {scenarios.baseline_period && (
+                <p className="text-xs text-muted-foreground">
+                    Saved baseline period ·{' '}
+                    {scenarios.baseline_period.label ??
+                        [
+                            scenarios.baseline_period.from,
+                            scenarios.baseline_period.to,
+                        ]
+                            .filter(Boolean)
+                            .join(' to ')}
+                </p>
+            )}
+            {scenarios.historical_baseline?.period && (
+                <p className="text-xs text-muted-foreground">
+                    Historical monthly average{' '}
+                    {money(
+                        scenarios.historical_baseline.monthly_revenue,
+                        currency,
+                    )}{' '}
+                    across {scenarios.historical_baseline.period}.{' '}
+                    {scenarios.historical_baseline.method}
+                </p>
+            )}
+            {scenarios.method && (
+                <p className="text-xs text-muted-foreground">
+                    {scenarios.method} {scenarios.limitations}
+                </p>
+            )}
+
             <div className="grid gap-4 lg:grid-cols-5">
                 <div
                     data-print-scroll
@@ -242,7 +271,7 @@ export function ReportScenarioPlanner({
                         </option>
                         {scenarios.historical_baseline && (
                             <option value="historical">
-                                Selected history monthly average
+                                Historical monthly average
                             </option>
                         )}
                         <option value="owner">

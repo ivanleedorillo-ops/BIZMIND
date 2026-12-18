@@ -31,6 +31,8 @@ final readonly class ImportOptions
         'period' => 'Period / Month',
         'document_status' => 'Document type / order status',
         'original_document' => 'Original invoice reference (if supplied)',
+        'customer_id' => 'Customer or account identifier (private)',
+        'customer_segment' => 'Customer segment',
         ...SummaryFinancialFields::LABELS,
     ];
 

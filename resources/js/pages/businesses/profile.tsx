@@ -21,6 +21,7 @@ type Profile = {
     business_type_id: number;
     currency_code: string;
     timezone: string;
+    operating_model?: string | null;
 };
 
 type Props = {
@@ -28,6 +29,7 @@ type Props = {
     businessTypes: { id: number; name: string }[];
     currencies: string[];
     timezones: string[];
+    operatingModels: Record<string, string>;
     submitUrl: string;
     backUrl: string;
     archiveUrl?: string;
@@ -48,6 +50,7 @@ export default function BusinessProfile({
     businessTypes,
     currencies,
     timezones,
+    operatingModels,
     submitUrl,
     backUrl,
     archiveUrl,
@@ -58,6 +61,7 @@ export default function BusinessProfile({
         business_type_id: business ? String(business.business_type_id) : '',
         currency_code: business?.currency_code ?? '',
         timezone: business?.timezone ?? '',
+        operating_model: business?.operating_model ?? '',
     });
     const [tzFilter, setTzFilter] = useState('');
     const title = business ? 'Edit business profile' : 'Create a business';
@@ -117,6 +121,25 @@ export default function BusinessProfile({
                     <div id="business-name-error">
                         <InputError message={form.errors.name} />
                     </div>
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="operating-model">How you sell</Label>
+                    <select
+                        id="operating-model"
+                        className="pixel-select"
+                        value={form.data.operating_model}
+                        onChange={(event) =>
+                            form.setData('operating_model', event.target.value)
+                        }
+                    >
+                        <option value="">Use channels in my sales data</option>
+                        {Object.entries(operatingModels).map(([key, label]) => (
+                            <option key={key} value={key}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
+                    <InputError message={form.errors.operating_model} />
                 </div>
                 <div className="space-y-2">
                     <Label htmlFor="business-type">Business type</Label>

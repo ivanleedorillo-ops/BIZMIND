@@ -28,6 +28,7 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
 
     public function run(WorkflowRequest $request): WorkflowProviderResult
     {
+        $started = hrtime(true);
         $input = [
             'model' => $request->model,
             'instructions' => $this->instructions($request->role),
@@ -66,7 +67,11 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
             if (! $this->permitted()) {
                 return new WorkflowProviderResult(null, 0, 0, 'provider_disabled');
             }
-            $response = $client->post(self::ENDPOINT, $input + [
+            $remaining = $this->timeout - (hrtime(true) - $started) / 1e9;
+            if ($remaining <= 0) {
+                return new WorkflowProviderResult(null, 0, 0, 'timeout');
+            }
+            $response = $client->timeout($remaining)->post(self::ENDPOINT, $input + [
                 'max_output_tokens' => $this->maxOutput, 'store' => false, 'service_tier' => 'default',
             ]);
         } catch (ConnectionException) {
@@ -96,7 +101,7 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
             }
             foreach ((array) ($item['content'] ?? []) as $part) {
                 if (($part['type'] ?? null) === 'refusal') {
-                    return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'provider_refused', $requestId);
+                    return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'provider_refused', $requestId, $response->status());
                 }
                 if (($part['type'] ?? null) === 'output_text' && is_string($part['text'] ?? null)) {
                     $texts[] = $part['text'];
@@ -104,17 +109,20 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
             }
         }
         if ($response->json('status') !== 'completed') {
-            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'incomplete_output', $requestId);
+            $truncated = $response->json('incomplete_details.reason') === 'max_output_tokens';
+
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, $truncated ? 'truncated_output' : 'incomplete_output',
+                $requestId, $response->status(), $truncated ? 'MAX_TOKENS' : null);
         }
         try {
             $decoded = count($texts) === 1 ? json_decode($texts[0], true, 16, JSON_THROW_ON_ERROR) : null;
         } catch (JsonException) {
-            $decoded = null;
+            return new WorkflowProviderResult(null, $inputTokens, $outputTokens, 'invalid_json', $requestId, $response->status());
         }
 
         return new WorkflowProviderResult(
             is_array($decoded) ? $decoded : null,
-            $inputTokens, $outputTokens, is_array($decoded) ? null : 'invalid_output', $requestId,
+            $inputTokens, $outputTokens, is_array($decoded) ? null : 'invalid_output', $requestId, $response->status(),
         );
     }
 
@@ -126,15 +134,17 @@ final class OpenAiWorkflowProvider implements WorkflowProvider
             404 => 'provider_model',
             429 => match ($response->json('error.code')) {
                 'insufficient_quota' => 'provider_quota',
-                'rate_limit_exceeded' => 'rate_limited',
-                default => null,
+                default => 'rate_limited',
             },
+            500, 502, 503, 504 => 'provider_unavailable',
             default => null,
         };
 
-        return $code === null
-            ? new WorkflowProviderResult(null, null, null, 'provider_error', $this->requestId($response))
-            : new WorkflowProviderResult(null, 0, 0, $code, $this->requestId($response));
+        $status = $response->status();
+        $tokens = $status >= 400 && $status < 500 && $code !== null ? 0 : null;
+
+        return new WorkflowProviderResult(null, $tokens, $tokens, $code ?? 'provider_error', $this->requestId($response), $status,
+            retryAfter: ProviderRetryAdvice::seconds($response));
     }
 
     private function requestId(Response $response): ?string

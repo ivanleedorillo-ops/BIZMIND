@@ -264,9 +264,9 @@ class AiProviderConfigurationTest extends TestCase
         $this->post(route('admin.ai.providers.diagnostic'))->assertRedirect();
         $workflow = $business->workflows()->sole();
         $this->drain($workflow);
-        $this->assertSame('usage_unknown', $workflow->refresh()->failure_code);
+        $this->assertSame('provider_unavailable', $workflow->refresh()->failure_code);
         $this->assertDatabaseHas('api_usage_logs', [
-            'status' => 'unknown', 'provider_request_id' => 'req_fixture123', 'accounted_microusd' => 800,
+            'status' => 'unknown', 'provider_request_id' => 'req_fixture123', 'accounted_microusd' => 800, 'http_status' => 503,
         ]);
         $this->assertDatabaseCount('api_usage_logs', 1);
         Http::assertSentCount(2);

@@ -245,7 +245,8 @@ class StrategicBusinessIntelligenceTest extends TestCase
         // All 20 major consultancy blocks populated
         $this->assertNotEmpty($c['executive_summary']['headline']);
         $this->assertCount(6, $c['health_assessment']);
-        $this->assertCount(10, $c['data_quality']['capabilities']);
+        $this->assertCount(11, $c['data_quality']['capabilities']);
+        $this->assertSame('unsupported', collect($c['data_quality']['capabilities'])->firstWhere('key', 'customer_intelligence')['status']);
         $this->assertNotEmpty($c['financial_analysis']['interpretations']);
         $this->assertNotEmpty($c['sales_intelligence']['comparisons']);
         $this->assertTrue($c['sales_intelligence']['weekday_analysis']['supported']);
@@ -297,7 +298,7 @@ class StrategicBusinessIntelligenceTest extends TestCase
         $this->assertSame('confirmed', $cc['forecast_outlook']['basis']);
     }
 
-    public function test_industry_adaptation_for_retail_restaurant_and_ecommerce_businesses(): void
+    public function test_strategies_use_an_observed_or_configured_operating_model(): void
     {
         $csv = "sale_id,line_id,sale_date,sku,product_name,category,quantity,unit_price,unit_cost\n"
             ."S1,1,2026-11-18,A1,Core Item,Main,10,200.00,150.00\n"
@@ -306,13 +307,16 @@ class StrategicBusinessIntelligenceTest extends TestCase
             ."S4,1,2026-12-10,A3,Value Item,Sides,4,80.00,65.00\n";
 
         $cases = [
-            ['retail', 'Retail', 'Eye-level shelf / end-cap display'],
-            ['restaurant', 'Restaurant', 'Menu highlight / table tent'],
-            ['e-commerce', 'E-commerce', 'Homepage/category featured slot'],
+            ['retail', 'Retail', null, 'Existing sales channel'],
+            ['retail', 'Retail', 'physical_retail', 'Eye-level shelf / end-cap display'],
+            ['restaurant', 'Restaurant', 'food_service', 'Food service'],
+            ['e-commerce', 'E-commerce', 'ecommerce', 'E-commerce'],
+            ['retail', 'Retail', 'services', 'Professional or maintenance services'],
         ];
 
-        foreach ($cases as [$code, $label, $expectedChannel]) {
+        foreach ($cases as [$code, $label, $model, $expectedChannel]) {
             [$business, $owner] = $this->makeBusiness($code, $label, "Test {$label}");
+            $business->update(['operating_model' => $model]);
             $file = UploadedFile::fake()->createWithContent("{$code}.csv", $csv);
             app(SalesImports::class)->smartImport($business, $owner, $file, allowAi: false);
             $plan = $this->runFullWorkflow($business);
@@ -320,7 +324,10 @@ class StrategicBusinessIntelligenceTest extends TestCase
             $channels = collect($plan->content['consultancy']['marketing_strategies'])
                 ->flatMap(fn (array $camp) => $camp['channels'])
                 ->all();
-            $this->assertContains($expectedChannel, $channels, "Expected industry channel for {$code}");
+            $this->assertContains($expectedChannel, $channels, "Expected verified channel for {$code}");
+            if ($model !== 'physical_retail') {
+                $this->assertNotContains('Eye-level shelf / end-cap display', $channels);
+            }
         }
     }
 

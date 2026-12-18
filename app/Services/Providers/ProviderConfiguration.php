@@ -45,7 +45,7 @@ final class ProviderConfiguration
                 'budget' => array_fill_keys(self::LIMITS, 0),
             ])->save();
 
-            return $provider;
+            return $provider->refresh();
         } catch (UniqueConstraintViolationException) {
             return AiProvider::query()->where('adapter_key', 'gemini')->first();
         }
@@ -309,8 +309,8 @@ final class ProviderConfiguration
             throw ValidationException::withMessages(['workflow' => 'Gemini provider configuration could not be loaded.']);
         }
         $credential = $provider->credentials()->whereNull('revoked_at')->whereNotNull('secret')->latest('id')->first(['id']);
-        $hasEnvKey = $this->geminiEnvKey() !== null;
-        if (! $this->geminiConfigured($provider) || ($credential === null && ! $hasEnvKey)) {
+        $envKey = $this->geminiEnvKey();
+        if (! $this->geminiConfigured($provider) || ($credential === null && $envKey === null)) {
             throw ValidationException::withMessages(['workflow' => 'Enable Gemini and store a Gemini API key in Admin → AI configuration (or set GEMINI_API_KEY in .env) first.']);
         }
         $modelId = $credential === null ? $this->defaultGeminiModel() : $provider->model;
@@ -334,6 +334,7 @@ final class ProviderConfiguration
                 'output_nano' => $model['output_nano'],
                 'free_tier' => $freeTier,
                 'credential_source' => $credential !== null ? 'database' : 'env',
+                ...($credential === null ? ['credential_fingerprint' => $this->credentialFingerprint($envKey)] : []),
             ],
         ];
     }
@@ -356,7 +357,11 @@ final class ProviderConfiguration
                     ->whereNotNull('secret'))->first();
             }
 
-            return $this->geminiEnvKey() !== null ? $query->first() : null;
+            $envKey = $this->geminiEnvKey();
+            $fingerprint = $workflow->provider_settings['credential_fingerprint'] ?? null;
+
+            return $envKey !== null && ($fingerprint === null || hash_equals($fingerprint, $this->credentialFingerprint($envKey)))
+                ? $query->first() : null;
         }
 
         if ($workflow->provider !== 'openai' || ! $this->allowedBusiness($workflow->business_id)
@@ -367,5 +372,10 @@ final class ProviderConfiguration
         return AiProvider::query()->whereKey($workflow->ai_provider_id)->where('adapter_key', 'openai')->where('enabled', true)
             ->whereHas('credentials', fn ($query) => $query->whereKey($workflow->ai_credential_id)->whereNull('revoked_at')->whereNotNull('secret'))
             ->first();
+    }
+
+    private function credentialFingerprint(#[\SensitiveParameter] string $secret): string
+    {
+        return hash_hmac('sha256', 'gemini-workflow:'.$secret, (string) config('app.key'));
     }
 }

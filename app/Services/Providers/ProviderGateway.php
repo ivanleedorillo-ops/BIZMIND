@@ -35,14 +35,14 @@ final class ProviderGateway
             return (new GeminiWorkflowProvider(
                 $secret,
                 $settings['max_output_tokens'],
-                $settings['timeout_seconds'],
+                min(35, $settings['timeout_seconds']),
                 $settings['reasoning_effort'],
                 $maySend,
             ))->run($request);
         }
 
         return (new OpenAiWorkflowProvider(
-            $secret, $settings['max_output_tokens'], $settings['timeout_seconds'], $settings['reasoning_effort'], $maySend,
+            $secret, $settings['max_output_tokens'], min(35, $settings['timeout_seconds']), $settings['reasoning_effort'], $maySend,
         ))->run($request);
     }
 }

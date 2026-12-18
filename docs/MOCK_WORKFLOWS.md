@@ -9,7 +9,7 @@ In BIZMIND, select a business, open **Analysis workflows**, then choose **Start 
 3. The Chief Analyst accounts for each finding and may request a focused revision. The mock normally requests a product-visibility revision when a leading product is available. The engine allows up to two revision rounds and excludes unresolved findings from the final evidence set.
 4. The Executive Business Strategist prioritizes accepted findings. A server-side catalog supplies each action's objective, timeline, effort, steps, KPI, risk, assumptions and outcome hypothesis. The saved plan displays numeric business values from its pinned evidence only.
 
-An active workflow is reused for the same business. A completed run is reused when the dataset revision, currency, timezone, forecast cutoff and workflow configuration match. Failed and cancelled runs allow a fresh attempt. Plans, source snapshots, task outputs and ordered events are retained. Plan usefulness on real businesses remains a research evaluation item.
+An active workflow is reused for the same business and matching inputs. A completed run is reused when its fingerprint matches and both saved snapshots were built with the current calculation version. New analyses pin the calculation version independently of the dataset revision. The worker validates that version before running analysis tasks and checks prepared snapshots before reserving provider usage. Failed and cancelled runs allow a fresh attempt. Plans, source snapshots, task outputs and ordered events are retained.
 
 ## Queue operation
 
@@ -22,9 +22,11 @@ php artisan schedule:work
 
 On Windows, start the worker in a separate PowerShell tab when you run the web server with `php artisan serve`. A reachable website can accept an analysis while the `workflows` worker is stopped. Starting the worker picks up the existing queued run. Use **Replay activity** in AI Headquarters to watch the recorded handoff after a fast mock run finishes.
 
+After updating application code, run `php artisan queue:restart` to let existing workers finish their current jobs and exit. Start the workflow worker again with the command above if your local setup has no process manager. Reloading the browser leaves the worker process running. [Laravel queue worker deployment](https://laravel.com/docs/13.x/queues#queue-workers-and-deployment)
+
 The scheduler runs `php artisan workflows:recover` every minute. The same command can be run manually to reconcile expired task claims and redispatch due jobs whose previous dispatch was missed. A task lease lasts 60 seconds. The application databases use 90-second queue retry visibility. Phase 05 verifies logical lease recovery. Hard process timeouts require a worker with PCNTL and remain unverified on Linux. [Laravel queue configuration and transaction behavior](https://laravel.com/docs/13.x/queues#jobs-and-database-transactions)
 
-Claim, settlement, output and next-stage transitions are guarded by database locks and a lease token. A duplicate queue delivery cannot repeat an already claimed or completed task. Known recoverable failures get one retry after ten seconds. Cancellation prevents new work and publication while allowing in-flight usage to settle.
+Claim, settlement, output and next-stage transitions are guarded by database locks and a lease token. A duplicate queue delivery cannot repeat an already claimed or completed task. Transient failures use bounded exponential backoff with jitter and honor provider retry instructions. Cancellation prevents new work and publication while allowing in-flight usage to settle. Failed runs link directly to their failure details. Owners can resume a compatible run once when its completed tasks can safely be reused. [Workflow failure and recovery](V1_5_WORKFLOW_RECOVERY.md)
 
 ## Mock usage and budgets
 

@@ -44,6 +44,7 @@ import type {
 } from '@/components/reports/report-types';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { SummaryPerformance } from '@/components/summary-performance';
+import { CustomerIntelligence } from '@/components/customer-intelligence';
 import { DocumentPerformance } from '@/components/document-performance';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
@@ -108,6 +109,7 @@ export default function StrategicPlan({
     publishedAt,
     latestRevision,
     jsonExportUrl,
+    accountResolutionUrl,
     historicalCalculation,
     correctedDataUrl,
     refreshUrl,
@@ -124,6 +126,7 @@ export default function StrategicPlan({
     publishedAt: string;
     latestRevision?: number;
     jsonExportUrl?: string;
+    accountResolutionUrl?: string | null;
     historicalCalculation?: boolean;
     correctedDataUrl?: string | null;
     refreshUrl?: string | null;
@@ -575,6 +578,90 @@ export default function StrategicPlan({
                                             )}
                                         </>
                                     )}
+                                    {mode === 'comprehensive' &&
+                                        consultancy.comparison_scopes && (
+                                            <section
+                                                className="space-y-1 rounded-md border p-4 text-sm"
+                                                aria-label="Analysis periods"
+                                            >
+                                                <h2 className="font-semibold">
+                                                    Analysis periods
+                                                </h2>
+                                                {Object.entries({
+                                                    primary:
+                                                        'Primary reporting period',
+                                                    previous:
+                                                        'Previous comparison window',
+                                                    history:
+                                                        'Historical dataset context',
+                                                    forecast_training:
+                                                        'Forecast training history',
+                                                }).map(([key, label]) => {
+                                                    const scope =
+                                                        consultancy
+                                                            .comparison_scopes?.[
+                                                            key
+                                                        ];
+                                                    return (
+                                                        <p key={key}>
+                                                            {label} ·{' '}
+                                                            {scope?.from &&
+                                                            scope.to
+                                                                ? scope.from +
+                                                                  ' to ' +
+                                                                  scope.to
+                                                                : 'Unavailable'}
+                                                        </p>
+                                                    );
+                                                })}
+                                            </section>
+                                        )}
+                                    {mode === 'comprehensive' &&
+                                        consultancy.customer_capabilities && (
+                                            <p className="text-sm text-muted-foreground">
+                                                Source-scoped accounts and
+                                                repeat purchases ·{' '}
+                                                {
+                                                    consultancy
+                                                        .customer_capabilities
+                                                        .pseudonymous_accounts
+                                                }
+                                                . Historical inactivity ·{' '}
+                                                {
+                                                    consultancy
+                                                        .customer_capabilities
+                                                        .historical_inactivity
+                                                }
+                                                . Demographics are unavailable.
+                                                Reasons for inactivity and
+                                                permanent churn remain
+                                                unverified.
+                                            </p>
+                                        )}
+                                    {(mode === 'comprehensive' ||
+                                        (mode === 'executive' &&
+                                            !consultancy.customer_capabilities)) && (
+                                        <CustomerIntelligence
+                                            data={
+                                                consultancy.historical_context
+                                                    ?.customers ??
+                                                consultancy.customer_intelligence
+                                            }
+                                            historical={
+                                                !!consultancy.historical_context
+                                                    ?.customers
+                                            }
+                                            accountResolutionUrl={
+                                                accountResolutionUrl
+                                            }
+                                            model={consultancy.operating_model}
+                                            currency={context.currency}
+                                            compact={mode === 'executive'}
+                                            scenarios={
+                                                consultancy.customer_scenarios
+                                            }
+                                        />
+                                    )}
 
                                     {mode === 'comprehensive' && (
                                         <Section04DataQuality
@@ -720,52 +807,60 @@ function PrintedActions({ consultancy }: { consultancy: ConsultancyReport }) {
             {consultancy.roadmap_30_60_90.map((phase) => (
                 <div key={phase.phase} className="mt-3">
                     <h3 className="font-semibold">{phase.phase}</h3>
-                    <table className="w-full text-left [&_td]:p-2 [&_th]:p-2">
-                        <thead>
-                            <tr>
-                                <th>Action and steps</th>
-                                <th>Owner and timing</th>
-                                <th>Measure and decision</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {phase.actions.map((action) => {
-                                const recommendation = recommendations.get(
-                                    action.recommendation_id,
-                                );
-                                return (
-                                    <tr
-                                        key={action.title}
-                                        className="border-t align-top"
-                                    >
-                                        <td>
-                                            <strong>{action.title}</strong>
-                                            <ul className="list-disc pl-4">
-                                                {action.tasks.map((task) => (
-                                                    <li key={task}>{task}</li>
-                                                ))}
-                                            </ul>
-                                        </td>
-                                        <td>
-                                            {action.owner}
-                                            <br />
-                                            {action.start} · {action.target}
-                                            <br />
-                                            {action.dependencies}
-                                            <br />
-                                            {recommendation?.budget}
-                                        </td>
-                                        <td>
-                                            {action.kpi_ref}
-                                            <br />
-                                            {recommendation?.decision_rule ??
-                                                action.success_criteria}
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
+                    {phase.actions.length === 0 ? (
+                        <p>No actions scheduled.</p>
+                    ) : (
+                        <table className="w-full text-left [&_td]:p-2 [&_th]:p-2">
+                            <thead>
+                                <tr>
+                                    <th>Action and steps</th>
+                                    <th>Owner and timing</th>
+                                    <th>Measure and decision</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {phase.actions.map((action) => {
+                                    const recommendation = recommendations.get(
+                                        action.recommendation_id,
+                                    );
+                                    return (
+                                        <tr
+                                            key={action.title}
+                                            className="border-t align-top"
+                                        >
+                                            <td>
+                                                <strong>{action.title}</strong>
+                                                <ul className="list-disc pl-4">
+                                                    {action.tasks.map(
+                                                        (task) => (
+                                                            <li key={task}>
+                                                                {task}
+                                                            </li>
+                                                        ),
+                                                    )}
+                                                </ul>
+                                            </td>
+                                            <td>
+                                                {action.owner}
+                                                <br />
+                                                {action.start} · {action.target}
+                                                <br />
+                                                {action.dependencies}
+                                                <br />
+                                                {recommendation?.budget}
+                                            </td>
+                                            <td>
+                                                {action.kpi_ref}
+                                                <br />
+                                                {recommendation?.decision_rule ??
+                                                    action.success_criteria}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    )}
                 </div>
             ))}
         </section>

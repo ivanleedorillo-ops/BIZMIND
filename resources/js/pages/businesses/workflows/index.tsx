@@ -372,12 +372,16 @@ export default function WorkflowIndex({
                                     run.id === currentRun?.id
                                         ? currentRun.status
                                         : run.status;
+                                const url =
+                                    status === 'failed'
+                                        ? (run.details_url ?? run.url)
+                                        : run.url;
                                 return (
                                     <tr key={run.id} className="border-t">
                                         <th scope="row">
                                             <Link
                                                 className="font-medium underline-offset-4 hover:underline"
-                                                href={run.url}
+                                                href={url}
                                             >
                                                 {workflowTitle(run)}
                                             </Link>
@@ -423,10 +427,19 @@ export default function WorkflowIndex({
                                         </td>
                                         <td className="text-right">
                                             <Link
-                                                href={run.url}
-                                                aria-label={`Open ${workflowTitle(run)}`}
-                                                className="inline-flex text-muted-foreground hover:text-foreground"
+                                                href={url}
+                                                aria-label={
+                                                    status === 'failed'
+                                                        ? `View failure details for ${workflowTitle(run)}`
+                                                        : `Open ${workflowTitle(run)}`
+                                                }
+                                                className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
                                             >
+                                                {status === 'failed' && (
+                                                    <span>
+                                                        View failure details
+                                                    </span>
+                                                )}
                                                 <ChevronRight
                                                     aria-hidden="true"
                                                     className="size-4"

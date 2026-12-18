@@ -15,6 +15,8 @@ import {
     Wallet,
 } from 'lucide-react';
 import { SummaryPerformance } from '@/components/summary-performance';
+import { CustomerIntelligence } from '@/components/customer-intelligence';
+import type { CustomerIntelligenceData } from '@/components/customer-intelligence';
 import {
     DocumentPerformance,
     type DocumentDimensions,
@@ -117,6 +119,7 @@ type Snapshot = {
     source: string | null;
     data: {
         summary_performance?: SummaryPerformanceData | null;
+        customer_intelligence?: CustomerIntelligenceData | null;
         transaction_dimensions?: DocumentDimensions;
         summary: Metrics & {
             credit_notes?: number | null;
@@ -1402,6 +1405,10 @@ export default function Analytics({
                     This analysis includes simulated or sample sales data.
                 </p>
             )}
+            <CustomerIntelligence
+                data={snapshot.data.customer_intelligence}
+                currency={snapshot.currency}
+            />
             <SummaryPerformance
                 data={snapshot.data.summary_performance}
                 currency={snapshot.currency}
