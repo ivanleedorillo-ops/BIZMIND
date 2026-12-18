@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>
+            BIZMIND — AI-Powered Business Intelligence &amp; Strategic Decision
+            Support
+        </title>
+        <meta
+            name="description"
+            content="BIZMIND is an open-source business intelligence and strategic decision-support system combining deterministic sales analytics, rolling-origin forecasting, evidence-constrained multi-agent workflows, and a living pixel-art AI Headquarters."
+        />
+        <meta
+            property="og:title"
+            content="BIZMIND — AI-Powered Business Intelligence & Strategic Decision Support"
+        />
+        <meta
+            property="og:description"
+            content="Imagine, Plan, Build. Open-source deterministic sales analytics, forecasting, collaborative AI workflows, and a living Pixel AI Headquarters."
+        />
+        <meta property="og:type" content="website" />
+        <meta
+            property="og:url"
+            content="https://ivanleedorillo-ops.github.io/BIZMIND/"
+        />
+        <meta
+            property="og:image"
+            content="https://ivanleedorillo-ops.github.io/BIZMIND/assets/captures/office-preview.webp"
+        />
+        <link
+            rel="icon"
+            href="%BASE_URL%assets/brand/favicon.svg"
+            type="image/svg+xml"
+        />
+        <link
+            rel="icon"
+            href="%BASE_URL%assets/brand/app-icon.png"
+            type="image/png"
+            sizes="64x64"
+        />
+        <link
+            rel="apple-touch-icon"
+            href="%BASE_URL%assets/brand/bizmind-mark-192.png"
+        />
+        <script>
+            (function () {
+                try {
+                    var stored = localStorage.getItem('appearance');
+                    if (stored === 'system') {
+                        stored = 'light';
+                        localStorage.setItem('appearance', 'light');
+                    }
+                    var appearance =
+                        stored === 'dark' || stored === 'light'
+                            ? stored
+                            : 'light';
+                    var isDark = appearance === 'dark';
+                    document.documentElement.classList.toggle('dark', isDark);
+                    document.documentElement.style.colorScheme = isDark
+                        ? 'dark'
+                        : 'light';
+                } catch (e) {}
+            })();
+        </script>
+        <style>
+            html {
+                background-color: #f4f1ea;
+            }
+            html.dark {
+                background-color: #232522;
+            }
+        </style>
+    </head>
+    <body class="font-sans antialiased">
+        <div id="root"></div>
+        <script type="module" src="/src/main.tsx"></script>
+    </body>
+</html>
