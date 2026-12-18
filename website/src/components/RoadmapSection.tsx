@@ -170,7 +170,7 @@ export function RoadmapSection() {
                             </strong>
                             ,{' '}
                             <strong className="font-medium text-foreground">
-                                manual public release steps
+                                publicly released milestones
                             </strong>
                             , and{' '}
                             <strong className="font-medium text-foreground">

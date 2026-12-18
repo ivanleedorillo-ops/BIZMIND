@@ -9,7 +9,7 @@ export type RoadmapStatus =
 export type ValidationLevel =
     | 'Implemented & Tested'
     | 'Implemented · Independent Evaluation Pending'
-    | 'Prepared · Manual Public Release Pending'
+    | 'Publicly Released · GitHub Pages Live'
     | 'Optional / Experimental'
     | 'Directional Proposal'
     | 'Exploratory Concept';
@@ -282,13 +282,13 @@ export const ROADMAP_MILESTONES: readonly RoadmapMilestone[] = [
         track: 'v1x',
         versionTag: 'V1.6.2',
         title: 'Public Open-Source Release & GitHub Pages Launch',
-        status: 'In Progress',
-        validationLevel: 'Prepared · Manual Public Release Pending',
+        status: 'Completed',
+        validationLevel: 'Publicly Released · GitHub Pages Live',
         summary:
-            'Apache License 2.0 adoption, third-party license disclosures, contributor/security policies, modernized README, and official GitHub Pages project website.',
+            'BIZMIND is publicly released on GitHub under Apache License 2.0 with full third-party license disclosures, contributor and security policies, modernized documentation, and the live GitHub Pages project website.',
         details: [
-            'LICENSE, NOTICE, THIRD_PARTY_LICENSES.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, and GitHub templates are committed on main.',
-            'Remains In Progress until repository public visibility and manual GitHub Pages deployment are explicitly activated by the maintainer.',
+            'The official GitHub repository (github.com/ivanleedorillo-ops/BIZMIND) is public with LICENSE, NOTICE, THIRD_PARTY_LICENSES.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, and GitHub issue/PR templates on main.',
+            'The official public website and interactive development roadmap are live at ivanleedorillo-ops.github.io/BIZMIND/ via GitHub Actions Pages deployment.',
         ],
         evidenceLinks: [
             { label: 'LICENSE', path: 'LICENSE' },

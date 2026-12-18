@@ -60,7 +60,7 @@ describe('BIZMIND GitHub Pages website', () => {
         const roadmapSection = document.getElementById('roadmap')!;
         const scope = within(roadmapSection);
 
-        // Verify accuracy safeguards in data: V1.6.2 live eval & public release are In Progress, not Completed
+        // Verify accuracy safeguards in data: V1.6.2 live eval remains In Progress while public release is Completed
         const liveEval = ROADMAP_MILESTONES.find(
             (m) => m.id === 'v1x-live-quality-eval',
         );
@@ -68,7 +68,10 @@ describe('BIZMIND GitHub Pages website', () => {
             (m) => m.id === 'v1x-oss-release',
         );
         expect(liveEval?.status).toBe('In Progress');
-        expect(ossRelease?.status).toBe('In Progress');
+        expect(ossRelease?.status).toBe('Completed');
+        expect(ossRelease?.validationLevel).toBe(
+            'Publicly Released · GitHub Pages Live',
+        );
 
         // Filter to V2 Planned track
         await user.click(scope.getByRole('tab', { name: /V2 Planned/i }));
