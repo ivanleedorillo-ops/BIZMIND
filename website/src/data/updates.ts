@@ -10,10 +10,36 @@ export type DevelopmentUpdate = {
 
 export const DEVELOPMENT_UPDATES: readonly DevelopmentUpdate[] = [
     {
+        version: 'V1.6.4',
+        date: '2026-12-19',
+        title: 'A4 PDF Polish, Partial-Period CSV Clarity & 21-Check Report Protection',
+        tag: 'Latest',
+        highlights: [
+            'Upgraded A4 PDF print formatting across Executive Overview, 20-Section Comprehensive Report, and Action Plan with running page numbers, proportional financial/risk/KPI column widths, heading keep-with-content rules, and a compact 2-column evidence ledger.',
+            'Hardened filtered profitability and trend CSV exports with explicit full-vs-partial calendar labels, calendar bounds, selected-vs-calendar day counts, and partial-window filenames without modifying financial calculations.',
+            'Fixed deferred roadmap chronology (start ≤ target), preserved 4-decimal per-unit KPI precision, eliminated duplicate-period edge cases, and expanded StrategicReportValidator to 21 deterministic checks including non-causal language protection.',
+        ],
+        docPath: 'docs/V1_6_4_QUALITY_REFINEMENT.md',
+        docLabel: 'V1.6.4 Quality Notes',
+    },
+    {
+        version: 'V1.6.3',
+        date: '2026-12-19',
+        title: 'Strategic Intelligence Refinement, Forecast Disclosures & Public Sync',
+        tag: 'Milestone',
+        highlights: [
+            'Fixed Channel & Category Trajectory Gross Margin % and After-Shipping Margin % columns, standardized multi-year unit-cost comparisons on annual quantity-weighted COGS/unit with evidence-based materiality ranking and category rollups, and rebalanced 30-60-90 day roadmaps.',
+            'Resolved cross-section review-date contradictions, disambiguated company-wide vs. category credit-note denominators, aligned company vs. account KPI attribution, expanded Risk Register coverage, and strengthened high-MAPE and seasonal annualization disclosures.',
+            'Expanded StrategicReportValidator to 20 deterministic checks, added collapsible historical context for short reporting windows, and introduced the offline Public Documentation & GitHub Pages Synchronization checker (npm run sync:check).',
+        ],
+        docPath: 'docs/V1_6_3_STRATEGIC_REFINEMENT.md',
+        docLabel: 'V1.6.3 Refinement Notes',
+    },
+    {
         version: 'V1.6.2',
         date: '2026-12-18',
         title: 'Advanced Strategic Intelligence, Causal Forecast v2 & Open-Source Prep',
-        tag: 'Latest',
+        tag: 'Milestone',
         highlights: [
             'Upgraded SalesAnalytics to v11 with leap-year confirmed coverage fixes, canonical 7-scope reporting separation, cutoff-capped multi-year unit-cost pressure, channel/category trajectories, shipping hotspots, and explicit-denominator credit intelligence.',
             'Added three strictly causal weekly rolling-origin forecast candidates (weekly-net-revenue-v2), causal structural-change notices, and separated conditional operating scenarios.',

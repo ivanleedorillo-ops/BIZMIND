@@ -225,6 +225,7 @@ export type TradingEvidence = {
     historical_cost_changes?: {
         sku: string;
         name: string;
+        category?: string;
         product_revenue: string;
         earliest_unit_cost: string;
         latest_unit_cost: string;
@@ -233,10 +234,47 @@ export type TradingEvidence = {
         weighted_unit_cost: string | null;
         margin_change_pp?: string | null;
         method?: string;
+        method_label?: string;
+        comparable_period_before?: string;
+        comparable_period_after?: string;
+        comparable_units?: string;
+        comparable_units_basis?: string;
+        is_estimated_impact?: boolean;
+        estimated_cost_impact?: string;
+        impact_note?: string;
         note?: string;
         before: TradingPeriod;
         after: TradingPeriod;
         higher_cost_at_observed_units: string;
+        endpoint_regime?: {
+            method: string;
+            earliest_unit_cost: string;
+            latest_unit_cost: string;
+            unit_cost_change: string;
+            unit_cost_change_pct: string | null;
+            before_from: string;
+            before_to: string;
+            after_from: string;
+            after_to: string;
+        } | null;
+    }[];
+    historical_cost_method?: string;
+    historical_cost_method_label?: string;
+    historical_cost_note?: string;
+    historical_cost_pressure_by_category?: {
+        category: string;
+        sku_count: number;
+        skus: {
+            name: string;
+            sku: string;
+            estimated_cost_impact: string;
+            unit_cost_change_pct: string | null;
+        }[];
+        estimated_cost_impact: string;
+        comparable_units: string;
+        product_revenue: string;
+        latest_year: string;
+        is_estimated_impact?: boolean;
     }[];
     historical_cost_scope?: { from: string; to: string } | null;
     loss_making_sales?: {
@@ -599,6 +637,18 @@ export type ForecastOutlookSection = {
         shift_pct: string | null;
         note: string;
     } | null;
+    uncertainty_disclosure?: {
+        elevated: boolean;
+        severity: string;
+        headline: string;
+        points: string[];
+    } | null;
+    analytical_boundaries?: {
+        confirmed_actuals: string;
+        statistical_point_forecast: string;
+        historical_error_range: string;
+        conditional_operating_scenarios: string;
+    } | null;
     has_range?: boolean;
     reliability_label?: string;
     plain_english?: string;
@@ -690,10 +740,13 @@ export type DetailedRecommendation = {
 export type RoadmapPhase = {
     phase: string;
     theme: string;
+    phase_note?: string | null;
     actions: {
         title: string;
         recommendation_id: string;
         objective: string;
+        justification?: string;
+        evidence_ids?: string[];
         tasks: string[];
         owner: string;
         start: string;
@@ -702,6 +755,7 @@ export type RoadmapPhase = {
         resources: string;
         kpi_ref: string;
         success_criteria: string;
+        decision_criterion?: string;
         review_method: string;
     }[];
 };
@@ -861,12 +915,21 @@ export type TrajectoryRow = {
     growth_status: string;
     prior_share_pct: string | null;
     current_share_pct: string | null;
-    share_shift_pp: string | null;
-    prior_gross_margin: string | null;
-    current_gross_margin: string | null;
+    share_shift_pp?: string | null;
+    mix_shift_pp?: string | null;
+    prior_gross_margin_pct?: string | null;
+    current_gross_margin_pct?: string | null;
+    prior_gross_margin?: string | null;
+    current_gross_margin?: string | null;
+    current_gross_profit?: string | null;
+    gross_margin_unavailable_reason?: string | null;
     margin_change_pp: string | null;
     current_shipping: string | null;
-    current_after_shipping_margin: string | null;
+    shipping_rate_pct?: string | null;
+    current_after_shipping?: string | null;
+    current_after_shipping_margin_pct?: string | null;
+    current_after_shipping_margin?: string | null;
+    after_shipping_margin_unavailable_reason?: string | null;
 };
 
 export type ChannelCategoryTrajectoriesSection = {

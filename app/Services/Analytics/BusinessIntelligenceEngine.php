@@ -104,7 +104,7 @@ final class BusinessIntelligenceEngine
         $trading = $this->trading->analyze($business, $snapshot, $diagnostics['horizons']['items'], $scale, $historical['from'] ?? null);
         $businessNet = BigDecimal::of($financials['net_revenue'] ?? '0');
         $isMaterialCostPressure = static function (array $row) use ($businessNet): bool {
-            $impact = BigDecimal::of($row['higher_cost_at_observed_units']);
+            $impact = BigDecimal::of($row['estimated_cost_impact'] ?? $row['higher_cost_at_observed_units']);
 
             return $impact->isPositive() && $businessNet->isPositive()
                 && $row['before']['lines'] >= 2 && $row['after']['lines'] >= 2
@@ -115,14 +115,25 @@ final class BusinessIntelligenceEngine
         };
         $trading['material_cost_pressure'] = collect($trading['cost_changes'] ?? [])
             ->filter($isMaterialCostPressure)
-            ->sort(static fn (array $a, array $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->compareTo($a['higher_cost_at_observed_units']))
+            ->sort(static fn (array $a, array $b) => BigDecimal::of($b['estimated_cost_impact'] ?? $b['higher_cost_at_observed_units'])->compareTo($a['estimated_cost_impact'] ?? $a['higher_cost_at_observed_units']))
             ->first();
         $trading['material_historical_cost_pressure'] = collect($trading['historical_cost_changes'] ?? [])
             ->filter($isMaterialCostPressure)
-            ->sort(static fn (array $a, array $b) => BigDecimal::of($b['higher_cost_at_observed_units'])->compareTo($a['higher_cost_at_observed_units']))
+            ->sort(static function (array $a, array $b): int {
+                $cmp = BigDecimal::of($b['estimated_cost_impact'] ?? $b['higher_cost_at_observed_units'])
+                    ->compareTo($a['estimated_cost_impact'] ?? $a['higher_cost_at_observed_units']);
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+
+                return BigDecimal::of($b['product_revenue'])->compareTo($a['product_revenue']);
+            })
             ->values()
             ->all();
         $trading['top_historical_cost_pressure'] = $trading['material_historical_cost_pressure'][0] ?? null;
+        $trading['top_historical_cost_category'] = collect($trading['historical_cost_pressure_by_category'] ?? [])
+            ->filter(static fn (array $cat) => $businessNet->isPositive() && BigDecimal::of($cat['estimated_cost_impact'] ?? '0')->isGreaterThanOrEqualTo($businessNet->multipliedBy('0.001')))
+            ->first();
 
         $primaryShippingRisks = $customers['shipping_risks'] ?? null;
         $shippingRisks = ($primaryShippingRisks['supported'] ?? false)
@@ -348,14 +359,26 @@ final class BusinessIntelligenceEngine
         if (($structural['detected'] ?? false) && isset($structural['trailing_12w_mean'])) {
             $annualizedRecent = BigDecimal::of((string) $structural['trailing_12w_mean'])->multipliedBy(52)->toScale($scale, RoundingMode::HalfUp);
             $diffVsYear = $annualizedRecent->minus($year['net_revenue'])->toScale($scale, RoundingMode::HalfUp);
+            $scopeEnd = isset($customers['scope']['to']) ? CarbonImmutable::parse((string) $customers['scope']['to'], 'UTC') : null;
+            $windowLabel = $scopeEnd !== null
+                ? sprintf('%s–%s (%s to %s)', $scopeEnd->subDays(83)->format('M'), $scopeEnd->format('M Y'), $scopeEnd->subDays(83)->toDateString(), $scopeEnd->toDateString())
+                : 'the trailing 12-week window';
+            $isHigherThanYear = $diffVsYear->isPositive();
+            $seasonalWarning = sprintf(
+                'Seasonal annualization warning: multiplying %s by 52 assumes those 12 weeks represent average full-year trading. If that window reflects a seasonal peak or trough (for example Q4/Oct–Dec trading), simple annualization can %s sustainable annual revenue. Read this conditional operating scenario alongside the %s full-year actuals and the statistical forecast.',
+                $windowLabel,
+                $isHigherThanYear ? 'overstate' : 'understate',
+                $year['period'],
+            );
             $cases[] = [
                 'label' => 'Recent operating regime holds',
                 'category' => 'conditional_operating_scenario',
-                'assumption' => 'Assume the trailing 12-week weekly run rate continues unchanged over 52 weeks (conditional operating scenario, separate from statistical forecasts).',
+                'assumption' => 'Assume the trailing 12-week weekly run rate ('.$windowLabel.') continues unchanged over 52 weeks (conditional operating scenario, separate from statistical forecasts).',
                 'baseline' => $year['net_revenue'],
                 'baseline_period' => $year['period'],
                 'method' => 'Annualize trailing 12-week mean (x52) and compare against '.$year['period'].' recorded net revenue.',
-                'limitations' => 'Simple run-rate annualization ignores seasonality, capacity limits, and future customer changes.',
+                'limitations' => $seasonalWarning,
+                'seasonal_warning' => $seasonalWarning,
                 'change' => (string) $diffVsYear,
                 'measure' => 'annualized net revenue vs '.$year['period'],
             ];
@@ -1535,8 +1558,37 @@ final class BusinessIntelligenceEngine
         }
 
         $structural = $data['structural_change'] ?? null;
+        $wapeNum = isset($selected['wape']) && $selected['wape'] !== null ? (float) $selected['wape'] : null;
+        $highError = ($mapeNum !== null && $mapeNum >= 25.0) || ($wapeNum !== null && $wapeNum >= 25.0);
+        $uncertaintyDisclosure = $highError ? [
+            'elevated' => true,
+            'severity' => ($mapeNum !== null && $mapeNum >= 35.0) || ($wapeNum !== null && $wapeNum >= 30.0) ? 'high' : 'moderate',
+            'headline' => sprintf(
+                'High forecast uncertainty (historical MAPE %s%%, MAE %s %s) — directional reference only',
+                $mape ?? 'n/a',
+                $currency,
+                $mae !== null ? number_format((float) $mae, $scale) : 'n/a',
+            ),
+            'points' => array_values(array_filter([
+                'Historical financial figures in this report are verified accounting totals from recorded sales, whereas forward projections carry high statistical uncertainty — historical accuracy does not equal forecast accuracy.',
+                'Statistical projections are directional planning estimates, not guaranteed sales outcomes or fixed revenue commitments.',
+                sprintf('A historical MAPE of %s%% reduces point-forecast reliability for tight purchasing, staffing, or fixed-cost commitments; maintain operational buffers and verify closed actuals at each period close.', $mape ?? 'n/a'),
+                ($structural['detected'] ?? false)
+                    ? 'A structural shift was detected in recent trading (such as account concentration or channel mix changes), which weakens purely historical time-series extrapolation.'
+                    : 'Structural shifts in customer accounts, pricing, or sales channels can weaken historical time-series extrapolation.',
+            ])),
+        ] : null;
+        $analyticalBoundaries = [
+            'confirmed_actuals' => 'Verified historical sales totals reconciled directly from committed CSV records.',
+            'statistical_point_forecast' => sprintf('Deterministic %s projection selected via causal historical backtesting (not an AI guess or business commitment).', $data['model_label'] ?? 'statistical model'),
+            'historical_error_range' => $hasRange
+                ? sprintf('Empirical upper/lower band derived from %d prior holdout test blocks — not a calibrated probability confidence interval.', (int) ($data['range_blocks'] ?? 0))
+                : 'Unavailable until at least 8 prior holdout test blocks exist.',
+            'conditional_operating_scenarios' => 'What-if stress tests (Section 11 and Historical Operating Scenarios) exploring explicit owner assumptions — separate from statistical forecasts.',
+        ];
         $limitations = array_values(array_filter([
             $basis === 'recorded' ? 'Generated on recorded-sales basis because reporting completeness is not yet confirmed; missing dates could shift the projection.' : null,
+            $highError ? sprintf('High forecast error disclosure: historical MAPE is %s%% (MAE %s %s). Historical financial accounting accuracy is distinct from forward forecast accuracy; treat projections as directional estimates rather than commitments.', $mape ?? 'n/a', $currency, $mae !== null ? number_format((float) $mae, $scale) : 'n/a') : null,
             ($structural['detected'] ?? false) ? ($structural['note'] ?? 'A recent operating-level shift was detected in trailing weekly actuals; pair the statistical point forecast with conditional scenarios.') : null,
             'Statistical time-series models extrapolate historical patterns only and cannot anticipate unscheduled promotions, stockouts, closures, or external market changes.',
             $hasRange ? 'Historical error ranges reflect observed errors from '.($data['range_blocks'] ?? 0).' prior test blocks — not statistically calibrated probability intervals.' : 'Historical error ranges require at least 8 prior holdout test blocks.',
@@ -1560,6 +1612,8 @@ final class BusinessIntelligenceEngine
             'baseline_mae' => $modelsByKey['naive']['mae'] ?? null,
             'training_window_comparison' => $data['training_window_comparison'] ?? null,
             'structural_change' => $structural,
+            'uncertainty_disclosure' => $uncertaintyDisclosure,
+            'analytical_boundaries' => $analyticalBoundaries,
             'has_range' => $hasRange,
             'reliability_label' => $reliability,
             'plain_english' => $plain,

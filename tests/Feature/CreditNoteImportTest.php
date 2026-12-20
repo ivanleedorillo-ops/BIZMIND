@@ -97,9 +97,10 @@ class CreditNoteImportTest extends TestCase
         $this->assertFalse($consultancy['operating_model']['storefront']);
         $this->assertSame('review_major_account', $consultancy['recommendations'][0]['id']);
         $this->assertSame('review_fulfillment_cost', $consultancy['recommendations'][1]['id']);
-        $roadmap = collect($consultancy['roadmap_30_60_90'])->firstWhere('phase', 'First 30 Days');
-        $this->assertSame('Day 7 review', collect($roadmap['actions'])->firstWhere('recommendation_id', 'review_major_account')['target']);
-        $this->assertSame('Day 30 review', collect($roadmap['actions'])->firstWhere('recommendation_id', 'review_fulfillment_cost')['target']);
+        $roadmap30 = collect($consultancy['roadmap_30_60_90'])->firstWhere('phase', 'First 30 Days');
+        $roadmap60 = collect($consultancy['roadmap_30_60_90'])->firstWhere('phase', 'Days 31–60');
+        $this->assertSame('Day 7 review', collect($roadmap30['actions'])->firstWhere('recommendation_id', 'review_major_account')['target']);
+        $this->assertSame('Day 60 review', collect($roadmap60['actions'])->firstWhere('recommendation_id', 'review_fulfillment_cost')['target']);
         $this->assertStringContainsString('113,991.29', $consultancy['executive_summary']['headline']);
         $this->assertNotContains('test_product_visibility', array_column($consultancy['recommendations'], 'id'));
         $this->assertStringNotContainsString('shelf', json_encode($consultancy['marketing_strategies'], JSON_THROW_ON_ERROR));

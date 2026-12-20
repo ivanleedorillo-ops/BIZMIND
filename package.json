@@ -11,6 +11,8 @@
         "check": "vp check",
         "check:fix": "vp check --fix",
         "types:check": "tsc --noEmit",
+        "sync:check": "node scripts/check-public-sync.mjs",
+        "sync:test": "node --test tests/Frontend/public-sync.test.mjs",
         "test": "vitest run",
         "test:watch": "vitest"
     },

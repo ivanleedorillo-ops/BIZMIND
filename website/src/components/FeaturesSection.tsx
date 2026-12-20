@@ -48,7 +48,7 @@ export function FeaturesSection() {
             <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
                 <div className="max-w-2xl">
                     <p className="text-xs font-semibold tracking-wider text-primary uppercase">
-                        Verified Capabilities · V1.6.2
+                        Verified Capabilities · V1.6.4
                     </p>
                     <h2
                         id="features-heading"
@@ -57,7 +57,7 @@ export function FeaturesSection() {
                         Built for deterministic accuracy first
                     </h2>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                        Every capability below is verified in the V1.6.2
+                        Every capability below is verified in the V1.6.4
                         codebase. Expand any card for technical details and
                         specifications.
                     </p>
@@ -221,7 +221,7 @@ export function FeaturesSection() {
                         Native Excel (`.xlsx`), operating expenses, inventory
                         stock ledgers, and hosted multi-tenant SaaS deployment
                         are planned for future versions and are not yet
-                        implemented in V1.6.2. Live AI inference remains
+                        implemented in V1.6.4. Live AI inference remains
                         disabled unless explicitly enabled by the workspace
                         administrator.
                     </p>

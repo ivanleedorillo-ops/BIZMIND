@@ -106,7 +106,7 @@ export const WORKFORCE_AGENTS: readonly WorkforceAgent[] = [
         responsibilities: [
             'Prioritizes validated findings into Executive Overview, 20-section Comprehensive Report, and Action Plan views.',
             'Renders numerical values exclusively from pinned server-computed evidence IDs.',
-            'Passes through 17 deterministic validation checks (`StrategicReportValidator`) before atomic publication.',
+            'Passes through 21 deterministic validation checks (`StrategicReportValidator`) before atomic publication.',
         ],
         persistedOutput:
             'Revision-pinned strategic report with priorities, timelines, KPIs, assumptions, and audit evidence.',
@@ -139,7 +139,7 @@ export const COLLABORATION_STAGES = [
         step: '04',
         title: 'Final Strategic Planning',
         actors: ['A05'] as RoleCode[],
-        label: 'Dev · 17-Check Validated Publication',
+        label: 'Dev · 21-Check Validated Publication',
         detail: 'Composes prioritized action plans, KPIs, and decision rules verified deterministically before publishing one immutable report.',
     },
 ] as const;

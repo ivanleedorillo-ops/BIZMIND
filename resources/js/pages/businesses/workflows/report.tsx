@@ -561,11 +561,10 @@ export default function StrategicPlan({
                                                         <p className="text-sm">
                                                             First checkpoint
                                                             metric:{' '}
-                                                            {
-                                                                consultancy
-                                                                    .recommendations[0]
-                                                                    .measurable_objectives[0]
-                                                            }
+                                                            {consultancy.recommendations[0].measurable_objectives[0].replace(
+                                                                /\.+$/,
+                                                                '',
+                                                            )}
                                                             .
                                                         </p>
                                                     )}
@@ -666,6 +665,15 @@ export default function StrategicPlan({
                                             historical={
                                                 !!consultancy.historical_context
                                                     ?.customers
+                                            }
+                                            defaultCollapsed={
+                                                !!consultancy.historical_context
+                                                    ?.customers &&
+                                                !consultancy.cover.is_undated &&
+                                                consultancy.cover.period_days >
+                                                    0 &&
+                                                consultancy.cover.period_days <=
+                                                    45
                                             }
                                             accountResolutionUrl={
                                                 accountResolutionUrl
@@ -822,11 +830,19 @@ function PrintedActions({ consultancy }: { consultancy: ConsultancyReport }) {
             <h2 className="font-semibold">Management action plan</h2>
             {consultancy.roadmap_30_60_90.map((phase) => (
                 <div key={phase.phase} className="mt-3">
-                    <h3 className="font-semibold">{phase.phase}</h3>
+                    <h3 data-print-keep-next className="font-semibold">
+                        {phase.phase} — {phase.theme}
+                    </h3>
                     {phase.actions.length === 0 ? (
-                        <p>No actions scheduled.</p>
+                        <p className="text-xs text-muted-foreground">
+                            {phase.phase_note ??
+                                'No additional initiatives justified for this phase based on current dataset evidence.'}
+                        </p>
                     ) : (
-                        <table className="w-full text-left [&_td]:p-2 [&_th]:p-2">
+                        <table
+                            data-print-action-table
+                            className="w-full text-left [&_td]:p-2 [&_th]:p-2"
+                        >
                             <thead>
                                 <tr>
                                     <th>Action and steps</th>

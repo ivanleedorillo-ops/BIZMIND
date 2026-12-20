@@ -1,6 +1,24 @@
 @page {
     size: A4 portrait;
-    margin: 12mm 11mm;
+    margin: 11mm 10mm 13mm 10mm;
+
+    @bottom-left {
+        content: 'BIZMIND Strategic Business Report';
+        font-size: 7.5pt;
+        color: #6b7280;
+    }
+
+    @bottom-right {
+        content: 'Page ' counter(page) ' of ' counter(pages);
+        font-size: 7.5pt;
+        color: #6b7280;
+    }
+}
+
+@page :first {
+    @bottom-left {
+        content: 'BIZMIND · Confidential Advisory Report';
+    }
 }
 
 @media print {
@@ -8,7 +26,8 @@
     body:has([data-strategic-report]) {
         background: #ffffff !important;
         color: #111827 !important;
-        font-size: 10pt !important;
+        font-size: 9pt !important;
+        line-height: 1.35 !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
     }
@@ -58,7 +77,7 @@
         --muted-foreground: #374151;
         --card: #ffffff;
         --muted: #f3f4f6;
-        --border: #d1d5db;
+        --border: #cbd5e1;
         --primary: #1f513b;
         --primary-foreground: #ffffff;
         color: #111827;
@@ -69,30 +88,65 @@
         display: block !important;
     }
 
+    /* Tighten top-level vertical rhythm to eliminate excessive whitespace */
+    [data-strategic-report] .space-y-5 > :not(:first-child) {
+        margin-top: 6pt !important;
+    }
+
+    [data-strategic-report] .space-y-4 > :not(:first-child) {
+        margin-top: 5pt !important;
+    }
+
+    [data-strategic-report] .space-y-3 > :not(:first-child) {
+        margin-top: 4pt !important;
+    }
+
     [data-strategic-report] [data-print-cover] {
-        border: 1.5pt solid #1f513b !important;
-        padding: 14pt !important;
-        margin-bottom: 12pt !important;
+        border: 1.25pt solid #1f513b !important;
+        padding: 9pt 10pt !important;
+        margin-bottom: 6pt !important;
+        break-inside: avoid-page;
+        page-break-inside: avoid;
         break-after: avoid-page;
+    }
+
+    [data-strategic-report] [data-print-cover] dl {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 4pt !important;
+    }
+
+    [data-strategic-report] [data-print-cover] dl > div {
+        padding: 3.5pt 5pt !important;
     }
 
     [data-strategic-report] section {
-        margin-block: 7pt;
-        padding: 7pt;
-        border: 0.75pt solid #d1d5db !important;
-        border-radius: 4pt !important;
+        margin-block: 5pt !important;
+        padding: 6.5pt 8pt !important;
+        border: 0.6pt solid #cbd5e1 !important;
+        border-radius: 3pt !important;
         background: #ffffff !important;
         box-shadow: none !important;
+        break-inside: auto;
     }
 
+    /* Keep all headings, section headers, and table captions attached to following content */
     [data-strategic-report] h1,
     [data-strategic-report] h2,
-    [data-strategic-report] h3 {
+    [data-strategic-report] h3,
+    [data-strategic-report] h4,
+    [data-strategic-report] [data-print-section-header],
+    [data-strategic-report] [data-print-keep-next] {
         color: #111827 !important;
-        break-after: avoid-page;
-        page-break-after: avoid;
+        break-after: avoid-page !important;
+        page-break-after: avoid !important;
     }
 
+    [data-strategic-report] [data-print-section-header] {
+        padding-bottom: 4pt !important;
+        margin-bottom: 4pt !important;
+    }
+
+    /* Prevent individual rows and small cards from splitting mid-content */
     [data-strategic-report] tr,
     [data-strategic-report] [data-print-avoid] {
         break-inside: avoid-page;
@@ -100,7 +154,9 @@
     }
 
     [data-strategic-report] [data-print-action] {
-        break-inside: auto;
+        break-inside: avoid-page;
+        page-break-inside: avoid;
+        padding: 5.5pt 6.5pt !important;
     }
 
     [data-strategic-report][data-report-mode='action_plan']
@@ -117,90 +173,181 @@
         display: block !important;
     }
 
-    [data-strategic-report] :is(td, th) {
-        white-space: normal !important;
-        overflow-wrap: anywhere;
-        min-width: 0 !important;
-        padding: 3pt 4pt !important;
-    }
-
-    [data-strategic-report] [data-print-financial] th:first-child {
-        width: 24%;
-    }
-
-    [data-strategic-report] [data-print-financial] th:last-child {
-        width: 26%;
-    }
-
-    [data-strategic-report] [data-print-number] {
-        white-space: nowrap !important;
-    }
-
-    [data-strategic-report] [data-print-horizons] :is(td, th) {
-        overflow-wrap: normal;
-    }
-
-    [data-strategic-report] [data-print-roadmap-phase] {
-        padding: 5pt !important;
-    }
-
-    [data-strategic-report]
-        :is([data-print-roadmap-actions], [data-print-evidence-audit]) {
-        display: block !important;
-    }
-
-    [data-strategic-report]
-        :is([data-print-roadmap-actions], [data-print-evidence-audit])
-        > div {
-        margin-top: 4pt;
-        padding: 4pt 6pt !important;
-    }
-
-    [data-strategic-report] :is(p, li) {
-        orphans: 2;
-        widows: 2;
-    }
-
-    [data-strategic-report] .text-sm {
-        font-size: 9.5pt !important;
-        line-height: 1.35 !important;
-    }
-
-    [data-strategic-report] .text-xs {
-        font-size: 8.5pt !important;
-        line-height: 1.3 !important;
-    }
-
-    [data-strategic-report] [data-print-action] {
-        padding: 6pt !important;
-    }
-
-    [data-strategic-report] [data-print-action] > * + * {
-        margin-top: 4pt !important;
-    }
-
-    [data-strategic-report] [data-print-action] > :is(div, p):first-child,
-    [data-strategic-report] [data-print-action] > div:last-child {
-        padding-block: 3pt !important;
-    }
-
-    [data-strategic-report] [data-print-action] dl {
-        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-        gap: 5pt;
+    [data-strategic-report] table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 7.8pt !important;
+        line-height: 1.28 !important;
+        break-inside: auto;
     }
 
     [data-strategic-report] thead {
         display: table-header-group;
     }
 
-    [data-strategic-report] table {
-        width: 100% !important;
-        border-collapse: collapse !important;
-        font-size: 8.5pt !important;
+    [data-strategic-report] tfoot {
+        display: table-footer-group;
     }
 
+    [data-strategic-report] tbody tr:nth-child(even) {
+        background-color: #f8fafc !important;
+    }
+
+    [data-strategic-report] :is(td, th) {
+        white-space: normal !important;
+        overflow-wrap: break-word;
+        word-break: normal;
+        min-width: 0 !important;
+        padding: 2.5pt 3.5pt !important;
+        vertical-align: top;
+    }
+
+    [data-strategic-report] [data-print-number] {
+        white-space: nowrap !important;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Proportional column discipline for multi-column financial tables */
+    [data-strategic-report] [data-print-financial] {
+        table-layout: auto;
+        font-size: 7.5pt !important;
+    }
+
+    [data-strategic-report] [data-print-financial] th:first-child {
+        min-width: 18%;
+    }
+
+    [data-strategic-report] [data-print-horizons] :is(td, th) {
+        overflow-wrap: break-word;
+    }
+
+    /* Action Plan print table column proportions */
+    [data-strategic-report] [data-print-action-table] {
+        table-layout: fixed;
+    }
+
+    [data-strategic-report] [data-print-action-table] th:nth-child(1) {
+        width: 44%;
+    }
+
+    [data-strategic-report] [data-print-action-table] th:nth-child(2) {
+        width: 26%;
+    }
+
+    [data-strategic-report] [data-print-action-table] th:nth-child(3) {
+        width: 30%;
+    }
+
+    /* Risk Register print table proportions */
+    [data-strategic-report] [data-print-risk-table] {
+        table-layout: fixed;
+    }
+
+    [data-strategic-report] [data-print-risk-table] th:nth-child(1) {
+        width: 22%;
+    }
+
+    [data-strategic-report] [data-print-risk-table] th:nth-child(2) {
+        width: 12%;
+    }
+
+    [data-strategic-report] [data-print-risk-table] th:nth-child(3) {
+        width: 22%;
+    }
+
+    [data-strategic-report] [data-print-risk-table] th:nth-child(4) {
+        width: 30%;
+    }
+
+    [data-strategic-report] [data-print-risk-table] th:nth-child(5) {
+        width: 14%;
+    }
+
+    /* KPI Monitoring table proportions */
     [data-strategic-report] [data-kpi-table] {
         table-layout: fixed;
+    }
+
+    [data-strategic-report] [data-kpi-table] th:nth-child(1) {
+        width: 34%;
+    }
+
+    [data-strategic-report] [data-kpi-table] th:nth-child(2) {
+        width: 32%;
+    }
+
+    [data-strategic-report] [data-kpi-table] th:nth-child(3) {
+        width: 34%;
+    }
+
+    /* Compact 2-column print layout for Section 20 Evidence Ledger */
+    [data-strategic-report] [data-print-evidence-ledger] {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        column-gap: 10pt !important;
+        border: 0.6pt solid #cbd5e1 !important;
+        padding: 4pt 6pt !important;
+    }
+
+    [data-strategic-report] [data-print-evidence-ledger] > div {
+        break-inside: avoid-page;
+        page-break-inside: avoid;
+        padding-block: 2pt !important;
+        border-top: 0.4pt solid #e2e8f0 !important;
+        font-size: 7.4pt !important;
+    }
+
+    [data-strategic-report] [data-print-roadmap-phase] {
+        padding: 5pt 6pt !important;
+    }
+
+    [data-strategic-report]
+        :is([data-print-roadmap-actions], [data-print-evidence-audit]) {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 5pt !important;
+    }
+
+    [data-strategic-report]
+        :is([data-print-roadmap-actions], [data-print-evidence-audit])
+        > div {
+        margin-top: 0 !important;
+        padding: 4.5pt 6pt !important;
+    }
+
+    [data-strategic-report] :is(p, li) {
+        orphans: 3;
+        widows: 3;
+    }
+
+    [data-strategic-report] .text-base,
+    [data-strategic-report] .text-lg {
+        font-size: 10pt !important;
+        line-height: 1.25 !important;
+    }
+
+    [data-strategic-report] .text-sm {
+        font-size: 8.6pt !important;
+        line-height: 1.32 !important;
+    }
+
+    [data-strategic-report] .text-xs {
+        font-size: 7.8pt !important;
+        line-height: 1.28 !important;
+    }
+
+    [data-strategic-report] [data-print-action] > * + * {
+        margin-top: 3pt !important;
+    }
+
+    [data-strategic-report] [data-print-action] > :is(div, p):first-child,
+    [data-strategic-report] [data-print-action] > div:last-child {
+        padding-block: 2.5pt !important;
+    }
+
+    [data-strategic-report] [data-print-action] dl {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 4pt !important;
     }
 
     [data-strategic-report] [data-print-scroll] {
@@ -209,8 +356,9 @@
 
     [data-strategic-report] canvas {
         max-width: 100% !important;
-        max-height: 150pt !important;
+        max-height: 135pt !important;
         object-fit: contain;
+        break-inside: avoid-page;
     }
 
     [data-strategic-report] a {

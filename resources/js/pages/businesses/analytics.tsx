@@ -1000,6 +1000,51 @@ function Trend({ snapshot }: { snapshot: Snapshot }) {
                         columns={[
                             { key: 'from', header: 'Period start' },
                             { key: 'to', header: 'Period end' },
+                            {
+                                key: 'selected_range',
+                                header: 'Selected filter range',
+                                render: () =>
+                                    `${snapshot.from} to ${snapshot.to}`,
+                            },
+                            {
+                                key: 'period_completeness',
+                                header: 'Period completeness',
+                                render: (row) => {
+                                    if (snapshot.group === 'day') {
+                                        return 'full_period';
+                                    }
+                                    if (snapshot.group === 'week') {
+                                        return row.days === 7
+                                            ? 'full_period'
+                                            : 'partial_period';
+                                    }
+                                    if (snapshot.group === 'month') {
+                                        const [y, m] = row.from
+                                            .split('-')
+                                            .map(Number);
+                                        const expected = new Date(
+                                            Date.UTC(y, m, 0),
+                                        ).getUTCDate();
+                                        return row.days === expected
+                                            ? 'full_period'
+                                            : 'partial_period';
+                                    }
+                                    if (snapshot.group === 'quarter') {
+                                        return row.days >= 90
+                                            ? 'full_period'
+                                            : 'partial_period';
+                                    }
+                                    return row.days >= 365
+                                        ? 'full_period'
+                                        : 'partial_period';
+                                },
+                            },
+                            { key: 'days', header: 'Days in bucket' },
+                            {
+                                key: 'currency',
+                                header: 'Currency',
+                                render: () => snapshot.currency,
+                            },
                             { key: 'revenue', header: 'Net revenue' },
                             { key: 'transactions', header: 'Transactions' },
                             { key: 'recorded_days', header: 'Recorded days' },
@@ -1416,6 +1461,9 @@ export default function Analytics({
                     data={historicalCustomerContext}
                     currency={snapshot.currency}
                     historical
+                    defaultCollapsed={
+                        snapshot.data.days > 0 && snapshot.data.days <= 45
+                    }
                 />
             )}
             <SummaryPerformance

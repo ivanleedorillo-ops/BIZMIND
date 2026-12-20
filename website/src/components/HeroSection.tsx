@@ -13,7 +13,7 @@ import { REPO_URL } from '@/lib/assets';
 const GUARANTEES = [
     'Exact BigDecimal ledger math',
     'Causal rolling-origin forecasts',
-    '17-check validated reports',
+    '21-check validated reports',
     'Self-hosted & tenant-isolated',
 ] as const;
 
@@ -45,7 +45,7 @@ export function HeroSection({
                                 aria-hidden="true"
                                 className="size-3.5 text-primary"
                             />
-                            V1.6.2 · Apache-2.0
+                            V1.6.4 · Apache-2.0
                         </span>
                     </div>
 

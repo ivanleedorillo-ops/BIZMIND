@@ -186,7 +186,7 @@ class StrategicDiagnosticsTest extends TestCase
 
         $validation = $c['validation'];
         $this->assertTrue($validation['passed']);
-        $this->assertSame(17, $validation['checks_run']);
+        $this->assertSame(21, $validation['checks_run']);
         $this->assertContains('multi_horizon_comparability', $validation['checks']);
         $this->assertContains('forecast_freshness_disclosure', $validation['checks']);
         $this->assertSame(
@@ -306,7 +306,7 @@ class StrategicDiagnosticsTest extends TestCase
 
         $validation = $c['validation'];
         $this->assertTrue($validation['passed']);
-        $this->assertSame(17, $validation['checks_run']);
+        $this->assertSame(21, $validation['checks_run']);
         $this->assertSame(
             $validation['recommendation_coverage']['recommendations'],
             $validation['recommendation_coverage']['roadmap_covered']
@@ -566,7 +566,7 @@ class StrategicDiagnosticsTest extends TestCase
         $validated = $validator->validate($plan, $evidence)['consultancy'];
         $validation = $validated['validation'];
 
-        $this->assertSame(17, $validation['checks_run']);
+        $this->assertSame(21, $validation['checks_run']);
         $this->assertTrue($validation['passed']);
 
         $narrative = strtolower((string) json_encode($validated['executive_summary']));

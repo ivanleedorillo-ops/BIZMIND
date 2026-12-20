@@ -45,7 +45,7 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
             'Exact BigDecimal calculations for revenue bridges, COGS, margins, shipping, and multi-year unit costs.',
         highlights: [
             'Canonical 7-scope reporting separation, multi-horizon comparisons (7d through all-data & custom), and driver decomposition.',
-            'Cutoff-capped multi-year unit-cost compression, annual channel/category trajectories, shipping hotspots, and credit exposure.',
+            'Standardized annual weighted multi-year unit-cost materiality ranking, populated channel/category margin trajectories, shipping hotspots, and explicit-denominator credit exposure.',
         ],
         docPath: 'docs/SALES_ANALYTICS.md',
         docLabel: 'Sales Analytics spec',
@@ -87,7 +87,7 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
             'Causal rolling-origin weekly and monthly forecasts with measured holdout accuracy and clear insufficiency notices.',
         highlights: [
             'Evaluates causal models (12-week moving average, damped Holt trend, regime-aware SES, naive, drift, seasonal naive).',
-            'Reports MAE, RMSE, MAPE, WAPE, bias, freshness, causal structural-change notices, and conditional operating scenarios.',
+            'Reports MAE, RMSE, MAPE, WAPE, bias, freshness, high-error disclosures, seasonal annualization warnings, and 4-way analytical boundaries.',
         ],
         docPath: 'docs/SALES_FORECASTS.md',
         docLabel: 'Forecasting spec',
@@ -112,10 +112,10 @@ export const VERIFIED_FEATURES: readonly FeatureItem[] = [
         status: 'Implemented',
         icon: 'FileText',
         summary:
-            'Revision-pinned reports checked by 17 deterministic rules, viewable in Executive, Comprehensive, and Action Plan modes.',
+            'Revision-pinned reports checked by 21 deterministic rules, viewable in Executive, Comprehensive, and Action Plan modes.',
         highlights: [
-            'Includes Light/Dark reading layouts and A4 browser print/PDF formatting.',
-            'Exports structured JSON and partial-period-aware CSV profitability tables.',
+            'Includes chronologically verified 30-60-90 day roadmaps, non-causal language guards, Light/Dark layouts, and paginated A4 browser print/PDF output.',
+            'Exports structured JSON and explicit full-vs-partial calendar CSV profitability tables.',
         ],
         docPath: 'docs/STRATEGIC_REPORTS.md',
         docLabel: 'Strategic Reports spec',

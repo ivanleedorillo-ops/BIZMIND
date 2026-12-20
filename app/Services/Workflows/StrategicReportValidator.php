@@ -3,6 +3,7 @@
 namespace App\Services\Workflows;
 
 use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use DomainException;
 
@@ -58,6 +59,10 @@ final class StrategicReportValidator
             'semantic_evidence_alignment',
             'currency_terminology_hygiene',
             'kpi_unit_alignment',
+            'trajectory_margin_reconciliation',
+            'review_schedule_consistency',
+            'formatting_and_unit_hygiene',
+            'non_causal_language_guard',
         ];
 
         $isUndated = ! empty($evidence['quality']['undated_summary']);
@@ -114,6 +119,9 @@ final class StrategicReportValidator
             }
         }
         $this->verifyForecastTiming($c['forecast_outlook']['freshness'] ?? [], $c['roadmap_30_60_90'] ?? [], array_column($c['recommendations'] ?? [], 'id'));
+        $this->verifyTrajectoryMargins($c['channel_category_trajectories'] ?? null);
+        $this->verifyStandardizedUnitCostMethod($c['financial_analysis']['trading'] ?? []);
+        $this->verifyReviewScheduleConsistency($c['recommendations'] ?? [], $c['roadmap_30_60_90'] ?? [], $c['kpi_framework'] ?? []);
 
         // 2. Validate evidence references in executive summary, recommendations, health, marketing, SWOT
         $annualNegative = isset($items['sales.annual_change']['value']) && (float) $items['sales.annual_change']['value'] < 0;
@@ -276,6 +284,7 @@ final class StrategicReportValidator
         // 5. Verify roadmap & KPI recommendation linkage
         $validRecIds = array_fill_keys(array_column($c['recommendations'] ?? [], 'id'), true);
         $validRecIds['foundation'] = true;
+        $validRecIds['company_baseline'] = true;
 
         foreach ($c['roadmap_30_60_90'] ?? [] as $pIdx => $phase) {
             foreach ($phase['actions'] ?? [] as $aIdx => $act) {
@@ -410,6 +419,10 @@ final class StrategicReportValidator
             ],
             'validated_at' => now()->toISOString(),
         ];
+
+        // 7. Enforce non-causal language and sanitize accidental duplicate punctuation in prose strings
+        $this->verifyNonCausalLanguage($c['recommendations'] ?? [], $c['executive_summary']['key_findings'] ?? []);
+        $c = $this->sanitizeFormatting($c, $adjustments);
 
         $plan['consultancy'] = $c;
 
@@ -588,6 +601,169 @@ final class StrategicReportValidator
         }
 
         return array_values(array_unique($warnings));
+    }
+
+    private function verifyTrajectoryMargins(?array $trajectories): void
+    {
+        if (! is_array($trajectories)) {
+            return;
+        }
+        foreach (['channel', 'category', 'region'] as $dim) {
+            foreach ($trajectories[$dim] ?? [] as $row) {
+                $net = $this->decimal($row['current_revenue'] ?? null);
+                $gp = $this->decimal($row['current_gross_profit'] ?? null);
+                $gm = $this->decimal($row['current_gross_margin_pct'] ?? null);
+                if ($net !== null && $net->isPositive() && $gp !== null) {
+                    $expectedGm = $gp->multipliedBy(100)->dividedBy($net, 2, RoundingMode::HalfUp);
+                    if ($gm === null || $gm->minus($expectedGm)->abs()->isGreaterThan('0.02')) {
+                        throw new DomainException('Channel or category trajectory gross margin must reconcile to gross profit divided by net revenue.');
+                    }
+                }
+                $after = $this->decimal($row['current_after_shipping'] ?? null);
+                $afterGm = $this->decimal($row['current_after_shipping_margin_pct'] ?? null);
+                if ($net !== null && $net->isPositive() && $after !== null) {
+                    $expectedAfter = $after->multipliedBy(100)->dividedBy($net, 2, RoundingMode::HalfUp);
+                    if ($afterGm === null || $afterGm->minus($expectedAfter)->abs()->isGreaterThan('0.02')) {
+                        throw new DomainException('Channel or category trajectory after-shipping margin must reconcile to after-shipping gross profit divided by net revenue.');
+                    }
+                }
+            }
+        }
+    }
+
+    private function verifyStandardizedUnitCostMethod(array $trading): void
+    {
+        $methods = [];
+        foreach ($trading['historical_cost_changes'] ?? [] as $row) {
+            if (isset($row['method']) && is_string($row['method'])) {
+                $methods[$row['method']] = true;
+            }
+        }
+        if (count($methods) > 1) {
+            throw new DomainException('Multi-year unit-cost comparisons must use a single standardized methodology across all listed products.');
+        }
+    }
+
+    private function verifyReviewScheduleConsistency(array $recommendations, array $roadmap, array $kpis): void
+    {
+        $extractDay = static function (?string $text): ?int {
+            if ($text === null || $text === '') {
+                return null;
+            }
+            if (preg_match('/\bday\s+(\d+)\b/i', $text, $m) === 1) {
+                return (int) $m[1];
+            }
+
+            return null;
+        };
+
+        $recDays = [];
+        foreach ($recommendations as $rec) {
+            $id = (string) ($rec['id'] ?? '');
+            if ($id === '' || $id === 'track_forecast') {
+                continue;
+            }
+            $day = $extractDay((string) ($rec['review_schedule'] ?? ''));
+            if ($day !== null) {
+                $recDays[$id] = $day;
+            }
+        }
+
+        foreach ($roadmap as $phase) {
+            if (str_contains((string) ($phase['phase'] ?? ''), '61')) {
+                continue;
+            }
+            foreach ($phase['actions'] ?? [] as $action) {
+                $id = (string) ($action['recommendation_id'] ?? '');
+                $startDay = $extractDay((string) ($action['start'] ?? ''));
+                $targetDay = $extractDay((string) ($action['target'] ?? ''));
+                if ($startDay !== null && $targetDay !== null && $targetDay < $startDay) {
+                    throw new DomainException("Roadmap target day (Day {$targetDay}) cannot precede start day (Day {$startDay}) for {$id}.");
+                }
+                if (! isset($recDays[$id])) {
+                    continue;
+                }
+                if ($targetDay !== null && $targetDay !== $recDays[$id]) {
+                    throw new DomainException("Roadmap review day (Day {$targetDay}) conflicts with recommendation review schedule (Day {$recDays[$id]}) for {$id}.");
+                }
+            }
+        }
+
+        foreach ($kpis as $kpi) {
+            $id = (string) ($kpi['recommendation_id'] ?? '');
+            if (! isset($recDays[$id])) {
+                continue;
+            }
+            $kpiDay = $extractDay((string) ($kpi['review_date'] ?? ''));
+            if ($kpiDay !== null && $kpiDay !== $recDays[$id]) {
+                throw new DomainException("KPI review day (Day {$kpiDay}) conflicts with recommendation review schedule (Day {$recDays[$id]}) for {$id}.");
+            }
+        }
+    }
+
+    private function verifyNonCausalLanguage(array $recommendations, array $keyFindings): void
+    {
+        $patterns = [
+            '/\b(?:was|is|were|are)\s+caused\s+by\b/i',
+            '/\bproves\s+(?:that\s+)?(?:supplier\s+inflation|spoilage|churn)\b/i',
+            '/\bconfirmed\s+supplier\s+inflation\b/i',
+        ];
+        $texts = [];
+        foreach ($recommendations as $rec) {
+            foreach (['opportunity', 'why_it_matters', 'objective'] as $field) {
+                if (isset($rec[$field]) && is_string($rec[$field])) {
+                    $texts[] = $rec[$field];
+                }
+            }
+        }
+        foreach ($keyFindings as $finding) {
+            if (isset($finding['detail']) && is_string($finding['detail'])) {
+                $texts[] = $finding['detail'];
+            }
+        }
+        foreach ($texts as $text) {
+            foreach ($patterns as $pattern) {
+                if (preg_match($pattern, $text) === 1 && ! preg_match('/\b(not|do not|cannot|without|before assuming)\b/i', $text)) {
+                    throw new DomainException('Strategic report prose must not assert unverified business causes from sales records alone.');
+                }
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $adjustments
+     * @return array<string, mixed>
+     */
+    private function sanitizeFormatting(array $data, array &$adjustments): array
+    {
+        $fixed = false;
+        $walk = static function (mixed $value) use (&$walk, &$fixed): mixed {
+            if (is_array($value)) {
+                foreach ($value as $k => $v) {
+                    $value[$k] = $walk($v);
+                }
+
+                return $value;
+            }
+            if (! is_string($value) || $value === '') {
+                return $value;
+            }
+            $cleaned = preg_replace('/(?<!\.)\.\.(?!\.)/', '.', $value) ?? $value;
+            $cleaned = preg_replace('/[ \t]+([.,;:!?])/', '$1', $cleaned) ?? $cleaned;
+            $cleaned = preg_replace('/[ \t]{2,}/', ' ', $cleaned) ?? $cleaned;
+            if ($cleaned !== $value) {
+                $fixed = true;
+            }
+
+            return $cleaned;
+        };
+        $data = $walk($data);
+        if ($fixed) {
+            $adjustments[] = 'Normalized accidental duplicate punctuation and spacing in report narrative.';
+        }
+
+        return $data;
     }
 
     private function decimal(mixed $value): ?BigDecimal

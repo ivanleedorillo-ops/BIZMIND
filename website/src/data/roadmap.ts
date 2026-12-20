@@ -257,22 +257,66 @@ export const ROADMAP_MILESTONES: readonly RoadmapMilestone[] = [
         ],
     },
     {
+        id: 'v1x-strategic-refinement',
+        track: 'v1x',
+        versionTag: 'V1.6.3',
+        title: 'Strategic Report Consistency, Materiality Ranking & Public Sync Workflow',
+        status: 'Completed',
+        validationLevel: 'Implemented & Tested',
+        summary:
+            'Fixed trajectory margin column mapping, standardized multi-year unit-cost intelligence on annual weighted COGS/unit with financial materiality ranking and category rollups, rebalanced 30-60-90 roadmaps, enforced 20 deterministic validation checks, strengthened forecast uncertainty/seasonal disclosures, and added offline GitHub Pages sync verification.',
+        details: [
+            'Preserves exact V1.6.2 financial ledgers and causal weekly forecast metrics while eliminating cross-section review-date contradictions and misattributed KPIs.',
+            'Introduces docs/PUBLIC_SYNC_POLICY.md and scripts/check-public-sync.mjs to keep README, CHANGELOG, and GitHub Pages aligned without auto-deploying.',
+        ],
+        evidenceLinks: [
+            {
+                label: 'docs/V1_6_3_STRATEGIC_REFINEMENT.md',
+                path: 'docs/V1_6_3_STRATEGIC_REFINEMENT.md',
+            },
+            {
+                label: 'docs/PUBLIC_SYNC_POLICY.md',
+                path: 'docs/PUBLIC_SYNC_POLICY.md',
+            },
+        ],
+    },
+    {
+        id: 'v1x-quality-refinement',
+        track: 'v1x',
+        versionTag: 'V1.6.4',
+        title: 'Professional A4 PDF Pagination, Partial-Period CSV Clarity & 21-Check Validation',
+        status: 'Completed',
+        validationLevel: 'Implemented & Tested',
+        summary:
+            'Refined A4 PDF print pagination and table layouts across all three report modes, strengthened filtered/partial-period CSV export disclosures, fixed deferred roadmap chronology and per-unit KPI precision, and expanded StrategicReportValidator to 21 deterministic checks with non-causal language guards.',
+        details: [
+            'Preserves exact Run #115 financial ledgers, causal weekly forecasts, and existing development database records while eliminating print layout splits and wording edge cases.',
+            'Verified across isolated SQLite, MariaDB, Vitest, office simulation, website, public sync, and Headless Chrome A4 PDF checks.',
+        ],
+        evidenceLinks: [
+            {
+                label: 'docs/V1_6_4_QUALITY_REFINEMENT.md',
+                path: 'docs/V1_6_4_QUALITY_REFINEMENT.md',
+            },
+        ],
+    },
+    {
         id: 'v1x-live-quality-eval',
         track: 'v1x',
-        versionTag: 'V1.6.2',
+        versionTag: 'V1.6.4',
         title: 'Independent Live-Provider Strategic Plan Quality Evaluation',
         status: 'In Progress',
         validationLevel: 'Implemented · Independent Evaluation Pending',
         summary:
-            'Owner-initiated live Gemini/OpenAI evaluation of V1.6.2 strategic plans against the benchmark rubric (preceding V1.6 baseline scored 99/100 Sales Overview and 83/100 Strategic Plan).',
+            'Owner-initiated live Gemini/OpenAI evaluation of V1.6.4 strategic plans against the benchmark rubric (preceding V1.6 baseline scored 99/100 Sales Overview and 83/100 Strategic Plan).',
         details: [
-            'V1.6.2 engineering work and automated Mock/fixture verification are complete; live paid/free-tier API evaluation requires explicit owner execution.',
+            'V1.6.4 engineering work and automated Mock/fixture verification are complete; live paid/free-tier API evaluation requires explicit owner execution.',
             'Tracked transparently so implemented code is never conflated with independent live-provider scoring.',
         ],
         evidenceLinks: [
             {
-                label: 'docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md',
-                path: 'docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md',
+                label: 'docs/V1_6_4_QUALITY_REFINEMENT.md',
+                path: 'docs/V1_6_4_QUALITY_REFINEMENT.md',
             },
             { label: 'TASKS.md', path: 'TASKS.md' },
         ],
@@ -335,7 +379,7 @@ export const ROADMAP_MILESTONES: readonly RoadmapMilestone[] = [
             'Extend Mira’s adaptive ingestion pipeline beyond delimited CSV/TSV files to inspect and normalize native Excel workbooks and multi-sheet business exports.',
         details: [
             'Preserves strict preview validation, provenance hashing, and tenant isolation before committing records.',
-            'Proposed V2 capability — not yet implemented in V1.6.2.',
+            'Proposed V2 capability — not yet implemented in V1.6.4.',
         ],
         evidenceLinks: [
             { label: 'README.md', path: 'README.md' },

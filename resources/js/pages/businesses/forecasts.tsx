@@ -294,6 +294,12 @@ function Projection({ forecast }: { forecast: Forecast }) {
     const selectedModel = data.models.find(
         (model) => model.model === data.model,
     );
+    const mapeValue =
+        selectedModel?.mape !== null && selectedModel?.mape !== undefined
+            ? Number(selectedModel.mape)
+            : null;
+    const highForecastUncertainty =
+        mapeValue !== null && Number.isFinite(mapeValue) && mapeValue >= 25;
 
     return (
         <>
@@ -325,7 +331,7 @@ function Projection({ forecast }: { forecast: Forecast }) {
                     </dd>
                     <dd className="text-xs text-muted-foreground">
                         {selectedModel
-                            ? `${data.evaluation ? 'Backtest' : 'Holdout'} MAE ${money(selectedModel.mae, currency)}`
+                            ? `${data.evaluation ? 'Backtest' : 'Holdout'} MAE ${money(selectedModel.mae, currency)}${selectedModel.mape ? ` · MAPE ${selectedModel.mape}%` : ''}`
                             : 'Lowest holdout error'}
                     </dd>
                 </div>
@@ -344,6 +350,25 @@ function Projection({ forecast }: { forecast: Forecast }) {
                     </dd>
                 </div>
             </dl>
+            {highForecastUncertainty && selectedModel && (
+                <aside className="pixel-callout pixel-callout-warning space-y-1 text-xs">
+                    <p className="font-semibold">
+                        High forecast uncertainty (historical MAPE{' '}
+                        {selectedModel.mape}%, MAE{' '}
+                        {money(selectedModel.mae, currency)}) — directional
+                        reference only
+                    </p>
+                    <p className="text-muted-foreground">
+                        Historical sales totals in BIZMIND are reconciled
+                        accounting figures, whereas forward projections are
+                        statistical estimates — not commitments. High historical
+                        error or structural shifts (such as major account or
+                        channel changes) reduce point-forecast reliability; keep
+                        operational buffers and compare actuals at each period
+                        close.
+                    </p>
+                </aside>
+            )}
             <section aria-labelledby="forecast-projection" className={panel}>
                 <div>
                     <h2

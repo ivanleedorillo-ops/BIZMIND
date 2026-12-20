@@ -19,26 +19,26 @@ Many small and mid-sized businesses collect sales records across POS exports, ac
 BIZMIND addresses this gap with two core engineering principles:
 
 1. **Deterministic financial truth first:** Every revenue total, discount, signed credit note, gross margin, multi-year unit-cost shift, shipping ratio, and forecast error metric is calculated deterministically using exact arbitrary-precision decimal arithmetic (`brick/math`) — never invented by a language model.
-2. **Evidence-constrained AI strategy:** A five-agent workflow (Mira, Jon, Lina, Amara, and Dev) interprets only verified aggregate evidence and outputs structured recommendations validated by 17 automated consistency checks before publication.
+2. **Evidence-constrained AI strategy:** A five-agent workflow (Mira, Jon, Lina, Amara, and Dev) interprets only verified aggregate evidence and outputs structured recommendations validated by 21 automated consistency checks before publication.
 
-**Current maturity:** Actively developed **V1.6.2**. Core CSV ingestion, deterministic analytics, statistical forecasting, multi-agent workflow orchestration, report exports, and the Pixel Office work end to end in local/self-hosted environments. Public multi-tenant cloud hosting and V2 capabilities (non-CSV file ingestion, external market research) are not yet built.
+**Current maturity:** Locally verified **V1.6.4** release candidate (unreleased local working tree; latest published public release on `origin/main` is **V1.6.2**). Core CSV ingestion, deterministic analytics, statistical forecasting, multi-agent workflow orchestration, print-ready A4 reports, partial-period-safe CSV exports, and the Pixel Office work end to end in local/self-hosted environments. Public multi-tenant cloud hosting and V2 capabilities (non-CSV file ingestion, external market research) are not yet built.
 
 ---
 
 ## Key Features
 
-### Implemented (V1.6.2)
+### Implemented (V1.6.4)
 
 - **Universal CSV Sales Ingestion & Normalization:** Smart Auto Import (`CsvFileInspector`, `DatasetClassifier`, `MiraSemanticMapper`, `ValueNormalizer`, `DataQualityAssessor`) supporting detailed invoices/receipts, auto-ID sales lines, signed credit notes/returns, daily/monthly/product/wide summaries, saved format profiles, duplicate detection, and dataset revisions.
 - **Data Coverage & Leap-Year-Aware Growth Intelligence:** Distinguishes recorded sales days from owner-confirmed complete coverage, handles confirmed zero-sales closures, enforces strict comparability guards, and supports leap-year-aware calendar comparisons (`SalesAnalytics::VERSION = 11`).
 - **Comprehensive Sales, Financial & Product Analytics:** Exact gross-to-net revenue bridge, discounts, signed credit notes, COGS, gross profit/margin, shipping and after-shipping profitability, multi-horizon comparisons (`7d`, `30d`, `90d`, `6m`, `12m`, `ytd`, `all`, `custom`), volume vs. price/mix driver decomposition, discount/margin leakage, weekday demand profiles, and product opportunity matrices.
-- **Multi-Year Cost, Channel, Fulfillment & Credit Intelligence:** Cutoff-capped multi-year unit-cost pressure tracking (`TradingIntelligence`), annual channel/category trajectories (with honest `newly_observed` zero-baseline handling), regional and channel shipping hotspots, and explicit-denominator credit-note exposure with peak-year tracking.
-- **Privacy-Safe Customer & Account Intelligence:** Optional source-scoped pseudonymous account analytics (concentration, repeat purchase behavior, annual account drivers, historical inactivity) with owner-only private source-identifier lookup. Raw customer IDs are never sent to external AI providers.
-- **Deterministic Rolling-Origin Forecasting & Scenarios:** Weekly (`weekly-net-revenue-v2`) and monthly (`monthly-summary-v2`) statistical forecasting across strictly causal rolling-origin candidate models (including 12-week moving average, damped Holt trend, regime-aware exponential smoothing, naive, drift, and seasonal naive), MAE/RMSE/MAPE/WAPE/bias reporting, freshness tracking, causal structural-change notices, and separated conditional operating scenarios.
+- **Multi-Year Cost, Channel, Fulfillment & Credit Intelligence:** Standardized annual quantity-weighted multi-year unit-cost tracking (`TradingIntelligence`) with evidence-based financial materiality ranking and category rollups, annual channel/category trajectories with reconciled `GM %` and `After-ship %` columns and `newly_observed` zero-baseline handling, regional/channel shipping hotspots, and explicit-denominator credit-note exposure distinguishing company-wide vs. category-specific periods.
+- **Privacy-Safe Customer & Account Intelligence:** Optional source-scoped pseudonymous account analytics (concentration, repeat purchase behavior, annual account drivers, historical inactivity) with owner-only private source-identifier lookup and collapsible historical context on short reporting windows. Raw customer IDs are never sent to external AI providers.
+- **Deterministic Rolling-Origin Forecasting & Scenarios:** Weekly (`weekly-net-revenue-v2`) and monthly (`monthly-summary-v2`) statistical forecasting across strictly causal rolling-origin candidate models (including 12-week moving average, damped Holt trend, regime-aware exponential smoothing, naive, drift, and seasonal naive), MAE/RMSE/MAPE/WAPE/bias reporting, freshness tracking, elevated forecast-uncertainty disclosures, seasonal annualization warnings, causal structural-change notices, and 4-way separated analytical boundaries.
 - **Five-Agent Evidence-Constrained Workflows & Lifecycle Management:** Queued orchestration of Mira (Data), Jon (Sales), Lina (Marketing), Amara (Review), and Dev (Executive Strategy) with Mock, Google Gemini, and OpenAI providers, encrypted credentials, atomic spend caps, cancellation, single compatible stage continuation, idempotent restarts, archival, and safe permanent deletion.
 - **Interactive AI Headquarters (Pixel Office):** Full-viewport Phaser 3 isometric virtual office with 11 furnished rooms, code-rendered pixel-art characters, real-time workflow choreography synchronized with backend task events (HTTP polling or optional Laravel Reverb WebSockets), and an embedded multi-panel workspace dock.
-- **Multi-Mode Strategic Reports & Exports:** 17-check validated strategic reports with Executive Overview, 20-section Comprehensive Report, and Action Plan & Roadmap views, JSON export, partial-period-aware CSV exports, and A4 browser print/PDF layout in Light and Dark themes.
-- **Multi-Tenant Access & Security:** Email verification, password confirmation, two-factor authentication, passkeys, owner/staff/viewer business memberships, expiring role invitations, and isolated platform administration.
+- **Multi-Mode Strategic Reports & Exports:** 21-check validated strategic reports with balanced, chronologically verified 30-60-90 day roadmaps, authoritative cross-section review schedules, non-causal language protection, expanded risk registers, Executive Overview, 20-section Comprehensive Report, and Action Plan & Roadmap views, JSON export, explicit full-vs-partial calendar CSV profitability exports, and paginated A4 browser print/PDF layouts in Light and Dark themes.
+- **Multi-Tenant Access, Security & Public Sync:** Email verification, password confirmation, two-factor authentication, passkeys, owner/staff/viewer business memberships, expiring role invitations, isolated platform administration, and deterministic documentation/GitHub Pages sync verification (`npm run sync:check`).
 
 ### Experimental / Optional
 
@@ -73,7 +73,7 @@ Five-Agent Evidence-Constrained Workflow (Database Queue: `workflows`)
         │  → Mira (A01) → Jon (A02) + Lina (A03) → Amara (A04 Review) → Dev (A05 Strategy)
         │  → Visualized live in AI Headquarters (Phaser 3 Pixel Office)
         ▼
-Deterministic 17-Check Report Validation & Publication
+Deterministic 21-Check Report Validation & Publication
         │  → Executive Overview · 20-Section Comprehensive Report · Action Plan & A4 PDF / JSON / CSV
 ```
 
@@ -214,7 +214,8 @@ For a guided walkthrough using the bundled synthetic fixtures, see [docs/DEMO_GU
 
 ## Development Status
 
-- **Latest verified version:** **V1.6.2** (see [CHANGELOG.md](CHANGELOG.md) and [docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md](docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md)).
+- **Latest locally verified version:** **V1.6.4** (unreleased local release candidate awaiting final live evaluation and maintainer publication; see [CHANGELOG.md](CHANGELOG.md) and [docs/V1_6_4_QUALITY_REFINEMENT.md](docs/V1_6_4_QUALITY_REFINEMENT.md)).
+- **Latest published public release (`origin/main` & GitHub Pages):** **V1.6.2** (see [docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md](docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md); earlier historical milestones remain documented chronologically in [CHANGELOG.md](CHANGELOG.md) and [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md)).
 - **Known V1 limitations:**
     - Single-currency sales CSV scope per business; operating expenses, inventory stock levels, carrier contracts, and balance-sheet cash flow are outside V1 sales exports.
     - Gross profit and after-shipping profit are explicitly distinguished from net profit.
@@ -236,18 +237,18 @@ For a guided walkthrough using the bundled synthetic fixtures, see [docs/DEMO_GU
 
 ## Documentation
 
-| Document                                                                                                        | Description                                                                              |
-| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [Architecture](docs/ARCHITECTURE.md) & [System Diagrams](docs/SYSTEM_DIAGRAMS.md)                               | Application layers, boundaries, Mermaid use-case, DFD, activity, and sequence diagrams   |
-| [Database Schema](docs/DATABASE_SCHEMA.md)                                                                      | Entity-relationship diagrams, tenant keys, and integrity rules                           |
-| [Sales Imports](docs/SALES_IMPORTS.md) & [Sales Analytics](docs/SALES_ANALYTICS.md)                             | Universal CSV ingestion, coverage intelligence, and deterministic financial calculations |
-| [Sales Forecasts](docs/SALES_FORECASTS.md) & [Strategic Reports](docs/STRATEGIC_REPORTS.md)                     | Rolling-origin forecasting, validation rules, and report structure                       |
-| [Agent Specifications](docs/AGENT_SPECIFICATIONS.md) & [AI Headquarters](docs/AI_HEADQUARTERS.md)               | Five-agent workflow orchestration, event protocol, and Phaser office architecture        |
-| [AI Configuration](docs/AI_CONFIGURATION.md) & [API Documentation](docs/API_DOCUMENTATION.md)                   | Provider setup, budgets, retry handling, and internal routes                             |
-| [Deployment](docs/DEPLOYMENT.md) & [Backup & Recovery](docs/RECOVERY.md)                                        | Local Windows/XAMPP runbook, Linux staging guidance, and restore drills                  |
-| [Testing](docs/TESTING.md) & [Evaluation Methodology](docs/RESEARCH_NOTES.md)                                   | Automated verification strategy and evaluation methodology                               |
-| [V1.6.2 Release Notes](docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md) & [Project State](docs/PROJECT_STATE.md) | Detailed V1.6.2 technical summary and chronological engineering log                      |
-| [Changelog](CHANGELOG.md) & [Third-Party Licenses](THIRD_PARTY_LICENSES.md)                                     | Verified version history, third-party dependency licenses, and asset provenance          |
+| Document                                                                                                                                                     | Description                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Architecture](docs/ARCHITECTURE.md) & [System Diagrams](docs/SYSTEM_DIAGRAMS.md)                                                                            | Application layers, boundaries, Mermaid use-case, DFD, activity, and sequence diagrams                                                                            |
+| [Database Schema](docs/DATABASE_SCHEMA.md)                                                                                                                   | Entity-relationship diagrams, tenant keys, and integrity rules                                                                                                    |
+| [Sales Imports](docs/SALES_IMPORTS.md) & [Sales Analytics](docs/SALES_ANALYTICS.md)                                                                          | Universal CSV ingestion, coverage intelligence, and deterministic financial calculations                                                                          |
+| [Sales Forecasts](docs/SALES_FORECASTS.md) & [Strategic Reports](docs/STRATEGIC_REPORTS.md)                                                                  | Rolling-origin forecasting, validation rules, and report structure                                                                                                |
+| [Agent Specifications](docs/AGENT_SPECIFICATIONS.md) & [AI Headquarters](docs/AI_HEADQUARTERS.md)                                                            | Five-agent workflow orchestration, event protocol, and Phaser office architecture                                                                                 |
+| [AI Configuration](docs/AI_CONFIGURATION.md) & [API Documentation](docs/API_DOCUMENTATION.md)                                                                | Provider setup, budgets, retry handling, and internal routes                                                                                                      |
+| [Deployment](docs/DEPLOYMENT.md) & [Backup & Recovery](docs/RECOVERY.md)                                                                                     | Local Windows/XAMPP runbook, Linux staging guidance, and restore drills                                                                                           |
+| [Testing](docs/TESTING.md) & [Evaluation Methodology](docs/RESEARCH_NOTES.md)                                                                                | Automated verification strategy and evaluation methodology                                                                                                        |
+| [V1.6.4 Quality Notes](docs/V1_6_4_QUALITY_REFINEMENT.md), [V1.6.3 Refinement](docs/V1_6_3_STRATEGIC_REFINEMENT.md) & [Project State](docs/PROJECT_STATE.md) | Latest V1.6.4 verification notes, V1.6.3 summary, historical milestones (including [V1.6.2](docs/V1_6_2_ADVANCED_STRATEGIC_INTELLIGENCE.md)), and engineering log |
+| [Public Sync Policy](docs/PUBLIC_SYNC_POLICY.md), [Changelog](CHANGELOG.md) & [Third-Party Licenses](THIRD_PARTY_LICENSES.md)                                | Offline README/Pages sync policy, verified version history, third-party dependency licenses, and asset provenance                                                 |
 
 ---
 

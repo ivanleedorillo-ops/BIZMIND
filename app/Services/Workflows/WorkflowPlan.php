@@ -1176,6 +1176,82 @@ final class WorkflowPlan
             ];
         }
 
+        $shippingHotspots = $intel['shipping_risks']['hotspots'] ?? [];
+        if ($shippingHotspots !== []) {
+            $topHotspots = array_map(
+                static fn (array $h) => sprintf('%s (%s%% of net sales)', $h['label'], $h['shipping_rate_pct'] ?? 'n/a'),
+                array_slice($shippingHotspots, 0, 2),
+            );
+            $risks[] = [
+                'title' => 'Fulfillment & shipping cost hotspots',
+                'category' => 'Fulfillment margin risk',
+                'basis' => 'Observed mapped shipping hotspots: '.implode('; ', $topHotspots).'.',
+                'impact' => 'Elevated shipping shares compress gross profit after shipping, especially on lower-value or long-distance deliveries.',
+                'severity' => (float) ($shippingHotspots[0]['shipping_rate_pct'] ?? 0) >= 10.0 ? 'High' : 'Medium',
+                'likelihood' => 'Current condition',
+                'mitigation' => 'Reconcile carrier invoices, collect shipment counts and parcel weights, and pilot lane or minimum-order changes without degrading delivery standards.',
+                'owner' => 'Operations lead',
+                'review_frequency' => 'Day 60 pilot review, then monthly',
+                'early_warning' => 'Mapped shipping share rising above 10% in any active region or channel, or after-shipping margin falling > 1.5 pp.',
+            ];
+        }
+
+        $creditTop = $intel['credit_intelligence']['top_exposure'] ?? null;
+        $creditTotals = $intel['credit_intelligence']['totals'] ?? null;
+        if ($creditTop !== null && (float) ($creditTop['credit_doc_ratio_pct'] ?? 0) >= 2.0) {
+            $risks[] = [
+                'title' => 'Elevated credit-note concentration ('.$creditTop['label'].')',
+                'category' => 'Returns & credit control',
+                'basis' => sprintf(
+                    'Observed %s category credit notes / %s purchases (%s%% document ratio%s), vs %s / %s company-wide.',
+                    $creditTop['credit_notes'],
+                    $creditTop['completed_purchases'],
+                    $creditTop['credit_doc_ratio_pct'],
+                    isset($creditTop['peak_year']['year'], $creditTop['peak_year']['credit_doc_ratio_pct'])
+                        ? '; peak '.$creditTop['peak_year']['year'].' at '.$creditTop['peak_year']['credit_doc_ratio_pct'].'%'
+                        : '',
+                    $creditTotals['credit_notes'] ?? 'n/a',
+                    $creditTotals['completed_purchases'] ?? 'n/a',
+                ),
+                'impact' => 'Repeated credit notes reverse net revenue and indicate potential billing, delivery, or product-handling friction (root cause requires separate source-log verification).',
+                'severity' => (float) $creditTop['credit_doc_ratio_pct'] >= 4.0 ? 'High' : 'Medium',
+                'likelihood' => 'Observed recurring pattern',
+                'mitigation' => 'Classify original credit notes by root cause (billing, damage, quality, cancellation) and verify whether recent periods already reflect an operational fix.',
+                'owner' => 'Operations & quality lead',
+                'review_frequency' => 'Day 14 review, then monthly',
+                'early_warning' => 'Category credit-note document ratio exceeding 3% in any closed quarter.',
+            ];
+        }
+
+        $histCost = $intel['trading']['top_historical_cost_pressure'] ?? null;
+        $histCostCat = $intel['trading']['top_historical_cost_category'] ?? null;
+        if ($histCost !== null) {
+            $cur = (string) ($intel['financials']['currency'] ?? '');
+            $risks[] = [
+                'title' => 'Multi-year unit-cost margin compression',
+                'category' => 'Cost & margin risk',
+                'basis' => sprintf(
+                    'Annual weighted unit cost for %s moved +%s%% (%s → %s; estimated annual cost impact %s at %s units%s).',
+                    $histCost['name'],
+                    $histCost['unit_cost_change_pct'] ?? 'n/a',
+                    $histCost['earliest_unit_cost'] ?? 'n/a',
+                    $histCost['latest_unit_cost'] ?? 'n/a',
+                    $this->fmt($histCost['estimated_cost_impact'] ?? null),
+                    $histCost['comparable_units'] ?? 'observed',
+                    $histCostCat !== null && ($histCostCat['sku_count'] ?? 0) >= 2
+                        ? sprintf('; combined %s category estimated impact %s across %d SKUs', $histCostCat['category'], $this->fmt($histCostCat['estimated_cost_impact'] ?? null), (int) $histCostCat['sku_count'])
+                        : '',
+                ),
+                'impact' => 'Unchecked unit-cost increases erode gross margin if selling prices and discount rules remain static. Modeled impacts are estimates, not realized accounting losses.',
+                'severity' => abs((float) ($histCost['margin_change_pp'] ?? 0)) >= 5.0 ? 'High' : 'Medium',
+                'likelihood' => 'Observed multi-year trend',
+                'mitigation' => 'Verify supplier invoices, pack-size definitions, and costing rules before approving volume discounts or list-price adjustments.',
+                'owner' => 'Purchasing lead',
+                'review_frequency' => 'Day 14 review, then quarterly',
+                'early_warning' => 'SKU weighted unit cost rising > 5% across consecutive supplier invoices or gross margin compressing > 2 pp.',
+            ];
+        }
+
         $risks[] = [
             'title' => 'Unobserved operating expenses & inventory constraints',
             'category' => 'Operational information gaps',
@@ -1193,6 +1269,162 @@ final class WorkflowPlan
     }
 
     /**
+     * Single authoritative review schedule and execution phase per recommendation ID so
+     * Recommendations, Roadmap, KPI Framework, and Risk Register never contradict one another.
+     *
+     * @return array{phase: 'p30'|'p60'|'p90', start: string, target: string, duration: string, review_schedule: string, kpi_review_date: string, phase_reason: string}
+     */
+    private function reviewCheckpoint(string $id): array
+    {
+        return match ($id) {
+            'review_major_account' => [
+                'phase' => 'p30',
+                'start' => 'Week 1',
+                'target' => 'Day 7 review',
+                'duration' => '7 days',
+                'review_schedule' => 'Review at Day 7, then monthly at close.',
+                'kpi_review_date' => 'Day 7 review',
+                'phase_reason' => 'Immediate Day 1–7 diagnosis of the largest recorded revenue decline before setting recovery or replacement offers.',
+            ],
+            'review_annual_decline' => [
+                'phase' => 'p30',
+                'start' => 'Week 1',
+                'target' => 'Day 14 review',
+                'duration' => '14 days',
+                'review_schedule' => 'Review at Day 14, then monthly at close.',
+                'kpi_review_date' => 'Day 14 review',
+                'phase_reason' => 'Reconcile annual drivers before committing capital to commercial recovery.',
+            ],
+            'investigate_loss_sales', 'investigate_receipt_decline' => [
+                'phase' => 'p30',
+                'start' => 'Week 1',
+                'target' => 'Day 7 review',
+                'duration' => '7 days',
+                'review_schedule' => 'Review at Day 7 and after each comparable week during any pilot.',
+                'kpi_review_date' => 'Day 7 review',
+                'phase_reason' => 'Immediate containment of margin leakage or receipt-value contraction.',
+            ],
+            'investigate_contribution_loss' => [
+                'phase' => 'p30',
+                'start' => 'Week 1',
+                'target' => 'Day 14 review',
+                'duration' => '14 days',
+                'review_schedule' => 'Review at Day 14 and after each closed month.',
+                'kpi_review_date' => 'Day 14 review',
+                'phase_reason' => 'Audit negative channel contribution before renewing variable spend.',
+            ],
+            'investigate_unit_cost' => [
+                'phase' => 'p30',
+                'start' => 'Week 1',
+                'target' => 'Day 14 review',
+                'duration' => '14 days',
+                'review_schedule' => 'Review at Day 14 after supplier invoice verification, then at Day 60 margin check.',
+                'kpi_review_date' => 'Day 14 review',
+                'phase_reason' => 'Verify invoice costs, pack sizes, and margin floors early so Days 31–60 pricing and commercial offers protect gross profit.',
+            ],
+            'investigate_credit_exposure' => [
+                'phase' => 'p30',
+                'start' => 'Week 2',
+                'target' => 'Day 14 review',
+                'duration' => '14 days',
+                'review_schedule' => 'Review at Day 14 after classifying credit logs, then monthly.',
+                'kpi_review_date' => 'Day 14 review',
+                'phase_reason' => 'Classify historical credit notes early to confirm whether root causes are already resolved or require operational control.',
+            ],
+            'review_cost_coverage', 'track_sales', 'measure_order_baseline' => [
+                'phase' => 'p30',
+                'start' => 'Week 1',
+                'target' => 'Day 30 review',
+                'duration' => '30 days',
+                'review_schedule' => 'Review at Day 30 and at each monthly close.',
+                'kpi_review_date' => 'Day 30 review',
+                'phase_reason' => 'Establish verified financial baselines and reporting discipline during the first 30 days.',
+            ],
+            'track_gross_profit' => [
+                'phase' => 'p60',
+                'start' => 'Day 31 (after baseline reconciliation)',
+                'target' => 'Day 60 review',
+                'duration' => 'Two comparable complete periods (Days 31–60)',
+                'review_schedule' => 'Review at Day 60 and at each monthly financial close.',
+                'kpi_review_date' => 'Day 60 review',
+                'phase_reason' => 'Compare gross profit and gross margin across two complete comparable periods during Days 31–60 alongside active commercial pilots.',
+            ],
+            'review_fulfillment_cost' => [
+                'phase' => 'p60',
+                'start' => 'Day 31 (after invoice reconciliation)',
+                'target' => 'Day 60 review',
+                'duration' => '30 days (Days 31–60 pilot)',
+                'review_schedule' => 'Review at Day 60 after the 30-day pilot, then monthly if adopted.',
+                'kpi_review_date' => 'Day 60 review',
+                'phase_reason' => 'Sequence carrier/minimum-order pilot in Days 31–60 after completing Day 1–30 invoice reconciliation and shipment-count collection.',
+            ],
+            'market_online_catalog' => [
+                'phase' => 'p60',
+                'start' => 'Day 31',
+                'target' => 'Day 58 review',
+                'duration' => '28 days (Days 31–58 pilot)',
+                'review_schedule' => 'Review at Day 58 after the 28-day controlled test.',
+                'kpi_review_date' => 'Day 58 review',
+                'phase_reason' => 'Execute a controlled 28-day listing test during Days 31–60 once margin floors and fulfillment baselines are confirmed.',
+            ],
+            'review_channel_delivery' => [
+                'phase' => 'p60',
+                'start' => 'Day 31',
+                'target' => 'Day 60 review',
+                'duration' => '30 days (Days 31–60 pilot)',
+                'review_schedule' => 'Review at Day 60 after channel pilot, then monthly if adopted.',
+                'kpi_review_date' => 'Day 60 review',
+                'phase_reason' => 'Run controlled channel renewal or delivery pilot in Days 31–60 against verified baselines.',
+            ],
+            'diversify_b2b_accounts' => [
+                'phase' => 'p60',
+                'start' => 'Day 31 (after Day 7 account review)',
+                'target' => 'Day 60 review',
+                'duration' => '30 days (Days 31–60 pipeline pilot; Day 90 conversion review)',
+                'review_schedule' => 'Review at Day 60 pipeline checkpoint, then Day 90 scale evaluation.',
+                'kpi_review_date' => 'Day 60 review',
+                'phase_reason' => 'Build diversified wholesale outreach in Days 31–60 after confirming account status and approved after-shipping margin floors.',
+            ],
+            'optimize_product_margins' => [
+                'phase' => 'p60',
+                'start' => 'Day 31',
+                'target' => 'Day 60 review',
+                'duration' => '30 days (Days 31–60 merchandising pilot)',
+                'review_schedule' => 'Review at Day 60 after the 30-day pilot (with a Day 45 mid-check).',
+                'kpi_review_date' => 'Day 60 review',
+                'phase_reason' => 'Run structured high-margin merchandising pilot in Days 31–60 after confirming unit costs and stock availability.',
+            ],
+            'promote_high_margin_products', 'test_bundle_experiment' => [
+                'phase' => 'p60',
+                'start' => 'Day 31',
+                'target' => 'Day 45 review',
+                'duration' => '14-day controlled pilot (Days 31–45)',
+                'review_schedule' => 'Review at Day 45 after the 14-day pilot (with a Day 38 mid-check).',
+                'kpi_review_date' => 'Day 45 review',
+                'phase_reason' => 'Run a bounded 14-day pilot in Days 31–45 once baseline sales and margin floors are verified.',
+            ],
+            'diversify_product_mix' => [
+                'phase' => 'p90',
+                'start' => 'Day 61',
+                'target' => 'Day 90 review',
+                'duration' => '30 days (Days 61–90 portfolio review)',
+                'review_schedule' => 'Review at Day 90 after two comparable cycles.',
+                'kpi_review_date' => 'Day 90 review',
+                'phase_reason' => 'Evaluate product concentration and secondary SKU durability across a 60–90 day horizon.',
+            ],
+            default => [
+                'phase' => 'p60',
+                'start' => 'Day 31',
+                'target' => 'Day 60 review',
+                'duration' => '30 days',
+                'review_schedule' => 'Review at Day 60, then monthly if adopted.',
+                'kpi_review_date' => 'Day 60 review',
+                'phase_reason' => 'Execute controlled operational or merchandising test during Days 31–60 after baseline validation.',
+            ],
+        };
+    }
+
+    /**
      * Build a structured 30-60-90 Day Implementation Roadmap directly linked to approved recommendations.
      *
      * @param  list<array<string, mixed>>  $recommendations
@@ -1204,14 +1436,18 @@ final class WorkflowPlan
         $p60 = [];
         $p90 = [];
         $operational = [];
+        $recById = [];
 
         foreach ($recommendations as $rec) {
             $id = $rec['id'];
+            $recById[$id] = $rec;
             if ($id === 'track_forecast') {
                 $operational[] = [
                     'title' => $rec['title'],
                     'recommendation_id' => $id,
                     'objective' => $rec['objective'],
+                    'justification' => 'Calendar-dated variance tracking aligned to closed reporting periods rather than arbitrary day counts.',
+                    'evidence_ids' => $rec['evidence_ids'] ?? [],
                     'owner' => $rec['owner'],
                     'start' => $forecastCalendar['next_review_on'] ?? 'When confirmed actuals are uploaded',
                     'target' => 'Review each saved period on the dates below',
@@ -1223,72 +1459,152 @@ final class WorkflowPlan
                     'resources' => $rec['resources'],
                     'kpi_ref' => $rec['measurable_objectives'][0],
                     'success_criteria' => 'Use matching confirmed actuals and keep retrospective reviews separate from future planning.',
+                    'decision_criterion' => $rec['decision_rule'],
                     'review_method' => $rec['review_schedule'],
                 ];
 
                 continue;
             }
-            $reviewDue = match ($id) {
-                'review_major_account' => 'Day 7 review',
-                'review_annual_decline' => 'Day 14 review',
-                'review_fulfillment_cost', 'review_channel_delivery' => 'Day 30 review',
-                'market_online_catalog' => 'Day 28 review',
-                default => null,
-            };
-            $material = str_starts_with($id, 'investigate_') || $reviewDue !== null;
-            if ($material || in_array($id, ['review_cost_coverage', 'track_sales', 'measure_order_baseline'], true)) {
-                $p30[] = [
-                    'title' => $rec['title'],
-                    'recommendation_id' => $id,
-                    'objective' => $rec['objective'],
-                    'tasks' => array_slice($rec['steps'], 0, 3),
-                    'owner' => $rec['owner'],
-                    'start' => 'Week 1',
-                    'target' => $reviewDue ?? ($material ? 'Day 7 review' : 'Day 14–30'),
-                    'dependencies' => $rec['dependencies'],
-                    'resources' => $rec['resources'],
-                    'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
-                    'success_criteria' => $material ? $rec['measurable_objectives'][0] : 'Verified baseline logged and reporting completeness/costs reconciled.',
-                    'review_method' => $rec['review_schedule'],
-                ];
-            } elseif (in_array($id, ['diversify_b2b_accounts', 'test_product_visibility', 'compare_product_visibility', 'promote_high_margin_products', 'launch_period_demand_campaign', 'test_bundle_experiment', 'stabilize_sales_cadence'], true)) {
-                $p60[] = [
-                    'title' => $rec['title'],
-                    'recommendation_id' => $id,
-                    'objective' => $rec['objective'],
-                    'tasks' => array_slice($rec['steps'], 0, 3),
-                    'owner' => $rec['owner'],
-                    'start' => $coverageMissing ? 'Day 31, after baseline checks' : 'Day 31',
-                    'target' => $id === 'diversify_b2b_accounts' ? 'Day 45 review' : 'Day 60 review',
-                    'dependencies' => $rec['dependencies'],
-                    'resources' => $rec['resources'],
-                    'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
-                    'success_criteria' => 'Controlled pilot completed with positive incremental gross profit vs. baseline.',
-                    'review_method' => $rec['review_schedule'],
-                ];
+
+            $cp = $this->reviewCheckpoint($id);
+            $start = $cp['phase'] === 'p60' && $coverageMissing && ! str_contains($cp['start'], 'after')
+                ? $cp['start'].' (after baseline checks)'
+                : $cp['start'];
+            $action = [
+                'title' => $rec['title'],
+                'recommendation_id' => $id,
+                'objective' => $rec['objective'],
+                'justification' => $cp['phase_reason'],
+                'evidence_ids' => $rec['evidence_ids'] ?? [],
+                'tasks' => array_slice($rec['steps'], 0, 3),
+                'owner' => $rec['owner'],
+                'start' => $start,
+                'target' => $cp['target'],
+                'dependencies' => $rec['dependencies'],
+                'resources' => $rec['resources'],
+                'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
+                'success_criteria' => $cp['phase'] === 'p30'
+                    ? ($rec['measurable_objectives'][0] ?? 'Verified baseline logged and diagnostic completed.')
+                    : ($cp['phase'] === 'p60'
+                        ? 'Controlled pilot measured against baseline while meeting the approved gross-margin and service floor.'
+                        : 'Validated strategies selectively scaled; underperforming tactics paused or retired.'),
+                'decision_criterion' => $rec['decision_rule'],
+                'review_method' => $rec['review_schedule'],
+            ];
+
+            if ($cp['phase'] === 'p30') {
+                $p30[] = $action;
+            } elseif ($cp['phase'] === 'p60') {
+                $p60[] = $action;
             } else {
+                $p90[] = $action;
+            }
+        }
+
+        // Keep Days 1-30 focused on <= 4 urgent diagnostic/stabilization initiatives;
+        // defer routine monitoring items into Days 31-60 when Days 1-30 already holds urgent investigations.
+        if (count($p30) > 4) {
+            $kept = [];
+            foreach ($p30 as $item) {
+                if (count($kept) < 4 && ! in_array($item['recommendation_id'], ['track_sales', 'measure_order_baseline'], true)) {
+                    $kept[] = $item;
+                } elseif (count($kept) < 4) {
+                    $kept[] = $item;
+                } else {
+                    $item['start'] = 'Day 31 (after urgent diagnostics)';
+                    $item['target'] = 'Day 60 review';
+                    $item['justification'] = 'Sequenced into Days 31–60 so the first 30 days remain focused on the highest-materiality urgent investigations.';
+                    $p60[] = $item;
+                }
+            }
+            $p30 = $kept;
+        }
+
+        // Populate Days 61-90 with concrete, evidence-grounded Evaluate / Scale / Adjust checkpoints
+        // derived strictly from approved Phase 1 & Phase 2 initiatives (never fabricated filler).
+        if ($p90 === [] && ($p60 !== [] || count($p30) >= 2)) {
+            $scaleCandidates = array_slice($p60, 0, 2);
+            foreach ($scaleCandidates as $pilot) {
+                $sourceRec = $recById[$pilot['recommendation_id']] ?? null;
+                if ($sourceRec === null) {
+                    continue;
+                }
                 $p90[] = [
-                    'title' => $rec['title'],
-                    'recommendation_id' => $id,
-                    'objective' => $rec['objective'],
-                    'tasks' => array_slice($rec['steps'], 0, 3),
-                    'owner' => $rec['owner'],
+                    'title' => 'Evaluate & scale decision: '.$sourceRec['title'],
+                    'recommendation_id' => $sourceRec['id'],
+                    'objective' => 'Compare Days 31–60 pilot outcomes against the verified baseline and decide whether to scale, adjust, or stop.',
+                    'justification' => 'Converts the Days 31–60 pilot into a formal Day 75–90 governance decision grounded in realized gross profit after shipping.',
+                    'evidence_ids' => $sourceRec['evidence_ids'] ?? [],
+                    'tasks' => [
+                        'Reconcile Days 31–60 pilot revenue, verified COGS, and mapped shipping against the matched baseline.',
+                        'Verify that service standards, return rates, and margin floors held without hidden erosion.',
+                        'Approve expansion into the next quarter only if incremental gross profit repeated across two comparable closes; otherwise adjust or pause.',
+                    ],
+                    'owner' => $sourceRec['owner'],
                     'start' => 'Day 61',
-                    'target' => 'Day 90',
-                    'dependencies' => $rec['dependencies'],
-                    'resources' => $rec['resources'],
-                    'kpi_ref' => $rec['measurable_objectives'][0] ?? $rec['title'],
-                    'success_criteria' => 'Validated strategies selectively scaled; underperforming tactics retired and forecast recalibrated.',
-                    'review_method' => $rec['review_schedule'],
+                    'target' => 'Day 90 executive review',
+                    'dependencies' => 'Completed Days 31–60 pilot results and closed monthly sales export.',
+                    'resources' => $sourceRec['resources'],
+                    'kpi_ref' => $sourceRec['measurable_objectives'][0] ?? $sourceRec['title'],
+                    'success_criteria' => 'Documented Go / Adjust / Stop decision backed by reconciled Days 31–60 financial actuals.',
+                    'decision_criterion' => $sourceRec['decision_rule'],
+                    'review_method' => 'Day 75 mid-check and Day 90 executive governance sign-off.',
+                ];
+            }
+
+            // If Phase 1 included cost, account, or credit diagnostics, add a Day 61-90 margin & governance audit checkpoint
+            foreach (['investigate_unit_cost', 'review_major_account', 'investigate_credit_exposure'] as $diagId) {
+                if (count($p90) >= 3) {
+                    break;
+                }
+                if (! isset($recById[$diagId])) {
+                    continue;
+                }
+                $diagRec = $recById[$diagId];
+                $p90[] = [
+                    'title' => 'Quarterly governance audit: '.$diagRec['title'],
+                    'recommendation_id' => $diagRec['id'],
+                    'objective' => 'Confirm whether Days 1–30 diagnostic actions stabilized margins, account risk, or credit rates over two full monthly closes.',
+                    'justification' => 'Ensures early Days 1–30 findings translate into durable quarterly operating controls rather than one-off checks.',
+                    'evidence_ids' => $diagRec['evidence_ids'] ?? [],
+                    'tasks' => [
+                        'Upload closed Month-2 and Month-3 CSV exports and re-check the diagnostic KPI against the Day 1 baseline.',
+                        'Confirm any approved pricing, discount-floor, or quality-control rules remain enforced across active orders.',
+                        'Recalibrate the statistical forecast and next-quarter priorities if structural trading conditions shifted.',
+                    ],
+                    'owner' => $diagRec['owner'],
+                    'start' => 'Day 61',
+                    'target' => 'Day 90 governance close',
+                    'dependencies' => 'Completed Days 1–30 diagnostic log and subsequent closed monthly exports.',
+                    'resources' => $diagRec['resources'],
+                    'kpi_ref' => $diagRec['measurable_objectives'][0] ?? $diagRec['title'],
+                    'success_criteria' => 'Sustained improvement or documented containment verified across two consecutive monthly closes.',
+                    'decision_criterion' => $diagRec['decision_rule'],
+                    'review_method' => 'Day 90 quarterly close review.',
                 ];
             }
         }
 
         return array_values(array_filter([
             $operational !== [] ? ['phase' => 'Forecast Review', 'theme' => 'Calendar-dated operating tasks', 'actions' => $operational] : null,
-            $recommendations !== [] ? ['phase' => 'First 30 Days', 'theme' => 'Establish baselines and verify data', 'actions' => $p30] : null,
-            $recommendations !== [] ? ['phase' => 'Days 31–60', 'theme' => 'Run approved tests', 'actions' => $p60] : null,
-            $recommendations !== [] ? ['phase' => 'Days 61–90', 'theme' => 'Review results and decide what to scale', 'actions' => $p90] : null,
+            $recommendations !== [] ? [
+                'phase' => 'First 30 Days',
+                'theme' => 'Diagnose & Stabilize',
+                'phase_note' => $p30 === [] ? 'No immediate Day 1–30 diagnostic blockers were triggered; proceed directly to Days 31–60 controlled execution.' : null,
+                'actions' => $p30,
+            ] : null,
+            $recommendations !== [] ? [
+                'phase' => 'Days 31–60',
+                'theme' => 'Implement & Measure',
+                'phase_note' => $p60 === [] ? 'Current dataset evidence supports baseline diagnostics first; schedule controlled pilots only after Days 1–30 verification closes.' : null,
+                'actions' => $p60,
+            ] : null,
+            $recommendations !== [] ? [
+                'phase' => 'Days 61–90',
+                'theme' => 'Evaluate, Scale, or Adjust',
+                'phase_note' => $p90 === [] ? 'No long-horizon scaling initiatives are justified until earlier baseline checks complete.' : null,
+                'actions' => $p90,
+            ] : null,
         ]));
     }
 
@@ -1312,8 +1628,15 @@ final class WorkflowPlan
         $isUndated = ! empty($quality['undated_summary']);
         $range = $isUndated ? 'Aggregated product summary (undated)' : (($period['from'] ?? '').' to '.($period['to'] ?? ''));
         $recIds = array_column($recommendations, 'id');
-        $routineIds = array_values(array_filter($recIds, fn (string $id) => ! str_starts_with($id, 'investigate_')));
-        $firstRec = $routineIds[0] ?? 'foundation';
+        // Never attach company-wide baseline KPIs to an account-specific or single-SKU initiative.
+        $companyWideRec = null;
+        foreach (['track_sales', 'review_annual_decline', 'review_cost_coverage', 'track_gross_profit', 'stabilize_sales_cadence'] as $candidateId) {
+            if (in_array($candidateId, $recIds, true)) {
+                $companyWideRec = $candidateId;
+                break;
+            }
+        }
+        $firstRec = $companyWideRec ?? 'company_baseline';
 
         $kpis = [
             [
@@ -1375,7 +1698,7 @@ final class WorkflowPlan
                 'frequency' => 'Monthly (rolling 30 days)',
                 'owner' => 'Owner or operations manager',
                 'review_date' => 'Every 30 days',
-                'recommendation_id' => in_array('stabilize_sales_cadence', $recIds, true) ? 'stabilize_sales_cadence' : $firstRec,
+                'recommendation_id' => in_array('stabilize_sales_cadence', $recIds, true) ? 'stabilize_sales_cadence' : 'company_baseline',
                 'required_data' => 'Equal-length current and prior windows with comparable recorded coverage',
                 'limitations' => 'Short-horizon growth is volatile. It is withheld when recorded coverage differs materially or either window is less than half covered.',
             ];
@@ -1401,7 +1724,7 @@ final class WorkflowPlan
                 'frequency' => 'Monthly & per campaign',
                 'owner' => 'Owner or merchandising lead',
                 'review_date' => 'Month-end close and after each campaign',
-                'recommendation_id' => in_array('optimize_product_margins', $recIds, true) ? 'optimize_product_margins' : (in_array('test_bundle_experiment', $recIds, true) ? 'test_bundle_experiment' : $firstRec),
+                'recommendation_id' => in_array('optimize_product_margins', $recIds, true) ? 'optimize_product_margins' : (in_array('test_bundle_experiment', $recIds, true) ? 'test_bundle_experiment' : 'company_baseline'),
                 'required_data' => 'Line-level gross sales and discount amounts with dated costs',
                 'limitations' => 'Discount recovery is hypothetical and holds volume constant; it is not guaranteed savings or a forecast.',
             ];
@@ -1444,7 +1767,7 @@ final class WorkflowPlan
                 'frequency' => 'Monthly & per campaign',
                 'owner' => 'Owner or bookkeeper',
                 'review_date' => 'Month-end close',
-                'recommendation_id' => in_array('track_gross_profit', array_column($recommendations, 'id'), true) ? 'track_gross_profit' : $firstRec,
+                'recommendation_id' => in_array('track_gross_profit', array_column($recommendations, 'id'), true) ? 'track_gross_profit' : 'company_baseline',
                 'required_data' => 'Dated supplier unit costs on 100% of sold lines',
                 'limitations' => 'Excludes operating overhead (rent, wages, utilities, taxes).',
             ];
@@ -1462,7 +1785,7 @@ final class WorkflowPlan
                 'frequency' => 'Monthly',
                 'owner' => 'Store or merchandising lead',
                 'review_date' => 'Month-end product review',
-                'recommendation_id' => in_array('diversify_product_mix', array_column($recommendations, 'id'), true) ? 'diversify_product_mix' : $firstRec,
+                'recommendation_id' => in_array('diversify_product_mix', array_column($recommendations, 'id'), true) ? 'diversify_product_mix' : 'company_baseline',
                 'required_data' => 'Item-level sales records',
                 'limitations' => 'Stockouts on secondary items can temporarily inflate concentration.',
             ];
@@ -1499,13 +1822,14 @@ final class WorkflowPlan
         $account = $intel['historical_context']['customers']['comparison']['largest_account_decline'] ?? $intel['customer_intelligence']['comparison']['largest_account_decline'] ?? [];
         $after = $account['current_profitability'] ?? [];
         $investigationMetrics = [
-            'investigate_receipt_decline' => ['Average receipt value', $receipt['average_receipt'] ?? null, 'Recorded net revenue ÷ verified receipt count', $trading['receipts']['current_period'] ?? $range, 'Day 7 review', $cur],
-            'investigate_unit_cost' => ['Observed unit cost'.(isset($cost['name']) ? ' ('.$cost['name'].')' : ''), $cost['latest_unit_cost'] ?? null, 'Verified COGS ÷ units sold for the same SKU and pack size', isset($cost['before']['from'], $cost['after']['to']) ? $cost['before']['from'].' to '.$cost['after']['to'] : $range, 'Day 7 review', $cur.' / unit'],
-            'investigate_credit_exposure' => ['Category credit-note ratio'.(isset($creditTop['label']) ? ' ('.$creditTop['label'].')' : ''), $creditTop['credit_doc_ratio_pct'] ?? null, '(Credit-note documents ÷ Completed purchase documents) × 100', $creditPeriod, 'Day 14 review', '%'],
-            'investigate_loss_sales' => ['Gross profit on below-cost sales', $loss['gross_profit'] ?? null, 'Sum of net revenue less recorded product cost for lines sold below cost', $trading['recent_from'] ?? $range, 'Day 7 review', $cur],
-            'review_major_account' => ['Account gross profit after shipping', $after['after_shipping'] ?? null, 'Account net revenue less verified COGS and mapped shipping', $after['period'] ?? $range, 'Day 7 review', $cur],
-            'review_fulfillment_cost' => ['Shipping share of net revenue', $shippingRate, '(Mapped shipping expense ÷ Net revenue) × 100 (also track mapped shipping total in '.$cur.')', $range, 'Day 30 review', '%'],
-            'diversify_b2b_accounts' => ['Wholesale prospect conversion and gross profit after shipping', null, 'New accounts placing an order ÷ qualified prospects, with gross profit after shipping tracked for these orders', $range, 'Day 45 review', '% / '.$cur],
+            'investigate_receipt_decline' => ['Average receipt value', $receipt['average_receipt'] ?? null, 'Recorded net revenue ÷ verified receipt count', $trading['receipts']['current_period'] ?? $range, $this->reviewCheckpoint('investigate_receipt_decline')['kpi_review_date'], $cur],
+            'investigate_unit_cost' => ['Annual weighted unit cost'.(isset($cost['name']) ? ' ('.$cost['name'].')' : ''), $cost['latest_unit_cost'] ?? null, 'Total eligible COGS ÷ total eligible positive units for the same SKU and pack size', isset($cost['comparable_period_before'], $cost['comparable_period_after']) ? $cost['comparable_period_before'].' to '.$cost['comparable_period_after'] : $range, $this->reviewCheckpoint('investigate_unit_cost')['kpi_review_date'], $cur.' / unit'],
+            'investigate_credit_exposure' => ['Category credit-note ratio'.(isset($creditTop['label']) ? ' ('.$creditTop['label'].')' : ''), $creditTop['credit_doc_ratio_pct'] ?? null, '(Category credit-note documents ÷ Category completed purchase documents) × 100', $creditPeriod, $this->reviewCheckpoint('investigate_credit_exposure')['kpi_review_date'], '%'],
+            'investigate_loss_sales' => ['Gross profit on below-cost sales', $loss['loss']['gross_profit'] ?? null, 'Sum of net revenue less recorded product cost for lines sold below cost', $trading['recent_from'] ?? $range, $this->reviewCheckpoint('investigate_loss_sales')['kpi_review_date'], $cur],
+            'review_major_account' => ['Account gross profit after shipping'.(isset($account['label']) ? ' ('.$account['label'].')' : ''), $after['after_shipping'] ?? null, 'Account net revenue less verified COGS and mapped shipping', $after['period'] ?? $range, $this->reviewCheckpoint('review_major_account')['kpi_review_date'], $cur],
+            'review_fulfillment_cost' => ['Shipping share of net revenue', $shippingRate, '(Mapped shipping expense ÷ Net revenue) × 100 (also track mapped shipping total in '.$cur.')', $range, $this->reviewCheckpoint('review_fulfillment_cost')['kpi_review_date'], '%'],
+            'market_online_catalog' => ['Online catalog gross profit after shipping', null, 'Pilot listing gross profit after mapped shipping vs matched control listing', $range, $this->reviewCheckpoint('market_online_catalog')['kpi_review_date'], $cur],
+            'diversify_b2b_accounts' => ['Wholesale prospect conversion and gross profit after shipping', null, 'New accounts placing an order ÷ qualified prospects, with gross profit after shipping tracked for these orders', $range, $this->reviewCheckpoint('diversify_b2b_accounts')['kpi_review_date'], '% / '.$cur],
         ];
         foreach ($recommendations as $recommendation) {
             $id = $recommendation['id'];
@@ -1516,6 +1840,7 @@ final class WorkflowPlan
             $formattedBaseline = match (true) {
                 $baseline === null => 'Measure during baseline review',
                 $unit === '%' => $baseline.'%'.($id === 'review_fulfillment_cost' && ($fin['shipping'] ?? null) !== null ? ' ('.$cur.' '.$this->fmt($fin['shipping']).')' : ''),
+                str_contains($unit, '/ unit') => $cur.' '.$this->fmtUnit($baseline),
                 default => $cur.' '.$this->fmt($baseline),
             };
             $kpis[] = [
@@ -1533,6 +1858,24 @@ final class WorkflowPlan
                 'required_data' => $recommendation['resources'],
                 'limitations' => $recommendation['data_limitations'],
             ];
+            // Add dedicated account-revenue & concentration KPI alongside after-shipping profit for review_major_account
+            if ($id === 'review_major_account' && isset($account['current'], $account['prior_share'])) {
+                $kpis[] = [
+                    'name' => 'Account net revenue & share ('.($account['label'] ?? 'declining account').')',
+                    'definition' => 'Recorded annual net revenue and share of company revenue for the affected account, separate from company-wide totals.',
+                    'baseline' => sprintf('%s %s (%s%% of prior-year revenue; %s %s change)', $cur, $this->fmt($account['current']), $account['prior_share'], $cur, $this->fmt($account['change'] ?? null)),
+                    'baseline_period' => $after['period'] ?? $range,
+                    'proposed_target' => 'Verify account status by Day 7 and keep single-account concentration within owner-approved share limits',
+                    'formula' => '(Account net revenue ÷ Total company net revenue) × 100',
+                    'unit' => $cur.' / %',
+                    'frequency' => 'Monthly at close',
+                    'owner' => $recommendation['owner'],
+                    'review_date' => $reviewDate,
+                    'recommendation_id' => $id,
+                    'required_data' => 'Account invoice ledger, credit notes, and order cadence log',
+                    'limitations' => 'Account labels are source-scoped and do not prove external churn causes without direct owner verification.',
+                ];
+            }
         }
 
         return $kpis;
@@ -1936,7 +2279,7 @@ final class WorkflowPlan
                 'risk_mitigation' => 'Keep top sellers accessible and test secondary placements incrementally.',
                 'dependencies' => 'Physical stock check on secondary items before promotion.',
                 'decision_rule' => 'Keep secondary placements that lift combined category gross profit; restore original layout if total category revenue slips.',
-                'review_schedule' => 'Every 30 days.',
+                'review_schedule' => 'Review at Day 90 after two comparable 30-day cycles.',
                 'data_limitations' => 'Physical inventory levels and supplier lead times are not in V1 sales data.',
                 'supporting' => ['product.concentration_top3', 'product.leading_revenue', 'product.profit_opportunity'],
             ],
@@ -1964,7 +2307,7 @@ final class WorkflowPlan
                 'risk_mitigation' => 'Test on a modest stock batch first and measure demand response over 14–30 days.',
                 'dependencies' => 'Verified unit costs and physical stock verification.',
                 'decision_rule' => 'Expand the change when featured items generate repeatable incremental gross profit across two periods.',
-                'review_schedule' => 'Day 15 and Day 30.',
+                'review_schedule' => 'Review at Day 60 after the 30-day pilot (with a Day 45 mid-check).',
                 'data_limitations' => 'Low historical sales do not prove low demand if stockouts or late launches occurred.',
                 'supporting' => ['product.profit_opportunity', 'sales.gross_profit', 'sales.gross_margin'],
             ],
@@ -2056,7 +2399,7 @@ final class WorkflowPlan
                 'risk_mitigation' => 'Check physical stock pre-launch and enforce a strict discount cap.',
                 'dependencies' => 'Verified unit costs and stock readiness.',
                 'decision_rule' => 'Continue or rotate to similar high-margin SKUs only if incremental gross profit exceeds campaign expenses.',
-                'review_schedule' => 'Day 7 mid-check and Day 15 final review.',
+                'review_schedule' => 'Review at Day 45 after the 14-day pilot (with a Day 38 mid-check).',
                 'data_limitations' => 'Target audience is a hypothesis until customer-level data is available.',
                 'supporting' => ['product.profit_opportunity', 'sales.gross_margin', 'data.cost_coverage'],
             ],
@@ -2114,7 +2457,7 @@ final class WorkflowPlan
                 'risk_mitigation' => 'Keep bundle savings modest and apply only to the higher-margin companion item.',
                 'dependencies' => 'Physical stock availability on both items.',
                 'decision_rule' => 'Keep the pairing only when combined gross profit exceeds the 14-day standalone baseline.',
-                'review_schedule' => 'Day 7 and Day 15.',
+                'review_schedule' => 'Review at Day 45 after the 14-day pilot (with a Day 38 mid-check).',
                 'data_limitations' => ! empty($quality['synthetic_transactions']) ? 'Receipt IDs were synthetic; co-purchase affinity is not pre-verified.' : 'Validate repeatability across a second 14-day cycle.',
                 'supporting' => ['product.top_profit', 'product.leading_revenue'],
             ],
@@ -2196,15 +2539,15 @@ final class WorkflowPlan
                     'Ask the account owner to verify open orders, service issues, contract dates and any stated reason for reduced orders.',
                     'Compare recovery with a diversified replacement. Set a discount ceiling, an after-shipping margin floor and a maximum account share before making any offer.'],
                 'kpi_summary' => 'Account net revenue, last purchase date, share of company revenue and gross profit after shipping',
-                'target' => 'Verify the account’s status and decide on a recovery or diversification plan by day 7.',
+                'target' => 'Verify the account’s status and decide on a recovery or diversification plan by Day 7.',
                 'risk' => 'Inactivity may reflect incomplete data, seasonality or a change in ordering channel.',
-                'decision_rule' => 'Review on day 7. Pause recovery offers if the customer declines or the verified offer fails the approved profitability floor.',
+                'decision_rule' => 'Review on Day 7. Pause recovery offers if the customer declines or the verified offer fails the approved profitability floor.',
                 'supporting' => ['customer.account_decline', 'customer.prior_share', 'customer.other_change', 'sales.annual_change', 'customer.current_discount_rate', 'customer.current_after_shipping', 'customer.current_after_shipping_margin'],
                 'force_priority' => 'High',
             ],
             'review_fulfillment_cost' => [
                 'title' => 'Review shipping and fulfillment profitability', 'category' => 'Fulfillment',
-                'channel' => 'Delivery and fulfillment', 'owner' => 'Operations lead', 'duration' => '30 days',
+                'channel' => 'Delivery and fulfillment', 'owner' => 'Operations lead',
                 'opportunity' => sprintf('Recorded net revenue is %s %s with %s %s in mapped shipping (above the 5%% materiality threshold).%s', $currency, $this->fmt($metrics['net_revenue'] ?? null), $currency, $this->fmt($metrics['shipping'] ?? null), $hotspotSummary),
                 'steps' => ['Reconcile shipping charges, credits and surcharges to carrier invoices and confirm the actual channel and regional allocation.',
                     'Collect shipment counts and parcel weights for the highest-rate regions or channels so per-shipment baselines can be established alongside shipping share of net revenue.',
@@ -2212,7 +2555,7 @@ final class WorkflowPlan
                 'kpi_summary' => 'Shipping share of net revenue (%), mapped shipping expense ('.$currency.'), and gross profit after shipping (establish per-shipment cost once shipment counts are collected)',
                 'target' => 'Reduce shipping share of net revenue (%) and protect gross profit after shipping on the pilot lane while meeting the owner-approved delivery standard (collect shipment counts first if tracking per-shipment cost).',
                 'risk' => 'A cheaper fulfillment option can increase delivery delays or damage claims.',
-                'decision_rule' => 'Review at day 30. Stop if delivery service worsens or verified gross profit after shipping falls.',
+                'decision_rule' => 'Review at Day 60 after the Days 31–60 pilot. Stop if delivery service worsens or verified gross profit after shipping falls.',
                 'supporting' => array_values(array_filter([
                     'sales.shipping_rate',
                     isset($hotspots[0]['dimension']) ? ($hotspots[0]['dimension'] === 'region' ? 'sales.shipping_hotspot_region' : 'sales.shipping_hotspot_channel') : null,
@@ -2224,7 +2567,7 @@ final class WorkflowPlan
             'market_online_catalog' => [
                 'title' => 'Test an online catalog improvement', 'category' => 'Channel growth',
                 'products' => $onlineProducts,
-                'channel' => 'E-commerce', 'owner' => 'E-commerce lead', 'duration' => '28 days',
+                'channel' => 'E-commerce', 'owner' => 'E-commerce lead',
                 'opportunity' => 'The operating model supports an online catalog test using existing traffic and verified item economics.',
                 'steps' => ['Record two weeks of product visits, orders and gross profit after shipping for the item and a comparable control.',
                     $onlineProducts === [] ? 'Identify an eligible online listing from verified sales before starting a product test.'
@@ -2233,12 +2576,12 @@ final class WorkflowPlan
                 'kpi_summary' => 'Comparable conversion, return rate and gross profit after shipping',
                 'target' => 'Improve verified gross profit after shipping against the control without raising return rates.',
                 'risk' => 'Traffic mix or stockouts can distort comparisons.',
-                'decision_rule' => 'Review at day 28. Stop if contribution deteriorates or sufficient comparable traffic is unavailable.',
+                'decision_rule' => 'Review at Day 58 after the 28-day pilot. Stop if contribution deteriorates or sufficient comparable traffic is unavailable.',
                 'supporting' => ['sales.revenue', 'sales.shipping_rate'],
             ],
             'diversify_b2b_accounts' => [
                 'title' => 'Build a diversified wholesale account pipeline', 'category' => 'Account acquisition',
-                'channel' => 'Wholesale / B2B', 'owner' => 'Commercial lead', 'duration' => '45 days',
+                'channel' => 'Wholesale / B2B', 'owner' => 'Commercial lead',
                 'opportunity' => isset($account['prior_share'])
                     ? 'A major account represented '.$account['prior_share'].'% of prior-year revenue. Several smaller profitable accounts can reduce reliance on a single relationship.'
                     : 'Evaluate diversification using recorded wholesale sales and verified delivery economics.',
@@ -2248,33 +2591,39 @@ final class WorkflowPlan
                 'kpi_summary' => 'Qualified wholesale prospects, order conversion and verified gross profit after shipping',
                 'target' => 'Set a qualified prospect target after the baseline review and approve only offers above the profitability floor.',
                 'risk' => 'Discount-led acquisition can replace lost revenue while eroding profitability.',
-                'decision_rule' => 'Review at day 45. Stop offers that miss the margin floor or increase account concentration beyond the approved limit.',
+                'decision_rule' => 'Review at Day 60 pipeline checkpoint and Day 90 conversion evaluation. Stop offers that miss the margin floor or increase account concentration beyond the approved limit.',
                 'supporting' => ['customer.prior_share', 'customer.other_change', 'customer.current_after_shipping_margin'],
             ],
             'review_channel_delivery' => [
                 'title' => 'Review commercial channel economics', 'category' => 'Channel performance',
-                'channel' => $intel['operating_model']['label'] ?? 'Verified sales channel', 'owner' => 'Commercial lead', 'duration' => '30 days',
+                'channel' => $intel['operating_model']['label'] ?? 'Verified sales channel', 'owner' => 'Commercial lead',
                 'opportunity' => 'The verified operating model supports channel-based reviews using reported sales, direct costs and delivery obligations.',
                 'steps' => ['Group recent invoices by channel. Separate recurring work, one-off orders and credits where the source supports it.',
                     'Check current contract terms or service commitments and compare sales and attributable costs within each channel.',
                     'Run one owner-approved renewal, scheduling or channel offer pilot with a comparable baseline.'],
                 'kpi_summary' => 'Channel net revenue, verified direct costs and on-time fulfillment or service',
-                'target' => 'Identify one demonstrably profitable renewal or service improvement within 30 days.',
+                'target' => 'Identify one demonstrably profitable renewal or service improvement within the Days 31–60 pilot window.',
                 'risk' => 'Different contracts, lead times or service effort can make channels hard to compare.',
-                'decision_rule' => 'Review on day 30. Expand only when the owner verifies profitability and applicable service obligations are met.',
+                'decision_rule' => 'Review at Day 60. Expand only when the owner verifies profitability and applicable service obligations are met.',
                 'supporting' => ['sales.revenue', 'sales.gross_profit'],
             ],
         ];
         $plan = $definitions[$id];
+        $cp = $this->reviewCheckpoint($id);
 
         return $plan + [
-            'why_it_matters' => $plan['opportunity'], 'objective' => $plan['target'], 'effort' => 'Medium',
-            'readiness' => 'Ready for verification', 'resources' => 'Owner-approved access to the private ledger, the sales channel and the records named in the steps.',
+            'duration' => $cp['duration'],
+            'why_it_matters' => $plan['opportunity'],
+            'objective' => rtrim((string) $plan['target'], '.'),
+            'effort' => 'Medium',
+            'readiness' => 'Ready for verification',
+            'resources' => 'Owner-approved access to the private ledger, the sales channel and the records named in the steps.',
             'budget' => 'Record any incremental cost and obtain owner approval before committing funds.',
-            'measurable_objectives' => [$plan['target']], 'potential_benefits' => 'Test the proposed improvement against the same channel and reporting scope.',
+            'measurable_objectives' => [$plan['target']],
+            'potential_benefits' => 'Test the proposed improvement against the same channel and reporting scope.',
             'risk_mitigation' => 'Reconcile the baseline and document operational constraints before making changes.',
             'dependencies' => 'Access to current sales and operating records.',
-            'review_schedule' => 'First review after the stated implementation window, then monthly if adopted.',
+            'review_schedule' => $cp['review_schedule'],
             'data_limitations' => 'Review reporting completeness and omitted expenses. Recorded changes do not establish operational causes.',
         ];
     }
@@ -2283,11 +2632,15 @@ final class WorkflowPlan
     {
         $receipts = $trading['receipts'] ?? [];
         $cost = $trading['material_cost_pressure'] ?? ($trading['top_historical_cost_pressure'] ?? []);
+        $costCat = $trading['top_historical_cost_category'] ?? null;
         $isHistoricalCost = ($trading['material_cost_pressure'] ?? null) === null && ($trading['top_historical_cost_pressure'] ?? null) !== null;
         $loss = $trading['loss_making_sales'][0] ?? [];
         $contribution = $trading['contribution_alert'] ?? [];
         $creditTop = $trading['credit_intelligence']['top_exposure'] ?? [];
+        $creditTotals = $trading['credit_intelligence']['totals'] ?? [];
+        $creditScope = $trading['credit_intelligence']['scope'] ?? [];
         $observed = $contribution['observed'] ?? [];
+        $cp = $this->reviewCheckpoint($id);
         [$title, $category, $baseline, $owner, $steps, $metric, $support] = match ($id) {
             'investigate_contribution_loss' => [
                 'Review contribution profitability for '.($contribution['channel'] ?? 'the affected channel'), 'Contribution profitability',
@@ -2312,30 +2665,53 @@ final class WorkflowPlan
             ],
             'investigate_unit_cost' => [
                 'Verify the cost and margin change for '.($cost['name'] ?? 'the affected SKU'), 'Gross profitability',
-                sprintf('Observed unit cost moved from %s %s (%s) to %s %s (%s), a %s%% change. Gross margin moved from %s%% to %s%%. Confirm supplier invoices, pack-size definitions, and costing updates before assuming supplier inflation.',
-                    $currency, $cost['earliest_unit_cost'] ?? 'unavailable', $cost['before']['from'] ?? 'earliest',
-                    $currency, $cost['latest_unit_cost'] ?? 'unavailable', $cost['after']['to'] ?? 'latest',
+                sprintf(
+                    'Annual weighted unit cost (eligible COGS ÷ positive units) moved from %s %s (%s) to %s %s (%s), a +%s%% change, while gross margin moved from %s%% to %s%%. At %s latest-year comparable units, the estimated annual cost impact is %s %s (modeled estimate, not a realized accounting loss)%s. Confirm supplier invoices, pack sizes, and costing updates before assuming supplier inflation.',
+                    $currency,
+                    $cost['earliest_unit_cost'] ?? 'unavailable',
+                    $cost['comparable_period_before'] ?? ($cost['before']['from'] ?? 'earliest'),
+                    $currency,
+                    $cost['latest_unit_cost'] ?? 'unavailable',
+                    $cost['comparable_period_after'] ?? ($cost['after']['to'] ?? 'latest'),
                     $cost['unit_cost_change_pct'] ?? 'unavailable',
-                    $cost['before']['gross_margin_pct'] ?? 'unavailable', $cost['after']['gross_margin_pct'] ?? 'unavailable'),
+                    $cost['before']['gross_margin_pct'] ?? 'unavailable',
+                    $cost['after']['gross_margin_pct'] ?? 'unavailable',
+                    $cost['comparable_units'] ?? 'observed',
+                    $currency,
+                    $this->fmt($cost['estimated_cost_impact'] ?? ($cost['higher_cost_at_observed_units'] ?? null)),
+                    $costCat !== null && ($costCat['sku_count'] ?? 0) >= 2
+                        ? sprintf('; across all %d affected SKUs in %s, combined estimated annual cost impact is %s %s', (int) $costCat['sku_count'], $costCat['category'], $currency, $this->fmt($costCat['estimated_cost_impact'] ?? null))
+                        : '',
+                ),
                 'Purchasing lead',
-                ['Compare dated supplier invoices, pack size, and costing methodology for the selected SKU across the two periods.', 'Check current list price, realized net price, and promotional discounts before approving volume offers or price adjustments.', 'Compare verified unit cost and gross profit per unit after confirming whether cost changes are permanent.'],
-                'Verified unit cost ('.$currency.' / unit) and gross margin % for the affected SKU',
-                [$isHistoricalCost ? 'trading.historical_unit_cost_change' : 'trading.unit_cost_change', 'data.cost_coverage'],
+                ['Compare dated supplier invoices, pack size, and costing methodology for the highest-materiality SKUs across the earliest and latest eligible years.', 'Check current list price, realized net price, and promotional discounts before approving volume offers or price adjustments.', 'Compare verified unit cost and gross profit per unit after confirming whether cost changes are permanent.'],
+                'Annual weighted unit cost ('.$currency.' / unit) and gross margin % for the highest-materiality SKUs',
+                array_values(array_filter([
+                    $isHistoricalCost ? 'trading.historical_unit_cost_change' : 'trading.unit_cost_change',
+                    $isHistoricalCost ? 'trading.historical_unit_cost_impact' : null,
+                    'data.cost_coverage',
+                ])),
             ],
             'investigate_credit_exposure' => [
                 'Review credit-note concentration in '.($creditTop['label'] ?? 'the highest-exposure category'), 'Returns & credit control',
-                sprintf('%s recorded %s credit notes against %s completed purchase documents (%s%% document ratio%s). Credit records do not establish operational root causes; verify quality, delivery, and billing logs.',
+                sprintf(
+                    'Across %s to %s, %s recorded %s category credit notes against %s category completed purchase documents (%s%% document ratio%s), compared with %s credit notes against %s completed purchases company-wide over the same multi-year span. Credit records do not establish operational root causes; verify quality, delivery, and billing logs.',
+                    $creditScope['from'] ?? 'history start',
+                    $creditScope['to'] ?? 'cutoff',
                     $creditTop['label'] ?? 'The affected category',
                     $creditTop['credit_notes'] ?? 'unavailable',
                     $creditTop['completed_purchases'] ?? 'unavailable',
                     $creditTop['credit_doc_ratio_pct'] ?? 'unavailable',
                     isset($creditTop['peak_year']['year'], $creditTop['peak_year']['credit_doc_ratio_pct'])
                         ? '; peak '.$creditTop['peak_year']['year'].' at '.$creditTop['peak_year']['credit_doc_ratio_pct'].'%'
-                        : ''),
+                        : '',
+                    $creditTotals['credit_notes'] ?? 'unavailable',
+                    $creditTotals['completed_purchases'] ?? 'unavailable',
+                ),
                 'Operations & quality lead',
-                ['Pull the original credit notes for the category and classify each into billing correction, delivery damage, product quality, or customer cancellation.', 'Verify whether recent periods already reflect an operational fix before launching new process changes.', 'Track credit-note count divided by completed purchase documents monthly alongside reversed net value.'],
-                'Credit-note ratio (credit notes ÷ completed purchase documents, %) for '.($creditTop['label'] ?? 'the affected category'),
-                ['sales.credit_exposure_category', 'sales.credit_notes'],
+                ['Pull the original credit notes for the category and classify each into billing correction, delivery damage, product quality, or customer cancellation.', 'Verify whether recent periods already reflect an operational fix before launching new process changes.', 'Track category credit-note count divided by completed category purchase documents monthly alongside reversed net value.'],
+                'Category credit-note ratio (category credit notes ÷ category completed purchase documents, %) for '.($creditTop['label'] ?? 'the affected category'),
+                ['sales.credit_exposure_category', 'sales.credit_notes_history', 'sales.credit_notes'],
             ],
             'investigate_loss_sales' => [
                 'Review below-cost sales for '.($loss['name'] ?? 'the affected SKU'), 'Gross profitability',
@@ -2352,8 +2728,8 @@ final class WorkflowPlan
         return [
             'title' => $title, 'category' => $category, 'opportunity' => $baseline,
             'why_it_matters' => 'Close the identified evidence gap before making a pricing, promotion or purchasing commitment.',
-            'objective' => $title, 'owner' => $owner, 'effort' => 'Low', 'force_priority' => 'High',
-            'readiness' => 'Ready to investigate', 'duration' => 'Start this week and review after 7 days',
+            'objective' => rtrim($title, '.'), 'owner' => $owner, 'effort' => 'Low', 'force_priority' => 'High',
+            'readiness' => 'Ready to investigate', 'duration' => $cp['duration'],
             'resources' => 'Dated POS export, product records and invoice or promotion records as applicable.',
             'budget' => 'Internal review. Set any pilot budget with the owner.',
             'steps' => $steps, 'supporting' => $support,
@@ -2365,7 +2741,7 @@ final class WorkflowPlan
             'decision_rule' => $id === 'investigate_contribution_loss'
                 ? 'Stop or revise the pilot if incremental contribution is zero or negative, or source coverage is incomplete. Expand only after a repeat improvement in a comparable closed month and owner approval.'
                 : 'Stop if source checks contradict the finding or the test reduces gross profit. Continue while evidence is consistent. Scale only after a repeated gross-profit improvement and owner approval.',
-            'review_schedule' => 'Review at day 7 and after each comparable week during a pilot.',
+            'review_schedule' => $cp['review_schedule'],
             'data_limitations' => 'Recorded sales show observed financial changes. Confirm the cause with the original source records.',
         ];
     }
@@ -2379,5 +2755,16 @@ final class WorkflowPlan
         $decimals = str_contains((string) $val, '.') ? min(2, strlen(explode('.', (string) $val)[1])) : 0;
 
         return number_format($num, $decimals);
+    }
+
+    private function fmtUnit(mixed $val): string
+    {
+        if ($val === null || $val === '') {
+            return 'Unavailable';
+        }
+        $str = (string) $val;
+        $decimals = str_contains($str, '.') ? min(4, strlen(explode('.', $str)[1])) : 2;
+
+        return number_format((float) $val, $decimals);
     }
 }

@@ -59,7 +59,7 @@ const PIPELINE_STEPS = [
         layer: 'Validated Output',
         icon: FileCheck2,
         title: 'Strategic Reports',
-        summary: '17-check validated plans in 3 reading & export modes.',
+        summary: '21-check validated plans in 3 reading & export modes.',
         detail: 'StrategicReportValidator enforces schema, currency hygiene, and evidence alignment before publishing Executive, Comprehensive, and Action Plan reports.',
     },
 ] as const;

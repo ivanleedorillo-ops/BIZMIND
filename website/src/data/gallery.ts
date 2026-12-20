@@ -67,6 +67,6 @@ export const GALLERY_ITEMS: readonly GalleryItem[] = [
             'Switch between Executive Overview, 20-Section Comprehensive Report, and Action Plan & Roadmap with JSON export and A4 print/PDF layout.',
         assetPath: 'assets/captures/ui-report-cover.png',
         alt: 'BIZMIND Strategic Business Report interface showing table of contents, executive summary, evidence-linked callouts, and export actions',
-        badge: '17-Check Validated',
+        badge: '21-Check Validated',
     },
 ];

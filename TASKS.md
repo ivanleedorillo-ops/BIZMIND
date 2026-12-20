@@ -1,5 +1,26 @@
 # BIZMIND tasks
 
+## V1.6.4 final quality refinement and regression protection (19 December 2026)
+
+- [x] Audit Clifton Run #115 (`bizmind_dev` workflow #115, plan #89) and capture read-only preservation baseline (`bizmind_dev` counts, plan SHA-256, Clifton CSV SHA-256).
+- [x] Overhaul A4 print CSS and report pagination (`report-print.css`, `report-sections.tsx`, `report.tsx`) with `@page` running footers (`Page X of Y`), uncrushed financial/action/risk/KPI column widths, `break-after: avoid-page` heading retention, unsplit Executive Summary decision cards, and 2-column Evidence Ledger (`3 → 2`, `45 → 40`, and `10 → 6` A4 pages).
+- [x] Clarify filtered and partial-period CSV exports (`CustomerIntelligence.php`, `customer-intelligence.tsx`, `analytics.tsx`) with range- and partial-aware filenames, explicit `Period display` labels, calendar vs. selected day counts, inline `Partial:` table badges, and enriched `Trend` CSV metadata with zero financial calculation changes.
+- [x] Resolve Run #115 chronology, precision, attribution, and wording defects (`WorkflowPlan.php`, `StrategicReportValidator.php`, `report.tsx`): fix deferred `Day 31 → Day 60` timeline and enforce `targetDay >= startDay`, fix Executive Overview `..`, preserve 4-decimal `/ unit` KPI precision (`GBP 10.9986`), attribute unowned company KPIs to `company_baseline`, standardize `Day 7`, and add 21st base check (`non_causal_language_guard`).
+- [x] Synchronize `README.md`, `CHANGELOG.md`, `docs/V1_6_4_QUALITY_REFINEMENT.md`, `docs/PROJECT_STATE.md`, and `website/` (`V1.6.4`) while preserving manual-only `.github/workflows/pages.yml`.
+- [x] Pass Pint (6 modified PHP files), `npm run sync:check` (18/18), `tsc --noEmit`, `vp check` (0 warnings), 50/50 Vitest tests, 29/29 office tests, `vp build`, `website/` typecheck/tests(7/7)/build, 231/231 SQLite tests (4,992 assertions), 12/12 isolated MariaDB tests (243 assertions on `bizmind_test`), 22/22 isolated Headless Chrome + A4 PDF QA checks, and read-only `bizmind_dev` / Clifton CSV integrity confirmation.
+- [ ] Owner reviews V1.6.4 changes, approves Git commit/push and manual GitHub Pages deploy, and optionally runs a fresh independent live Gemini evaluation.
+
+## V1.6.3 strategic intelligence refinement, forecast disclosures, and public sync workflow (19 December 2026)
+
+- [x] Fix Channel & Category Annual Trajectory `GM %` and `After-ship %` rendering (`report-types.ts`, `report-sections.tsx`), add explicit unavailability reasons (`CustomerIntelligence.php`), and enforce margin reconciliation in `StrategicReportValidator`.
+- [x] Standardize multi-year unit-cost intelligence (`TradingIntelligence.php`) on annual quantity-weighted unit cost (`Total Eligible COGS ÷ Total Eligible Positive Quantity`) with separate `endpoint_regime` metadata, explicit modeled estimated cost impact, evidence-based financial materiality ranking, and category rollups.
+- [x] Rebalance the 30-60-90 Day Implementation Roadmap (`WorkflowPlan.php`) across Days 1–30 (Diagnose & Stabilize), Days 31–60 (Implement & Measure), and Days 61–90 (Evaluate, Scale, or Adjust) with justification and decision rules.
+- [x] Eliminate cross-section contradictions via one authoritative review schedule (`WorkflowPlan::reviewCheckpoint()`), disambiguate company-wide vs. category credit-note evidence labels, fix company vs. account KPI attribution, expand Risk Register coverage, sanitize accidental duplicate punctuation, and expand `StrategicReportValidator` to 20 deterministic checks.
+- [x] Preserve exact V1.6.2 financial ledgers and causal weekly forecast metrics while adding elevated-MAPE uncertainty disclosures, seasonal annualization warnings, 4-way analytical boundary legends, and default-collapsed historical context on short (`<= 45` days) reporting windows.
+- [x] Establish permanent offline GitHub Pages & README synchronization workflow (`scripts/check-public-sync.mjs`, `npm run sync:check`, `docs/PUBLIC_SYNC_POLICY.md`, `AGENTS.md`) and synchronize `README.md`, `CHANGELOG.md`, and `website/` for V1.6.3 while preserving manual-only `.github/workflows/pages.yml`.
+- [x] Pass `npm run sync:check` (18/18), Pint (10 modified PHP files), 231/231 SQLite tests (4,967 assertions), 12/12 isolated MariaDB integration tests (243 assertions on `bizmind_test`, `bizmind_dev` verified untouched), `tsc --noEmit`, `vp check`, 49/49 Vitest tests, 29/29 office tests, `vp build`, `website/` typecheck/tests(7/7)/build, and 18/18 isolated Headless Chrome + A4 PDF QA checks.
+- [ ] Start local Laravel server and `workflows` queue worker (no stale worker currently running), review changes before committing/pushing, optionally run a fresh live Clifton Gemini evaluation, and manually trigger GitHub Pages deployment when ready.
+
 ## V1.6.2 advanced strategic intelligence, historical context, forecast reliability, and enterprise report refinement (18 December 2026)
 
 - [x] Fix leap-year provisional coverage discrepancy across `full_window` and `12m` horizons, establish canonical 7-scope reporting separation, separate within-window half-split momentum from YoY growth, and correct multi-year seasonality wording (`SalesAnalytics::VERSION = 11`).

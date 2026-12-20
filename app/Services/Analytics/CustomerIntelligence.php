@@ -130,10 +130,18 @@ final class CustomerIntelligence
                 && $pEnd < $today;
             $spanComplete = $from <= $pStart && $to >= $pEnd;
             $isConfirmed = $spanComplete && $this->confirmedRange($pStart, $pEnd, $confirmed);
+            $actualStart = max($from, $pStart);
+            $actualEnd = min($to, $pEnd);
+            $selectedDays = max(0, SalesWindow::dayNumber($actualEnd) - SalesWindow::dayNumber($actualStart) + 1);
+            $calendarDays = SalesWindow::dayNumber($pEnd) - SalesWindow::dayNumber($pStart) + 1;
             $annual[] = [
                 'period' => (string) $year,
-                'actual_start' => max($from, $pStart),
-                'actual_end' => min($to, $pEnd),
+                'actual_start' => $actualStart,
+                'actual_end' => $actualEnd,
+                'calendar_start' => $pStart,
+                'calendar_end' => $pEnd,
+                'selected_days' => $selectedDays,
+                'calendar_days' => $calendarDays,
                 'aggregation_level' => 'year',
                 'period_completeness' => $spanComplete ? 'full_period' : 'partial_period',
                 'coverage_status' => $isConfirmed ? 'confirmed' : 'provisional',
@@ -336,10 +344,18 @@ final class CustomerIntelligence
             [$pStart, $pEnd] = $this->periodBounds($grain, (string) $period);
             $spanComplete = $from <= $pStart && $to >= $pEnd;
             $isConfirmed = $spanComplete && $this->confirmedRange($pStart, $pEnd, $confirmed);
+            $actualStart = max($from, $pStart);
+            $actualEnd = min($to, $pEnd);
+            $selectedDays = max(0, SalesWindow::dayNumber($actualEnd) - SalesWindow::dayNumber($actualStart) + 1);
+            $calendarDays = SalesWindow::dayNumber($pEnd) - SalesWindow::dayNumber($pStart) + 1;
             $output[] = [
                 'period' => (string) $period,
-                'actual_start' => max($from, $pStart),
-                'actual_end' => min($to, $pEnd),
+                'actual_start' => $actualStart,
+                'actual_end' => $actualEnd,
+                'calendar_start' => $pStart,
+                'calendar_end' => $pEnd,
+                'selected_days' => $selectedDays,
+                'calendar_days' => $calendarDays,
                 'aggregation_level' => $grain,
                 'period_completeness' => $spanComplete ? 'full_period' : 'partial_period',
                 'coverage_status' => $isConfirmed ? 'confirmed' : 'provisional',
@@ -449,6 +465,20 @@ final class CustomerIntelligence
                 $shippingRate = ($cTotals !== null && $cTotals['shipping_complete'] && $cNet->isPositive())
                     ? $this->percent($cTotals['shipping'], $cNet) : null;
 
+                $gmUnavailableReason = match (true) {
+                    ($cMetrics['gross_margin'] ?? null) !== null => null,
+                    $cTotals === null || ! $cNet->isPositive() => 'No positive net revenue in period',
+                    ! $cTotals['cost_complete'] => 'Incomplete product unit costs',
+                    default => 'Unavailable',
+                };
+                $afterShipUnavailableReason = match (true) {
+                    ($cMetrics['after_shipping_margin'] ?? null) !== null => null,
+                    $cTotals === null || ! $cNet->isPositive() => 'No positive net revenue in period',
+                    ! $cTotals['cost_complete'] => 'Incomplete product unit costs',
+                    ! $cTotals['shipping_complete'] => 'Incomplete mapped shipping records',
+                    default => 'Unavailable',
+                };
+
                 $rows[] = [
                     'label' => (string) $label,
                     'from_year' => (string) $prior,
@@ -464,11 +494,13 @@ final class CustomerIntelligence
                     'current_gross_profit' => $cMetrics['gross_profit'] ?? null,
                     'current_gross_margin_pct' => $cMetrics['gross_margin'] ?? null,
                     'prior_gross_margin_pct' => $pMetrics['gross_margin'] ?? null,
+                    'gross_margin_unavailable_reason' => $gmUnavailableReason,
                     'margin_change_pp' => $marginChange,
                     'current_shipping' => $cMetrics['shipping'] ?? null,
                     'shipping_rate_pct' => $shippingRate,
                     'current_after_shipping' => $cMetrics['after_shipping'] ?? null,
                     'current_after_shipping_margin_pct' => $cMetrics['after_shipping_margin'] ?? null,
+                    'after_shipping_margin_unavailable_reason' => $afterShipUnavailableReason,
                 ];
             }
             usort($rows, static fn (array $a, array $b) => BigDecimal::of($b['change'])->abs()->compareTo(BigDecimal::of($a['change'])->abs()));

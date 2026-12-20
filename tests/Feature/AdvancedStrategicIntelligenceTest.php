@@ -121,20 +121,34 @@ class AdvancedStrategicIntelligenceTest extends TestCase
         $this->assertStringNotContainsString('less than two full years', strtolower($c['sales_intelligence']['seasonality_note']));
         $this->assertStringContainsString('5 calendar year', $c['sales_intelligence']['seasonality_note']);
 
-        // 4. Multi-year unit-cost pressure catches Decaf House, Clifton Espresso, Severn Filter
-        $histCosts = array_column($c['financial_analysis']['trading']['historical_cost_changes'] ?? [], null, 'name');
-        $this->assertArrayHasKey('Decaf House 1kg', $histCosts);
-        $this->assertSame('8.2600', $histCosts['Decaf House 1kg']['earliest_unit_cost']);
-        $this->assertSame('11.0400', $histCosts['Decaf House 1kg']['latest_unit_cost']);
-        $this->assertSame('33.66', $histCosts['Decaf House 1kg']['unit_cost_change_pct']);
-        $this->assertArrayHasKey('Clifton Espresso 1kg', $histCosts);
-        $this->assertArrayHasKey('Severn Filter 1kg', $histCosts);
+        // 4. Standardized multi-year annual weighted unit-cost pressure & materiality ranking
+        $histCosts = $c['financial_analysis']['trading']['historical_cost_changes'] ?? [];
+        $this->assertNotEmpty($histCosts);
+        // Every row must use the single standardized methodology (weighted_annual_unit_cost)
         foreach ($histCosts as $row) {
+            $this->assertSame('weighted_annual_unit_cost', $row['method']);
+            $this->assertTrue($row['is_estimated_impact']);
             $this->assertTrue(
                 BigDecimal::of($row['latest_unit_cost'])->minus($row['earliest_unit_cost'])->isEqualTo($row['unit_cost_change']),
             );
             $this->assertLessThan($row['after']['from'], $row['before']['to']);
         }
+        // Ranked by evidence-based financial materiality: three House Blends precede 2-Group Espresso Machine
+        $this->assertSame('Decaf House 1kg', $histCosts[0]['name']);
+        $this->assertSame('8.4847', $histCosts[0]['earliest_unit_cost']);
+        $this->assertSame('10.9986', $histCosts[0]['latest_unit_cost']);
+        $this->assertSame('29.63', $histCosts[0]['unit_cost_change_pct']);
+        $this->assertSame('10646.37', $histCosts[0]['estimated_cost_impact']);
+        $this->assertSame('Severn Filter 1kg', $histCosts[1]['name']);
+        $this->assertSame('7843.85', $histCosts[1]['estimated_cost_impact']);
+        $this->assertSame('Clifton Espresso 1kg', $histCosts[2]['name']);
+        $this->assertSame('6936.71', $histCosts[2]['estimated_cost_impact']);
+        $this->assertSame('2-Group Commercial Espresso Machine', $histCosts[3]['name']);
+        $this->assertSame('4490.29', $histCosts[3]['estimated_cost_impact']);
+        $catRollups = array_column($c['financial_analysis']['trading']['historical_cost_pressure_by_category'] ?? [], null, 'category');
+        $this->assertArrayHasKey('House Blend Wholesale', $catRollups);
+        $this->assertSame(3, $catRollups['House Blend Wholesale']['sku_count']);
+        $this->assertSame('25426.93', $catRollups['House Blend Wholesale']['estimated_cost_impact']);
 
         // 5. Shipping hotspots & non-carrier-data caveat
         $shippingRisks = $c['shipping_risks'];
@@ -161,7 +175,7 @@ class AdvancedStrategicIntelligenceTest extends TestCase
         $this->assertSame('9.41', $byCat['Cold Brew & RTD']['peak_year']['credit_doc_ratio_pct']);
         $this->assertStringContainsString('do not establish spoilage', $credits['note']);
 
-        // 7. Channel & category annual trajectories
+        // 7. Channel & category annual trajectories — populated GM % and After-ship % columns!
         $traj = $c['channel_category_trajectories'];
         $chTraj = array_column($traj['channel'], null, 'label');
         $catTraj = array_column($traj['category'], null, 'label');
@@ -170,15 +184,71 @@ class AdvancedStrategicIntelligenceTest extends TestCase
         $this->assertSame('-144922.77', $chTraj['Wholesale Cafes']['change']);
         $this->assertSame('11432.34', $catTraj['Equipment Service & Parts']['change']);
         $this->assertSame('-159702.77', $catTraj['House Blend Wholesale']['change']);
+        foreach ([...$traj['channel'], ...$traj['category']] as $row) {
+            if ((float) $row['current_revenue'] > 0) {
+                $this->assertNotNull($row['current_gross_margin_pct'], "Blank GM% on {$row['label']}");
+                $this->assertNotNull($row['current_after_shipping_margin_pct'], "Blank After-ship% on {$row['label']}");
+            }
+        }
 
-        // 8. Forecast reliability beats legacy SES (MAE 2528.81) with causal structural-change notice
+        // 8. Forecast reliability beats legacy SES (MAE 2528.81) with exact V1.6.2 MAE/MAPE preserved + V1.6.3 disclosures
         $fc = $c['forecast_outlook'];
         $this->assertTrue($fc['ready']);
-        $this->assertLessThan(2528.81, (float) $fc['mae']);
+        $this->assertSame('2393.41', $fc['mae']);
+        $this->assertSame('45.75', $fc['mape']);
         $this->assertNotNull($fc['structural_change']);
         $this->assertTrue($fc['structural_change']['detected']);
+        $this->assertTrue($fc['uncertainty_disclosure']['elevated'] ?? false);
+        $this->assertNotEmpty($fc['analytical_boundaries']);
+        $recentRegimeScenario = collect($c['customer_scenarios'] ?? [])->firstWhere('label', 'Recent operating regime holds');
+        $this->assertNotNull($recentRegimeScenario);
+        $this->assertStringContainsString('Seasonal annualization warning', (string) ($recentRegimeScenario['seasonal_warning'] ?? ''));
 
-        // 9. Currency hygiene & KPI alignment — zero "dollars" anywhere in GBP report!
+        // 9. Balanced 30-60-90 roadmap, chronological start<=target, zero Cold Brew Day 7/14 contradiction, clean KPI attribution & precision, complete Risk Register
+        $phases = array_column($c['roadmap_30_60_90'], null, 'phase');
+        $this->assertNotEmpty($phases['First 30 Days']['actions']);
+        $this->assertNotEmpty($phases['Days 31–60']['actions']);
+        $this->assertNotEmpty($phases['Days 61–90']['actions']);
+        $this->assertLessThanOrEqual(4, count($phases['First 30 Days']['actions']));
+        foreach ($c['roadmap_30_60_90'] as $phase) {
+            foreach ($phase['actions'] ?? [] as $action) {
+                $sDay = preg_match('/\bday\s+(\d+)\b/i', (string) ($action['start'] ?? ''), $sm) === 1 ? (int) $sm[1] : null;
+                $tDay = preg_match('/\bday\s+(\d+)\b/i', (string) ($action['target'] ?? ''), $tm) === 1 ? (int) $tm[1] : null;
+                if ($sDay !== null && $tDay !== null) {
+                    $this->assertGreaterThanOrEqual($sDay, $tDay, "Target precedes start for {$action['recommendation_id']}");
+                }
+            }
+        }
+
+        $creditRec = collect($c['recommendations'])->firstWhere('id', 'investigate_credit_exposure');
+        $this->assertNotNull($creditRec);
+        $this->assertStringContainsString('Day 14', $creditRec['review_schedule']);
+        $this->assertStringNotContainsString('Day 7', $creditRec['review_schedule']);
+
+        // Company-wide KPIs must never be misattributed to review_major_account or unrelated initiatives
+        foreach ($c['kpi_framework'] as $kpi) {
+            if (in_array($kpi['name'], ['Monthly average net revenue', 'Confirmed reporting coverage', '30-day comparable revenue growth', 'Gross profit & gross margin', 'Top-3 product revenue concentration'], true)) {
+                $this->assertNotSame('review_major_account', $kpi['recommendation_id']);
+            }
+            if (str_contains((string) $kpi['name'], 'Annual weighted unit cost')) {
+                $this->assertSame('GBP 10.9986', $kpi['baseline']);
+            }
+        }
+
+        // Risk register includes fulfillment hotspots, credit-note exposure, and unit-cost pressure
+        $riskTitles = implode(' | ', array_column($c['risk_register'], 'title'));
+        $this->assertStringContainsString('Fulfillment & shipping cost hotspots', $riskTitles);
+        $this->assertStringContainsString('Elevated credit-note concentration', $riskTitles);
+        $this->assertStringContainsString('Multi-year unit-cost margin compression', $riskTitles);
+
+        // Disambiguated credit-note evidence labels & zero accidental double periods
+        $evidence = $plan->content['evidence']['items'];
+        $this->assertStringContainsString('Company-wide credit notes (selected period)', $evidence['sales.credit_notes']['label']);
+        $this->assertStringContainsString('Cold Brew & RTD (16 credits / 339 purchases)', $evidence['sales.credit_exposure_category']['label']);
+        $this->assertSame(46, $evidence['sales.credit_notes_history']['value']);
+        $this->assertStringNotContainsString('.. ', (string) json_encode($c));
+
+        // 10. Currency hygiene & KPI alignment — zero "dollars" anywhere in GBP report!
         $serialized = strtolower((string) json_encode($c));
         $this->assertStringNotContainsString('gross profit dollars', $serialized);
         $this->assertStringNotContainsString('margin dollars', $serialized);
@@ -188,6 +258,8 @@ class AdvancedStrategicIntelligenceTest extends TestCase
             $this->assertStringNotContainsString('per shipment on the pilot route', strtolower($kpisByRec['review_fulfillment_cost']['proposed_target']));
         }
         $this->assertTrue($c['validation']['passed']);
+        $this->assertGreaterThanOrEqual(21, $c['validation']['checks_run']);
+        $this->assertContains('non_causal_language_guard', $c['validation']['checks']);
         $this->assertSame([], $c['validation']['review_warnings']);
 
         // 10. Selected-period Sales Overview surfaces historicalCustomerContext while keeping primary 2025 revenue intact
@@ -219,6 +291,10 @@ class AdvancedStrategicIntelligenceTest extends TestCase
                 ->where('snapshot.data.customer_intelligence.months.0.period', '2025-12')
                 ->where('snapshot.data.customer_intelligence.months.0.actual_start', '2025-12-02')
                 ->where('snapshot.data.customer_intelligence.months.0.actual_end', '2025-12-31')
+                ->where('snapshot.data.customer_intelligence.months.0.calendar_start', '2025-12-01')
+                ->where('snapshot.data.customer_intelligence.months.0.calendar_end', '2025-12-31')
+                ->where('snapshot.data.customer_intelligence.months.0.selected_days', 30)
+                ->where('snapshot.data.customer_intelligence.months.0.calendar_days', 31)
                 ->where('snapshot.data.customer_intelligence.months.0.aggregation_level', 'month')
                 ->where('snapshot.data.customer_intelligence.months.0.period_completeness', 'partial_period'));
     }
